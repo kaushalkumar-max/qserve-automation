@@ -1,0 +1,78 @@
+— 20:51:35.429 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:51:35.429
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+264 ms
+— 20:51:35.695 · App version resolved: 102003
+20:51:36.312
+POST
+/api/Login/Login
+LOGIN
+200
+1244 ms
+— 20:51:37.558 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:51:37.558 · Logged in as Claude Automate — session 4395 · 2 past order line(s) restored to cart
+20:51:37.564
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+200
+3164 ms
+— 20:51:41.895 · Catalog ready [live API]: 2903 products, 3 brands · 416 deactivated (hidden per config)
+— 20:51:41.976 · Catalog cached to IndexedDB — reloads and offline sessions use the cache, no repeat API hit
+— 20:51:43.755 · Cart: 0002T-0043 marked Deleted — sync will inform server
+— 20:51:43.793 · Cart: 0003K-0017 marked Deleted — sync will inform server
+20:51:47.678
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+850 ms
+— 20:51:48.611 · MANUAL-SYNC ok — saved 0 line(s), token 1796264507802
+— 20:51:49.210 · Cart: 0002T-0043 staged (2 pcs) — persisted to localStorage, syncs on next 3-min cycle
+— 20:51:52.593 · Cart: 0002T-0043 staged (4 pcs) — persisted to localStorage, syncs on next 3-min cycle
+20:51:55.560
+POST
+/api/Order/Save
+SAVE
+200
+658 ms
+— 20:51:56.293 · SAVE ok — saved 1 line(s), token 1796264515693
+20:51:56.761
+POST
+/api/Order/Save
+FINAL-SAVE
+200
+702 ms
+— 20:51:57.544 · FINAL-SAVE ok — saved 1 line(s), token 1796264516896
+20:51:57.581
+GET
+/api/Login/GetPastOrders?retailerCode=91067
+VERIFY
+200
+571 ms
+— 20:51:58.232 · VERIFY ok — server draft matches local cart (1 option(s))
+20:51:58.271
+POST
+/api/Order/ConfirmOrder
+CONFIRM
+200
+3588 ms
+— 20:52:01.941 · ORDER CONFIRMED — Order saved successfully. Order Id is 2422
+— 20:52:01.982 · Auto logout in 4s — app locks after confirmation
+20:52:06.024
+GET
+/api/Login/Logout?retailerCode=91067
+LOGOUT
+405
+248 ms
+— 20:52:06.355 · Logged out — state cleared
+20:52:06.391
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+260 ms
+— 20:52:06.726 · App version resolved: 102003

@@ -1,0 +1,75 @@
+— 20:51:03.541 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:51:03.542
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+260 ms
+— 20:51:03.802 · App version resolved: 102003
+20:51:04.430
+POST
+/api/Login/Login
+LOGIN
+200
+1300 ms
+— 20:51:05.731 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:51:05.732 · Logged in as Claude Automate — session 4394 · 1 past order line(s) restored to cart
+20:51:05.738
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+200
+3269 ms
+— 20:51:10.524 · Catalog ready [live API]: 2903 products, 3 brands · 416 deactivated (hidden per config)
+— 20:51:10.611 · Catalog cached to IndexedDB — reloads and offline sessions use the cache, no repeat API hit
+— 20:51:12.389 · Cart: 0002T-0043 marked Deleted — sync will inform server
+20:51:16.279
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+727 ms
+— 20:51:17.090 · MANUAL-SYNC ok — saved 0 line(s), token 1796264476411
+— 20:51:17.846 · Cart: 0002T-0043 staged (4 pcs) — persisted to localStorage, syncs on next 3-min cycle
+— 20:51:19.628 · Cart: 0003K-0017 staged (4 pcs) — persisted to localStorage, syncs on next 3-min cycle
+20:51:22.578
+POST
+/api/Order/Save
+SAVE
+200
+831 ms
+— 20:51:23.485 · SAVE ok — saved 2 line(s), token 1796264482708
+20:51:24.279
+POST
+/api/Order/Save
+FINAL-SAVE
+200
+878 ms
+— 20:51:25.241 · FINAL-SAVE ok — saved 2 line(s), token 1796264484411
+20:51:25.279
+GET
+/api/Login/GetPastOrders?retailerCode=91067
+VERIFY
+200
+607 ms
+— 20:51:25.973 · VERIFY ok — server draft matches local cart (2 option(s))
+20:51:26.016
+POST
+/api/Order/ConfirmOrder
+CONFIRM
+200
+3569 ms
+— 20:51:29.666 · ORDER CONFIRMED — Order saved successfully. Order Id is 2421
+— 20:51:29.703 · Auto logout in 4s — app locks after confirmation
+20:51:33.740
+GET
+/api/Login/Logout?retailerCode=91067
+LOGOUT
+405
+247 ms
+— 20:51:34.073 · Logged out — state cleared
+20:51:34.110
+GET
+/api/Login/GetAppVersion
+APP-START
+…

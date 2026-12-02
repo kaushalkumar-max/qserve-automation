@@ -1,6 +1,6 @@
 {
-  "folder": "runs/3-sim-all",
+  "folder": "runs/4-sim-all",
   "test_case": "all",
-  "status": "failed",
-  "run_url": "https://github.com/kaushalkumar-max/qserve-automation/actions/runs/46966699279"
+  "status": "passed",
+  "run_url": "https://github.com/kaushalkumar-max/qserve-automation/actions/runs/46967613776"
 }

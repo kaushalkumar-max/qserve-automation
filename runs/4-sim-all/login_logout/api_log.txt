@@ -1,0 +1,68 @@
+— 20:50:39.237 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:50:39.237
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+304 ms
+— 20:50:39.542 · App version resolved: 102003
+20:50:40.132
+POST
+/api/Login/Login
+LOGIN
+200
+1094 ms
+— 20:50:41.228 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:50:41.228 · Logged in as Claude Automate — session 4393
+20:50:41.233
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+200
+3377 ms
+— 20:50:45.717 · Catalog ready [live API]: 2903 products, 3 brands · 416 deactivated (hidden per config)
+— 20:50:45.803 · Catalog cached to IndexedDB — reloads and offline sessions use the cache, no repeat API hit
+— 20:50:48.179 · Cart: 0002T-0043 staged (12 pcs) — persisted to localStorage, syncs on next 3-min cycle
+20:50:51.146
+POST
+/api/Order/Save
+SAVE
+200
+652 ms
+— 20:50:51.872 · SAVE ok — saved 1 line(s), token 1796264451270
+20:50:52.347
+POST
+/api/Order/Save
+FINAL-SAVE
+200
+703 ms
+— 20:50:53.132 · FINAL-SAVE ok — saved 1 line(s), token 1796264452488
+20:50:53.168
+GET
+/api/Login/GetPastOrders?retailerCode=91067
+VERIFY
+200
+582 ms
+— 20:50:53.829 · VERIFY ok — server draft matches local cart (1 option(s))
+20:50:53.872
+POST
+/api/Order/ConfirmOrder
+CONFIRM
+200
+3611 ms
+— 20:50:57.561 · ORDER CONFIRMED — Order saved successfully. Order Id is 2420
+— 20:50:57.597 · Auto logout in 4s — app locks after confirmation
+20:51:01.633
+GET
+/api/Login/Logout?retailerCode=91067
+LOGOUT
+405
+248 ms
+— 20:51:01.958 · Logged out — state cleared
+20:51:01.994
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+260 ms
+— 20:51:02.328 · App version resolved: 102003
