@@ -7,7 +7,7 @@ calls the same QArt APIs as the Android app. Proof for every run:
   - screenshot after every step              artifacts/<case>/NN_step.png
   - the simulator's own API console log      artifacts/<case>/api_log.txt
   - server responses (status codes, order id) in artifacts/result.json
-  - browser video                            artifacts/<case>/video.webm
+  - browser video (only if RECORD_VIDEO=1)   artifacts/<case>/video.webm
 
 Usage: python ci/sim/run_sim.py --case login_logout   (or --case all)
 """
@@ -431,8 +431,9 @@ TESTS = {
 def run_case(pw_ctx, case: str, code: str, password: str) -> dict:
     os.makedirs(f"{ART}/{case}", exist_ok=True)
     browser = pw_ctx.chromium.launch()
+    video = os.environ.get("RECORD_VIDEO", "").lower() in ("1", "true", "yes")
     ctx = browser.new_context(viewport={"width": 1440, "height": 900},
-                              record_video_dir=f"{ART}/{case}/video")
+                              **({"record_video_dir": f"{ART}/{case}/video"} if video else {}))
     page = ctx.new_page()
     r = Run(page, case)
     t0 = time.time()
