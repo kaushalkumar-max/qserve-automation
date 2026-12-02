@@ -10,7 +10,7 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const app = $("#app");
 
 const S = {
-  session: null, cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
+  cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
   frameSeq: -1, liveUrl: null, shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [],
@@ -56,35 +56,6 @@ async function fileUrl(path, { cache = true } = {}) {
   return url;
 }
 
-// ---------------- auth ----------------
-function renderAuth(message = "", ok = false) {
-  stopTimers();
-  app.innerHTML = `
-  <div class="auth"><form id="authForm" autocomplete="on">
-    <div style="display:flex;gap:10px;align-items:center"><div class="logo">${ICON.term}</div>
-      <div class="brand"><b>QServe<i>/</i>Test Manager</b><small>SIGN IN</small></div></div>
-    <h2 style="margin-top:8px">Welcome back</h2>
-    <input id="email" type="email" placeholder="you@qartsolutions.com" required autocomplete="email" />
-    <input id="pw" type="password" placeholder="Password (min 8 characters)" required minlength="8" autocomplete="current-password" />
-    <button class="btn" type="submit" data-mode="in" style="justify-content:center">SIGN IN</button>
-    <button class="btn ghost" type="submit" data-mode="up" style="justify-content:center">Create account</button>
-    ${message ? `<div class="${ok ? "ok" : "err"}">${esc(message)}</div>` : ""}
-    <div class="note">Only <b>@qartsolutions.com</b> accounts can see test data. New accounts get a confirmation email first.</div>
-  </form></div>`;
-  let mode = "in";
-  $("#authForm").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => (mode = b.dataset.mode)));
-  $("#authForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const email = $("#email").value.trim(), password = $("#pw").value;
-    if (mode === "up") {
-      const { error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.origin } });
-      return renderAuth(error ? error.message : "Account created. Check your email to confirm it, then sign in.", !error);
-    }
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) renderAuth(error.message);
-  });
-}
-
 // ---------------- data ----------------
 async function loadCases() {
   const { data } = await sb.from("test_cases").select("*").eq("enabled", true).order("sort");
@@ -119,15 +90,6 @@ async function loadRun(id) {
 // ---------------- main screen ----------------
 async function startMain() {
   app.innerHTML = `<div class="boot">Loading dashboard…</div>`;
-  const { data: allowed } = await sb.rpc("is_allowed");
-  if (!allowed) {
-    app.innerHTML = `<div class="auth"><form><h2>No access yet</h2>
-      <div class="note">You're signed in as <b>${esc(S.session.user.email)}</b>, but test data is only visible to
-      @qartsolutions.com accounts and approved emails. Ask an admin to add you.</div>
-      <button class="btn ghost" type="button" id="so">Sign out</button></form></div>`;
-    $("#so").onclick = () => sb.auth.signOut();
-    return;
-  }
   await Promise.all([loadCases(), loadBuild(), loadQr(), loadRuns(), loadRunner()]);
   const first = S.runs.find(active) || S.runs.find((r) => !r.legacy) || S.runs[0];
   S.selRunId = first?.run_id || null;
@@ -137,8 +99,6 @@ async function startMain() {
     <div class="brand"><b>QServe<i>/</i>Test Manager</b><small>APP SIMULATOR TESTING</small></div>
     <div class="spacer"></div>
     <span class="pill" id="runnerPill"></span>
-    <span class="pill mono">${esc(S.session.user.email)}</span>
-    <button class="linkbtn" data-act="signout">Sign out</button>
   </header>
   <main class="layout">
     <section>
@@ -435,7 +395,6 @@ document.addEventListener("click", async (e) => {
   }
   if (t.dataset.portal) { const img = t.querySelector("img"); if (img?.src) openLightbox(img.src, `Real portal - ${t.dataset.portal} the test`); return; }
   const act = t.dataset.act;
-  if (act === "signout") return sb.auth.signOut();
   if (act === "pick-apk") return $("#apkInput").click();
   if (act === "pick-qr") return $("#qrInput").click();
   if (act === "sel-all") { S.cases.forEach((c) => S.selected.add(c.key)); renderCards(); renderRunbar(); return; }
@@ -486,12 +445,4 @@ function startTimers() {
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
 // ---------------- boot ----------------
-(async () => {
-  const { data: { session } } = await sb.auth.getSession();
-  S.session = session;
-  sb.auth.onAuthStateChange((_evt, s) => {
-    const had = !!S.session; S.session = s;
-    if (!!s !== had) (s ? startMain() : renderAuth());
-  });
-  session ? startMain() : renderAuth();
-})();
+startMain();
