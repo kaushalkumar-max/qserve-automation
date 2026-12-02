@@ -1,8 +1,10 @@
 // QServe Test Manager - static dashboard (no build step).
-// Talks to Supabase directly; the runner (on Render) picks up queued runs and
-// streams progress back into the same tables and storage bucket.
+// Tests run right here: the real QArt App Simulator loads in the phone frame on
+// the right (served from this site, see vercel.json) and sim.js taps through it.
+// Runs, steps and results are saved to Supabase so everyone sees them.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import jsQR from "https://esm.sh/jsqr@1.4.0";
+import { driver, snapshot, TESTS, StepFailed } from "./sim.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -12,7 +14,7 @@ const app = $("#app");
 const S = {
   cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
-  frameSeq: -1, liveUrl: null, shotView: null, shotCache: new Map(), useBuildVersion: false,
+  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [],
 };
 
@@ -61,13 +63,14 @@ async function loadCases() {
   const { data } = await sb.from("test_cases").select("*").eq("enabled", true).order("sort");
   S.cases = data || [];
   for (const k of [...S.selected]) if (!S.cases.some((c) => c.key === k)) S.selected.delete(k);
+  if (!S.selected.size && S.cases[0]) S.selected.add(S.cases[0].key);
 }
 async function loadBuild() {
   const { data } = await sb.from("builds").select("*").eq("is_current", true).order("uploaded_at", { ascending: false }).limit(1);
   S.build = data?.[0] || null;
 }
 async function loadQr() {
-  const { data } = await sb.from("login_qrs").select("id,retailer_code,server_url,image_path,uploaded_at")
+  const { data } = await sb.from("login_qrs").select("id,retailer_code,password,server_url,image_path,uploaded_at")
     .eq("is_current", true).order("uploaded_at", { ascending: false }).limit(1);
   S.qr = data?.[0] || null;
   S.qrThumb = S.qr?.image_path ? await fileUrl(S.qr.image_path) : null;
@@ -75,12 +78,8 @@ async function loadQr() {
 async function loadRuns() {
   const { data } = await sb.from("test_runs")
     .select("run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id")
-    .order("created_at", { ascending: false }).limit(60);
+    .order("created_at", { ascending: false }).limit(20);
   S.runs = data || [];
-}
-async function loadRunner() {
-  const { data } = await sb.from("runner_status").select("*").order("last_seen", { ascending: false }).limit(1);
-  S.runner = data?.[0] || null;
 }
 async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
@@ -90,9 +89,8 @@ async function loadRun(id) {
 // ---------------- main screen ----------------
 async function startMain() {
   app.innerHTML = `<div class="boot">Loading dashboard…</div>`;
-  await Promise.all([loadCases(), loadBuild(), loadQr(), loadRuns(), loadRunner()]);
-  const first = S.runs.find(active) || S.runs.find((r) => !r.legacy) || S.runs[0];
-  S.selRunId = first?.run_id || null;
+  await Promise.all([loadCases(), loadBuild(), loadQr(), loadRuns()]);
+  S.selRunId = null;  // the idle simulator shows until a run is picked
   app.innerHTML = `
   <header class="topbar">
     <div class="logo">${ICON.term}</div>
@@ -104,11 +102,11 @@ async function startMain() {
     <section>
       <div class="eyebrow">// Mission control</div>
       <h1>Test every build before retailers do.</h1>
-      <p class="lead">Add the build, upload a retailer's login QR, pick test cases and press Run. The test runs on the
-        QArt App Simulator against your real server - watch it live on the right, then see what changed on the server and portal.</p>
+      <p class="lead">Add the build, upload a retailer's login QR, pick a test case and press Run. The test runs right here on the
+        QArt App Simulator against your real server - watch it live on the right, then see what changed on the server.</p>
       <div class="cards" id="cards"></div>
       <div class="runbar" id="runbar"></div>
-      <div class="sect"><div><div class="eyebrow">Recent activity</div><h2>Test runs</h2></div>
+      <div class="sect"><div><div class="eyebrow">Recent activity</div><h2>Recent runs</h2></div>
         <div class="filters" id="filters"></div></div>
       <div class="runs" id="runs"></div>
     </section>
@@ -126,10 +124,9 @@ function renderAll() { renderRunner(); renderCards(); renderRunbar(); renderFilt
 
 function renderRunner() {
   const el = $("#runnerPill"); if (!el) return;
-  const age = S.runner ? (Date.now() - new Date(S.runner.last_seen).getTime()) / 1000 : Infinity;
-  const on = age < 25;
-  el.innerHTML = `<span class="dot ${on ? "on" : "off"}"></span>${on ? `Runner online · ${S.runner.current_run ? "testing" : "idle"} · ${ago(S.runner.last_seen)}`
-    : S.runner ? `Runner offline · last seen ${ago(S.runner.last_seen)}` : "Runner not connected yet"}`;
+  const busy = S.local.running;
+  el.innerHTML = `<span class="dot ${busy ? "on" : S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
+    : S.simReady ? "Simulator ready · runs in this browser" : "Loading simulator…"}`;
 }
 
 function renderCards() {
@@ -158,15 +155,26 @@ function renderCards() {
     </div>
   </div>
   <div class="card">
-    <div class="card-h">${ICON.list}<h3>03 · Test cases</h3><span class="muted mono" style="margin-left:auto;font-size:11px">${S.selected.size}/${S.cases.length}</span></div>
-    <div class="cases">${S.cases.map((c) => `
-      <label class="case ${S.selected.has(c.key) ? "on" : ""}">
-        <input type="checkbox" data-case="${esc(c.key)}" ${S.selected.has(c.key) ? "checked" : ""}/>
-        <span><b>${esc(c.name)}</b><small>${esc(c.description || "")}</small></span>
-        <span class="steps">${(c.step_names || []).length} steps</span>
-      </label>`).join("") || `<div class="muted">No test cases yet.</div>`}</div>
-    <div class="case-tools"><button class="linkbtn" data-act="sel-all">Select all</button><button class="linkbtn" data-act="sel-none">Clear</button></div>
+    <div class="card-h">${ICON.list}<h3>03 · Test case</h3>${S.selected.size ? `<span class="ok">${ICON.ok}</span>` : ""}</div>
+    ${S.cases.length ? `<div class="pick">
+      <select id="casePick" class="select">
+        ${S.cases.map((c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+        <option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${S.cases.length})</option>
+      </select>
+      ${(() => {
+        const sel = S.cases.filter((c) => S.selected.has(c.key));
+        if (sel.length > 1) return `<div class="pick-d">Runs all ${sel.length} cases one after another.</div>`;
+        const c = sel[0]; if (!c) return "";
+        return `<div class="pick-d">${esc(c.description || "")}</div>
+          <div class="pick-steps">${(c.step_names || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>`;
+      })()}
+    </div>` : `<div class="muted">No test cases yet.</div>`}
   </div>`;
+  const pick = $("#casePick");
+  if (pick) pick.addEventListener("change", () => {
+    S.selected = new Set(pick.value === "__all" ? S.cases.map((c) => c.key) : [pick.value]);
+    renderCards(); renderRunbar();
+  });
   const bver = $("#bver");
   if (bver) bver.addEventListener("change", async () => {
     await sb.from("builds").update({ app_version: bver.value.trim() || null }).eq("id", S.build.id);
@@ -188,27 +196,27 @@ function renderCards() {
 
 function renderRunbar() {
   const n = S.selected.size, q = S.qr, b = S.build;
-  const ready = n > 0 && q && !S.busy;
+  const ready = n > 0 && q && !S.busy && !S.local.running;
   $("#runbar").innerHTML = `
     <div class="sum">
       <b>${n}</b> test case${n === 1 ? "" : "s"} · retailer <b>${esc(q?.retailer_code || "-")}</b> · ${esc(q ? q.server_url.replace(/^https?:\/\//, "") : "no server")}
-      <br/>${b ? `build <b>${esc(b.file_name)}</b>${S.useBuildVersion && b.app_version ? ` (logs in as v${esc(b.app_version)})` : ""}` : "no build added"} · App Simulator, headless Chrome
+      <br/>${b ? `build <b>${esc(b.file_name)}</b>${S.useBuildVersion && b.app_version ? ` (logs in as v${esc(b.app_version)})` : ""}` : "no build added"} · runs here in your browser
       ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     </div>
-    <button class="btn" data-act="run" ${ready ? "" : "disabled"}>${ICON.play} RUN ${n > 1 ? `${n} TESTS` : "TEST"}</button>`;
+    <button class="btn" data-act="run" ${ready ? "" : "disabled"}>${ICON.play} ${S.local.running ? "RUNNING…" : `RUN ${n > 1 ? `${n} TESTS` : "TEST"}`}</button>`;
 }
 
 function renderFilters() {
-  const f = [["all", "All"], ["simulator", "Simulator"], ["browserstack", "BrowserStack (old)"]];
-  $("#filters").innerHTML = f.map(([k, l]) => `<button class="chip ${S.filter === k ? "on" : ""}" data-filter="${k}">${l}</button>`).join("");
+  const el = $("#filters"); if (el) el.innerHTML = `<span class="muted mono" style="font-size:11px">last 2 runs</span>`;
 }
 
 function renderRuns() {
-  const list = S.runs.filter((r) => S.filter === "all" || r.platform === S.filter);
+  const keys = [...new Set(S.runs.map((r) => r.batch_id || r.run_id))].slice(0, 2);
+  const list = S.runs.filter((r) => keys.includes(r.batch_id || r.run_id));
   $("#runs").innerHTML = list.map((r) => {
     const name = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
     const where = r.platform === "simulator" ? `Simulator · ${esc(r.retailer_code || "")}` : `${esc(r.device || "BrowserStack")}`;
-    const extra = active(r) ? (r.status === "running" ? `step ${(r.current_step_index ?? 0) + 1}` : "waiting for runner")
+    const extra = active(r) ? `step ${(r.current_step_index ?? 0) + 1}`
       : `${dur(r.duration_seconds)}${r.order_id ? ` · order #${esc(r.order_id)}` : ""}`;
     return `<div class="run ${r.run_id === S.selRunId ? "sel" : ""}" data-run="${r.run_id}">
       <div class="ic">${r.platform === "simulator" ? ICON.phone : ICON.globe}</div>
@@ -224,12 +232,57 @@ function stepIcon(st, isCur) {
   return st === "pass" ? "✓" : st === "fail" ? "✕" : "○";
 }
 
+function ensureLiveShell() {
+  const el = $("#live"); if (!el) return null;
+  if (!el.dataset.built) {
+    el.dataset.built = "1";
+    el.innerHTML = `<div id="liveTop"></div>
+      <div class="phone" id="phoneSlot" data-act="phone">
+        <div class="simclip" id="simClip"><iframe id="simFrame" title="QArt App Simulator" src="/debug-app"></iframe></div>
+        <div class="simguard" id="simGuard" title="The test is driving the app"></div>
+        <div class="ph-alt" id="phAlt"></div>
+      </div>
+      <div id="liveBottom"></div>`;
+    const f = $("#simFrame");
+    f.addEventListener("load", () => { fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000); });
+    window.addEventListener("resize", fitSim);
+    S.frame = f;
+  }
+  return el;
+}
+
+// Show only the simulator's phone inside our phone frame (the page also has a log and settings).
+function fitSim() {
+  const f = S.frame, clip = $("#simClip"); if (!f || !clip) return;
+  let doc; try { doc = f.contentDocument; } catch { return; }
+  const ph = doc?.querySelector("#phone"); if (!ph) return;
+  if (!S.simReady) { S.simReady = true; renderRunner(); }
+  f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";
+  const r = ph.getBoundingClientRect(); if (!r.width) return;
+  const scale = Math.min(clip.clientWidth / r.width, clip.clientHeight / r.height);
+  f.style.transform = `scale(${scale})`;
+  f.style.left = `${-r.left * scale + (clip.clientWidth - r.width * scale) / 2}px`;
+  f.style.top = `${-r.top * scale + (clip.clientHeight - r.height * scale) / 2}px`;
+}
+
 function renderLive() {
-  const el = $("#live"); if (!el) return;
+  const el = ensureLiveShell(); if (!el) return;
   const r = S.run;
+  const mine = r && S.local.ids.has(r.run_id);
+  const showSim = !r || mine;
+  $("#simClip").style.visibility = showSim ? "visible" : "hidden";
+  $("#simGuard").style.display = S.local.running && showSim ? "block" : "none";
+  const alt = $("#phAlt");
+  alt.style.display = showSim ? "none" : "flex";
+  if (!showSim) {
+    alt.innerHTML = active(r)
+      ? `<span class="spin"></span><b>Running in another browser</b><div>Steps update here as it goes.</div>`
+      : `${ICON.phone}<b>${r.passed ? "Passed" : esc(r.status)}</b><div>This run happened in another browser, so its screen isn't shown here. Steps and results are below.</div>`;
+  }
   if (!r) {
-    el.innerHTML = `<div class="live-h"><div class="eyebrow">Live simulator</div></div>
-      <div class="phone"><div class="ph">${ICON.phone}<b>No run selected</b><div>Press Run - the simulator appears here while the test runs.</div></div></div>`;
+    $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live simulator</div><span class="badge b-idle">ready</span></div>
+      <div style="font-weight:600;margin-bottom:10px">QArt App Simulator · ${esc((S.qr?.server_url || "debug.qartsolutions.com").replace(/^https?:\/\//, ""))}</div>`;
+    $("#liveBottom").innerHTML = `<div class="now">Pick a test case and press Run - the test plays on this phone.</div>`;
     return;
   }
   const names = r.step_names?.length ? r.step_names : (r.steps || []).map((s) => s.name);
@@ -240,42 +293,25 @@ function renderLive() {
   const pct = total ? Math.round(((running ? done.length : total) / total) * 100) : 0;
   const batch = r.batch_id ? S.runs.filter((x) => x.batch_id === r.batch_id).slice().reverse() : [];
   const title = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
-
-  let phone;
-  if (S.shotView) {
-    phone = `<img src="${S.shotView.url}" alt="step screen"/><span class="tag-step">STEP ${S.shotView.n} · click again for live</span>`;
-  } else if (S.liveUrl && r.platform === "simulator") {
-    phone = `<img src="${S.liveUrl}" alt="simulator screen"/>${running ? '<span class="tag-live">● LIVE</span>' : ""}`;
-  } else if (r.legacy) {
-    phone = `<div class="ph">${ICON.globe}<b>BrowserStack run</b><div>Older run from the Lovable dashboard (${esc(r.device || "")}). Screens weren't kept.</div></div>`;
-  } else if (r.status === "queued") {
-    phone = `<div class="ph"><span class="spin"></span><b>Waiting for the runner</b><div>The simulator starts as soon as the runner picks this up.</div></div>`;
-  } else {
-    phone = `<div class="ph"><span class="spin"></span><b>Starting the simulator…</b></div>`;
-  }
-
-  el.innerHTML = `
+  $("#liveTop").innerHTML = `
     <div class="live-h"><div class="eyebrow">${running ? "● Live simulator" : "Run result"}</div>
+      ${!running && !S.local.running ? `<button class="linkbtn" data-act="idle">Back to live</button>` : ""}
       <span class="badge b-${esc(r.status)}">${esc(r.status)}</span></div>
     ${batch.length > 1 ? `<div class="batch">${batch.map((x, i) => `<button class="${x.run_id === r.run_id ? "sel" : ""}" data-run="${x.run_id}">${i + 1}. ${esc(x.test_case_key)} · ${esc(x.status)}</button>`).join("")}</div>` : ""}
-    <div style="font-weight:600;margin-bottom:10px">${esc(title)}</div>
-    <div class="phone" data-act="phone">${phone}</div>
+    <div style="font-weight:600;margin-bottom:10px">${esc(title)}</div>`;
+  $("#liveBottom").innerHTML = `
     <div class="now">${running ? `<b>${esc(r.message || "")}</b>` : esc(r.message || "")}</div>
     <div class="bar ${!running ? (r.passed ? "done" : "bad") : ""}"><i style="width:${running ? pct : 100}%"></i></div>
     <ul class="steps">${names.map((n, i) => {
       const s = done[i]; const cur = i === curIdx && !s;
       const cls = s ? s.status : cur ? "cur" : "todo";
-      return `<li class="${cls} ${s?.shot ? "has-shot" : ""}" ${s?.shot ? `data-shot="${esc(s.shot)}" data-n="${i + 1}"` : ""}>
-        <span class="s">${stepIcon(s?.status, cur)}</span><span>${esc(n)}${s?.error ? `<div class="err">${esc(s.error)}</div>` : ""}</span>
+      return `<li class="${cls}"><span class="s">${stepIcon(s?.status, cur)}</span><span>${esc(n)}${s?.error ? `<div class="err">${esc(s.error)}</div>` : ""}</span>
         <span class="sec">${s?.seconds != null ? s.seconds + "s" : ""}</span></li>`;
     }).join("")}</ul>
-    ${r.status === "queued" ? `<div style="margin-top:12px"><button class="btn ghost" data-act="cancel">Cancel this run</button></div>` : ""}
     ${!running ? renderResult(r) : ""}`;
-  if (!running && !r.legacy) hydrateResultImages(r);
 }
 
 function renderResult(r) {
-  if (r.legacy) return `<div class="result"><div class="res-h"><span class="msg">${dur(r.duration_seconds)} on ${esc(r.device || "BrowserStack")} · ${new Date(r.created_at).toLocaleString()}</span></div></div>`;
   const b = r.qty_before, a = r.qty_after;
   const warn = (r.notes || []).map((n) => `<div class="warn">⚠ <span>${esc(n)}</span></div>`).join("");
   const calls = (r.api_calls || []).map((c) => `<span class="call ${c.status >= 400 ? "bad" : "ok"}">${esc(c.method)} ${esc(c.path.replace("/api/", ""))} ${c.status}</span>`).join("");
@@ -287,24 +323,9 @@ function renderResult(r) {
         <div class="arrow">→</div>
         <div><div class="n" style="color:${a && b && a.units !== b.units ? "var(--blue)" : "inherit"}">${a ? a.units : "–"}</div><div class="l">pcs after${a ? ` · ${a.items} line${a.items === 1 ? "" : "s"}` : ""}</div></div></div>
       ${a?.lines?.length ? `<div class="lines">${a.lines.map((l) => `${esc(l.option)} · ${l.units} pcs`).join("<br/>")}</div>` : ""}</div>` : ""}
-    <div class="box"><h4>Real portal</h4>
-      ${r.portal_before_path || r.portal_after_path
-        ? `<div class="shots"><figure data-portal="before"><img id="pb" alt=""/><figcaption>Before test</figcaption></figure>
-           <figure data-portal="after"><img id="pa" alt=""/><figcaption>After test</figcaption></figure></div>`
-        : `<div class="muted" style="font-size:12px">Portal screenshots start once the portal login is added to the runner.</div>`}</div>
     ${warn}
     ${calls ? `<div class="box"><h4>API calls (proof)</h4><div class="calls">${calls}</div></div>` : ""}
   </div>`;
-}
-
-async function hydrateResultImages(r) {
-  const pairs = [["pb", r.portal_before_path], ["pa", r.portal_after_path]];
-  for (const [id, path] of pairs) {
-    if (!path) continue;
-    const url = await fileUrl(path);
-    const img = document.getElementById(id);
-    if (img && url) img.src = url;
-  }
 }
 
 // ---------------- actions ----------------
@@ -351,7 +372,7 @@ async function addQr(file) {
   const { data, error } = await sb.from("login_qrs").insert({
     image_path: up.error ? null : path, retailer_code: String(info.RC), password: String(info.PS),
     server_url: server, raw: info, is_current: true,
-  }).select("id,retailer_code,server_url,image_path,uploaded_at").single();
+  }).select("id,retailer_code,password,server_url,image_path,uploaded_at").single();
   if (error) return toast("Couldn't save the QR: " + error.message);
   await sb.from("login_qrs").update({ is_current: false }).eq("is_current", true).neq("id", data.id);
   S.qr = data; S.qrThumb = data.image_path ? await fileUrl(data.image_path) : null;
@@ -359,21 +380,82 @@ async function addQr(file) {
 }
 
 async function runTests() {
-  S.error = ""; S.busy = true; renderRunbar();
+  if (S.local.running || !S.qr) return;
+  const q = S.qr;
+  if (!/debug\.qartsolutions\.com/i.test(q.server_url)) {
+    S.error = `This dashboard can only reach debug.qartsolutions.com for now (QR points at ${q.server_url}).`; return renderRunbar();
+  }
+  if (!q.password) { S.error = "The login QR has no password - upload it again."; return renderRunbar(); }
+  S.error = ""; S.local.running = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
-  const rows = S.cases.filter((c) => S.selected.has(c.key)).map((c) => ({
+  const cases = S.cases.filter((c) => S.selected.has(c.key));
+  const appVersion = S.useBuildVersion && S.build?.app_version ? S.build.app_version : "";
+  window.onbeforeunload = () => "A test is still running in this tab.";
+  try {
+    for (const c of cases) await runOne(c, batch, q, appVersion);
+  } catch (e) {
+    S.error = "Run stopped: " + (e?.message || e);
+  } finally {
+    S.local.running = false; window.onbeforeunload = null;
+    await loadRuns(); renderRuns(); renderRunbar(); renderRunner(); await refreshRun(true);
+  }
+}
+
+async function runOne(c, batch, q, appVersion) {
+  const t0 = Date.now();
+  const { data: row, error } = await sb.from("test_runs").insert({
     batch_id: batch, test_case_key: c.key, test_case_name: c.name, step_names: c.step_names || [],
-    steps_total: (c.step_names || []).length, retailer_code: S.qr.retailer_code, server_url: S.qr.server_url,
-    qr_id: S.qr.id, build_id: S.useBuildVersion && S.build ? S.build.id : null, build_name: S.build?.file_name || null,
-    platform: "simulator", status: "queued",
-  }));
-  const { data, error } = await sb.from("test_runs").insert(rows).select("run_id");
-  S.busy = false;
-  if (error) { S.error = "Couldn't queue the run: " + error.message; return renderRunbar(); }
-  await loadRuns();
-  S.selRunId = data?.[0]?.run_id || S.selRunId; S.follow = true; S.shotView = null; S.frameSeq = -1; S.liveUrl = null;
-  renderRunbar(); renderRuns(); await refreshRun(true);
-  toast(rows.length > 1 ? `${rows.length} tests queued` : "Test queued");
+    steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: q.server_url,
+    qr_id: q.id, build_id: appVersion ? S.build.id : null, build_name: S.build?.file_name || null,
+    platform: "simulator", status: "running", started_at: new Date().toISOString(),
+    runner_id: "browser", device: navigator.userAgent.includes("Mobile") ? "phone browser" : "desktop browser",
+    message: "Checking the server before the test…",
+  }).select("run_id").single();
+  if (error) throw new Error("couldn't start the run: " + error.message);
+  const id = row.run_id;
+  S.local.ids.add(id); S.local.runId = id; S.selRunId = id; S.follow = true;
+  await loadRuns(); renderRuns(); await refreshRun(true);
+  const save = (patch) => sb.from("test_runs").update(patch).eq("run_id", id);
+
+  const notes = []; let before = null;
+  try { before = await snapshot(q.retailer_code, q.password); await save({ qty_before: before }); }
+  catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
+
+  const d = driver(S.frame, { appVersion });
+  const steps = []; const facts = {};
+  const step = async (name, fn) => {
+    const idx = steps.length, s0 = Date.now();
+    await save({ current_step_index: idx, current_step_name: name, message: name + "…" });
+    refreshRun();
+    const rec = { index: idx, name };
+    try { const out = await fn(); rec.status = "pass"; rec.passed = true; if (out != null && typeof out !== "function") rec.detail = out; }
+    catch (e) { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); }
+    rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
+    steps.push(rec);
+    await save({ steps });
+    refreshRun();
+    if (!rec.passed) throw new StepFailed(name);
+    return rec.detail;
+  };
+
+  let passed = true, message = "All steps passed";
+  try {
+    await d.load(); fitSim();
+    await TESTS[c.key](step, d, q.retailer_code, q.password, facts);
+  } catch (e) {
+    passed = false;
+    message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
+  }
+  let after = null;
+  try { after = await snapshot(q.retailer_code, q.password); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
+  const calls = d.apiCalls();
+  if (calls.some((x) => x.path.includes("Logout") && x.status === 405)) notes.push("The simulator's logout call gets 405 from the server (it sends GET; the API expects POST).");
+  await save({
+    status: passed ? "passed" : "failed", passed, message, finished_at: new Date().toISOString(),
+    duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null,
+    qty_after: after, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
+  });
+  await loadRuns(); renderRuns(); await refreshRun(true);
 }
 
 document.addEventListener("click", async (e) => {
@@ -385,14 +467,11 @@ document.addEventListener("click", async (e) => {
     $(".card-h .muted") && ($("#cards .card:nth-child(3) .card-h .muted").textContent = `${S.selected.size}/${S.cases.length}`);
     return;
   }
-  if (t.dataset.run) { S.selRunId = t.dataset.run; S.follow = false; S.shotView = null; S.frameSeq = -1; S.liveUrl = null; renderRuns(); await refreshRun(true); return; }
-  if (t.dataset.filter) { S.filter = t.dataset.filter; renderFilters(); renderRuns(); return; }
-  if (t.dataset.shot) {
-    const n = Number(t.dataset.n);
-    if (S.shotView?.n === n) { S.shotView = null; return renderLive(); }
-    const url = await fileUrl(t.dataset.shot); if (url) { S.shotView = { n, url }; renderLive(); }
-    return;
+  if (t.dataset.run) {
+    if (S.local.running) return toast("Wait for the running test to finish");
+    S.selRunId = t.dataset.run; S.follow = false; renderRuns(); await refreshRun(true); return;
   }
+  if (t.dataset.filter) { S.filter = t.dataset.filter; renderFilters(); renderRuns(); return; }
   if (t.dataset.portal) { const img = t.querySelector("img"); if (img?.src) openLightbox(img.src, `Real portal - ${t.dataset.portal} the test`); return; }
   const act = t.dataset.act;
   if (act === "pick-apk") return $("#apkInput").click();
@@ -400,11 +479,8 @@ document.addEventListener("click", async (e) => {
   if (act === "sel-all") { S.cases.forEach((c) => S.selected.add(c.key)); renderCards(); renderRunbar(); return; }
   if (act === "sel-none") { S.selected.clear(); renderCards(); renderRunbar(); return; }
   if (act === "run") return runTests();
-  if (act === "phone" && S.shotView) { S.shotView = null; return renderLive(); }
-  if (act === "cancel" && S.run) {
-    await sb.from("test_runs").update({ status: "cancelled", message: "Cancelled before it started" }).eq("run_id", S.run.run_id);
-    await loadRuns(); renderRuns(); await refreshRun(true);
-  }
+  if (act === "idle") { S.selRunId = null; S.run = null; renderRuns(); return renderLive(); }
+
 });
 
 function openLightbox(src, cap) {
@@ -420,14 +496,6 @@ async function refreshRun(force = false) {
   if (!r) return;
   const changed = force || !S.run || S.run.run_id !== r.run_id || S.run.updated_at !== r.updated_at;
   S.run = r;
-  if (r.live_frame_path && r.frame_seq !== S.frameSeq) {
-    const url = await fileUrl(r.live_frame_path, { cache: false });
-    if (url) { if (S.liveUrl) URL.revokeObjectURL(S.liveUrl); S.liveUrl = url; S.frameSeq = r.frame_seq; }
-  } else if (!r.live_frame_path && !active(r)) {
-    // finished run without a stored live frame: show the last step's screen
-    const last = (r.steps || []).filter((s) => s.shot).pop();
-    if (last && !S.liveUrl) S.liveUrl = await fileUrl(last.shot);
-  }
   if (changed || active(r)) renderLive();
   if (prevStatus && prevStatus !== r.status) { await loadRuns(); renderRuns(); }
   // follow the batch: when this run finishes, jump to the next one that's running
@@ -439,8 +507,8 @@ async function refreshRun(force = false) {
 
 function startTimers() {
   stopTimers();
-  S.timers.push(setInterval(async () => { await Promise.all([loadRuns(), loadRunner()]); renderRunner(); renderRuns(); }, 4000));
-  S.timers.push(setInterval(() => { if (active(S.run) || (S.follow && S.runs.some(active))) refreshRun(); }, 1000));
+  S.timers.push(setInterval(async () => { await loadRuns(); renderRuns(); }, 4000));
+  S.timers.push(setInterval(() => { if (active(S.run)) refreshRun(); }, 1000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 

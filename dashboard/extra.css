@@ -1,0 +1,16 @@
+/* test case dropdown */
+.pick{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.select{appearance:none;width:100%;background:#0d1117 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238b949e' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;border:1px solid #30363d;border-radius:8px;color:#e6edf3;font:600 14px Inter,sans-serif;padding:11px 34px 11px 12px;cursor:pointer}
+.select:hover,.select:focus{border-color:#58a6ff;outline:none}
+.pick-d{color:#8b949e;font-size:13px;line-height:1.45}
+.pick-steps{display:flex;flex-wrap:wrap;gap:6px}
+.pick-steps span{font:11px "JetBrains Mono",monospace;color:#8b949e;border:1px solid #30363d;border-radius:999px;padding:3px 8px}
+
+/* in-page simulator */
+.phone .simclip { position: absolute; inset: 0; overflow: hidden; border-radius: 28px; background: #f3f4f6; }
+.phone .simclip iframe { position: absolute; width: 1440px; height: 900px; border: 0; transform-origin: 0 0; background: #fff; }
+.phone .simguard { position: absolute; inset: 0; z-index: 2; cursor: progress; display: none; }
+.phone .ph-alt { position: absolute; inset: 0; z-index: 3; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  padding: 24px; text-align: center; color: var(--muted); font-size: 13px; background: #0b0f14; border-radius: 28px; }
+.phone .ph-alt b { color: var(--text); font-family: var(--mono); }
+.badge.b-idle { background: rgba(63,185,80,.15); color: #3fb950; border-color: rgba(63,185,80,.4); }

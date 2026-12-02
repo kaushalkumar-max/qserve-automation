@@ -1,5 +1,9 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    { "source": "/debug-app", "destination": "https://debug.qartsolutions.com/debug-app" },
+    { "source": "/api/:path*", "destination": "https://debug.qartsolutions.com/api/:path*" }
+  ],
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
