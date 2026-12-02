@@ -1,0 +1,14 @@
+— 20:37:54.875 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:37:54.875
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+321 ms
+20:37:54.958
+POST
+/api/Login/Login
+LOGIN
+400
+265 ms
+— 20:37:55.197 · App version resolved: 102003

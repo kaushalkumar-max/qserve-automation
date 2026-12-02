@@ -1,0 +1,47 @@
+{
+  "test_case": "login_logout",
+  "status": "failed",
+  "platform": "Web App Simulator (headless Chrome)",
+  "simulator": "https://debug.qartsolutions.com/debug-app",
+  "retailer": "91067",
+  "run_at": "2026-12-02T20:38:40.104512+00:00",
+  "run_url": "https://github.com/kaushalkumar-max/qserve-automation/actions/runs/46965360650",
+  "message": "login_logout: failed",
+  "cases": [
+    {
+      "test_case": "login_logout",
+      "status": "failed",
+      "message": "Failed at: Log in",
+      "duration_seconds": 46,
+      "facts": {},
+      "notes": [
+        "API errors seen: POST /api/Login/Login -> 400"
+      ],
+      "api_calls": [
+        {
+          "method": "GET",
+          "path": "/api/Login/GetAppVersion",
+          "tag": "APP-START",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/Login/Login",
+          "tag": "LOGIN",
+          "status": 400
+        }
+      ],
+      "steps": [
+        {
+          "index": 0,
+          "name": "Log in",
+          "status": "fail",
+          "passed": false,
+          "error": "TimeoutError: Page.wait_for_selector: Timeout 45000ms exceeded.",
+          "seconds": 46.0,
+          "screenshot": "login_logout/01_log_in.png"
+        }
+      ]
+    }
+  ]
+}
