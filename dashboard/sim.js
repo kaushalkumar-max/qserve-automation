@@ -125,7 +125,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     }
     const left = (await cartTotals()).qty;
     if (left) throw new StepFailed(`could not empty the cart, ${left} pcs still in it`);
-    if (removed) await syncAndWait();
+    if (removed) await syncAndWait(Math.max(30, Math.ceil(removed / 4)));   // big carts take the server longer
     return `removed ${removed} leftover line(s)`;
   }
   async function openBrand(brand = "Men") {
@@ -168,16 +168,67 @@ export function driver(frame, { appVersion = "" } = {}) {
     for (let i = 1; i <= 20; i++) { ev("pointermove", 20 + i * 10, y + (i % 2 ? 12 : -12)); await sleep(15); }
     ev("pointerup", 220, y);
   }
-  async function confirmOrder() {
+  async function confirmOrder(waitS = 60) {
     (await waitFor(() => byText("button", "Save & Confirm"), 15000, "Save & Confirm")).click();
     await waitSel("#confName", 30000);
     fill("#confName", "Claude Automation");
     await sign();
+    const mark = log()[0];   // newest log line before tapping Confirm (the log is newest-first)
     await click("[onclick='doConfirm()']");
-    const line = await waitLog("ORDER CONFIRMED", 60);
+    // stop as soon as the app reports that its final save or the confirm failed
+    const res = await waitFor(() => {
+      const L = log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
+      const ok = fresh.find((l) => l.includes("ORDER CONFIRMED"));
+      if (ok) return { ok };
+      const call = fresh.find((l) => /POST \/api\/Order\/(Save|ConfirmOrder)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
+      const bad = call || fresh.find((l) => /FAILED/i.test(l));
+      return bad ? { bad, call } : null;
+    }, waitS * 1000, '"ORDER CONFIRMED" in the API log');
+    if (res.bad) {
+      let why = "";
+      if (res.call) {   // open the failed call in the app's API log and read the server's message
+        const row = all("#logList > div").find((r) => r.innerText.trim() === res.call);
+        try { (row?.querySelector("[onclick]") || row)?.click(); await sleep(400); } catch { /* ignore */ }
+        const txt = (all("#logList > div").find((r) => r.innerText.includes(res.call.split("\n")[0]))?.innerText || "").replace(/\s+/g, " ");
+        why = (txt.match(/"Message"\s*:\s*"([^"]+)"/) || [])[1] || "";
+      }
+      const what = (res.call || res.bad).split("\n")[0].replace(/\s+/g, " ").replace(/^[—\s\d:.·]+/, "").slice(0, 90);
+      throw new StepFailed(`app could not confirm: ${what}${why ? ` - server said "${why.slice(0, 120)}"` : ""}`);
+    }
+    const line = res.ok;
     const id = line.match(/Order Id is\s*(\d+)/);
     return { order_id: id ? id[1] : null, server_message: line.split("·").slice(1).join("·").trim() };
   }
+  // Book `want` options of one brand, 1 pc each: open option -> + on the first size -> Add to cart.
+  // The app fills in 1 set of the first offer month itself. Taps "Show more" to get past 48 per page.
+  async function bookOptions(brand, want) {
+    await openBrand(brand);
+    const W = frame.contentWindow;
+    const available = (W.visibleProducts?.() || []).filter((p) => p.Brand === brand).length;
+    const target = Math.min(want, available || want);
+    const cards = () => all("[onclick^='openDetail(']").filter(visible);
+    let booked = 0, i = 0, skipped = 0;
+    while (booked < target) {
+      let list = cards();
+      while (list.length <= i) {
+        const more = one(".loadmore");
+        if (!more || !visible(more)) break;
+        more.click(); await sleep(150); list = cards();
+      }
+      const card = list[i++];
+      if (!card) break;
+      card.click();
+      const plus = await waitFor(() => all("[onclick^='bump('][onclick$=',1)']").find(visible) || null, 8000, `option ${i} detail`);
+      plus.click(); await sleep(20);
+      (await waitSel("[onclick='commitDraft()']", 5000)).click();
+      await waitFor(() => cards().length || null, 8000, "product list after Add to cart");
+      if (W.findCart?.(card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'"))) booked++; else skipped++;
+      if (skipped > 10) throw new StepFailed(`${skipped} options did not reach the cart`);
+    }
+    if (booked < target) throw new StepFailed(`booked only ${booked} of ${target} ${brand} options`);
+    return { brand, booked, available, note: available && available < want ? `only ${available} options in ${brand} - booked all` : undefined };
+  }
+
   const waitLoggedOut = async () => { await waitSel("#inCode", 20000); return "back on the login screen"; };
   async function logout() { await click("[onclick='doLogout()']"); return waitLoggedOut(); }
 
@@ -186,12 +237,33 @@ export function driver(frame, { appVersion = "" } = {}) {
       .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: +m[4] }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
-    emptyCart, openBrand, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
+    emptyCart, openBrand, bookOptions, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
     load, waitSel, apiCalls };
 }
 
 // ---------- test cases (step order must match test_cases.step_names) ----------
 export const TESTS = {
+  async bulk_booking(step, d, code, pw, facts) {
+    const PER_BRAND = 200;
+    await step("Log in", () => d.login(code, pw));
+    await step("Start from an empty cart", () => d.emptyCart());
+    const brands = ["Men", "Women", "Collection"];
+    let total = 0;
+    for (const b of brands) {
+      const r = await step(`Book ${PER_BRAND} options - ${b}`, () => d.bookOptions(b, PER_BRAND));
+      total += r.booked;
+    }
+    await step("Cart shows every booked option", async () => {
+      const t = await d.cartTotals();
+      const lines = (d.D().defaultView.activeCart?.() || []).length;
+      if (t.qty !== total || (lines && lines !== total)) throw new StepFailed(`cart shows ${t.qty} pcs / ${lines} lines, expected ${total}`);
+      return { lines, ...t };
+    });
+    await step("Sync all lines to the server", () => d.syncAndWait(180));
+    Object.assign(facts, await step("Save, sign and confirm the order", () => d.confirmOrder(240)));
+    await step("App logs out after confirming", () => d.waitLoggedOut());
+  },
+
   async login_logout(step, d, code, pw, facts) {
     await step("Log in", () => d.login(code, pw));
     await step("Start from an empty cart", () => d.emptyCart());
