@@ -14,3 +14,14 @@
   padding: 24px; text-align: center; color: var(--muted); font-size: 13px; background: #0b0f14; border-radius: 28px; }
 .phone .ph-alt b { color: var(--text); font-family: var(--mono); }
 .badge.b-idle { background: rgba(63,185,80,.15); color: #3fb950; border-color: rgba(63,185,80,.4); }
+
+/* real portal proof */
+.box.portal { border-color: rgba(88,166,255,.45); }
+.box.portal h4 { display: flex; align-items: center; gap: 8px; }
+.pd { font: 700 10px var(--mono); padding: 2px 7px; border-radius: 999px; letter-spacing: .04em; }
+.pd.up { background: rgba(63,185,80,.15); color: #3fb950; } .pd.down { background: rgba(248,81,73,.15); color: #f85149; } .pd.same { background: rgba(139,148,158,.15); color: #8b949e; }
+.ptab { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.ptab th { text-align: left; color: #8b949e; font-weight: 500; padding: 4px 6px; border-bottom: 1px solid #30363d; }
+.ptab td { padding: 5px 6px; border-bottom: 1px solid #21262d; }
+.pfoot { margin-top: 8px; color: #8b949e; font-size: 11px; line-height: 1.5; }
+.pfoot a { color: #58a6ff; }

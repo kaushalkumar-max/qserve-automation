@@ -18,6 +18,21 @@ const S = {
   error: "", busy: false, timers: [],
 };
 
+// The simulator page sends Logout as GET, which the server rejects (405). The real app and the
+// API use POST, so the dashboard sends the simulator's Logout as POST (marked ✱ in API calls).
+function patchLogout(win) {
+  try {
+    if (!win || win.__qsLogoutFix || typeof win.fetch !== "function") return;
+    const orig = win.fetch.bind(win);
+    win.fetch = (input, init = {}) => {
+      const url = typeof input === "string" ? input : input?.url || "";
+      if (/\/api\/Login\/Logout/i.test(url) && String(init.method || "GET").toUpperCase() === "GET") init = { ...init, method: "POST" };
+      return orig(input, init);
+    };
+    win.__qsLogoutFix = true;
+  } catch { /* simulator not loaded yet */ }
+}
+
 // ---------------- helpers ----------------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ago = (iso) => {
@@ -103,7 +118,7 @@ async function startMain() {
       <div class="eyebrow">// Mission control</div>
       <h1>Test every build before retailers do.</h1>
       <p class="lead">Add the build, upload a retailer's login QR, pick a test case and press Run. The test runs right here on the
-        QArt App Simulator against your real server - watch it live on the right, then see what changed on the server.</p>
+        QArt App Simulator against your real server - watch it live on the right, then see what changed on the server and in the portal.</p>
       <div class="cards" id="cards"></div>
       <div class="runbar" id="runbar"></div>
       <div class="sect"><div><div class="eyebrow">Recent activity</div><h2>Recent runs</h2></div>
@@ -244,7 +259,7 @@ function ensureLiveShell() {
       </div>
       <div id="liveBottom"></div>`;
     const f = $("#simFrame");
-    f.addEventListener("load", () => { fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000); });
+    f.addEventListener("load", () => { patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000); });
     window.addEventListener("resize", fitSim);
     S.frame = f;
   }
@@ -314,9 +329,10 @@ function renderLive() {
 function renderResult(r) {
   const b = r.qty_before, a = r.qty_after;
   const warn = (r.notes || []).map((n) => `<div class="warn">⚠ <span>${esc(n)}</span></div>`).join("");
-  const calls = (r.api_calls || []).map((c) => `<span class="call ${c.status >= 400 ? "bad" : "ok"}">${esc(c.method)} ${esc(c.path.replace("/api/", ""))} ${c.status}</span>`).join("");
+  const calls = (r.api_calls || []).map((c) => `<span class="call ${c.status >= 400 ? "bad" : "ok"}" ${c.fixed ? 'title="Sent as POST by the dashboard - the simulator page itself sends GET"' : ""}>${esc(c.method)} ${esc(c.path.replace("/api/", ""))} ${c.status}${c.fixed ? " ✱" : ""}</span>`).join("");
   return `<div class="result">
     <div class="res-h"><span class="msg">${dur(r.duration_seconds)} · ${new Date(r.created_at).toLocaleString()} · retailer ${esc(r.retailer_code || "")}</span></div>
+    ${renderPortal(r)}
     ${r.order_id ? `<div class="box"><h4>Order on the server</h4><div class="order">Order <b>#${esc(r.order_id)}</b> confirmed by ${esc((r.server_url || "").replace(/^https?:\/\//, ""))}</div></div>` : ""}
     ${b || a ? `<div class="box"><h4>Latest order on the server (API)</h4>
       <div class="ba"><div><div class="n">${b ? b.units : "–"}</div><div class="l">pcs before${b ? ` · ${b.items} line${b.items === 1 ? "" : "s"}` : ""}</div></div>
@@ -326,6 +342,22 @@ function renderResult(r) {
     ${warn}
     ${calls ? `<div class="box"><h4>API calls (proof)</h4><div class="calls">${calls}</div></div>` : ""}
   </div>`;
+}
+
+function renderPortal(r) {
+  const b = r.portal_before, a = r.portal_after;
+  if (!b && !a) return "";
+  const q = (x) => (x ? x.quantity : "–");
+  const row = a?.row || b?.row;
+  const diff = a && b ? a.quantity - b.quantity : null;
+  const tag = diff == null ? "" : diff > 0 ? `<span class="pd up">+${diff} pcs</span>` : diff < 0 ? `<span class="pd down">${diff} pcs</span>` : `<span class="pd same">no change</span>`;
+  const line = (x, label) => x ? `<tr><td>${label}</td><td>${esc(x.row?.region || "–")}</td><td><b>${x.quantity}</b></td><td>${x.row?.amount_lakhs ?? "–"}</td><td>${esc(x.row?.confirmed ?? (x.listed ? "" : "not listed"))}</td></tr>` : "";
+  return `<div class="box portal"><h4>Real portal · Live Orders in Application ${tag}</h4>
+    <div class="ba"><div><div class="n">${q(b)}</div><div class="l">pcs before</div></div><div class="arrow">→</div>
+      <div><div class="n" style="color:${diff ? "var(--blue)" : "inherit"}">${q(a)}</div><div class="l">pcs after</div></div></div>
+    <table class="ptab"><tr><th></th><th>Region</th><th>Qty</th><th>Amt (L)</th><th>Confirmed</th></tr>${line(b, "Before")}${line(a, "After")}</table>
+    <div class="pfoot">Retailer ${esc(r.retailer_code || "")}${row?.retailer_name ? ` · ${esc(row.retailer_name)}` : ""} · read as admin from debug.qartsolutions.com${a ? ` · report total ${a.total.retailers} retailers, ${a.total.quantity} pcs` : ""}
+      · <a href="https://debug.qartsolutions.com/Reports/RealTimeStatus/Index" target="_blank" rel="noopener">open in portal</a></div></div>`;
 }
 
 // ---------------- actions ----------------
@@ -379,6 +411,14 @@ async function addQr(file) {
   renderCards(); renderRunbar(); toast(`Login QR read: retailer ${data.retailer_code}`);
 }
 
+// Real QArt portal: "Live Orders in Application" (read on the server by /api/portal-live as the debug admin)
+async function portalLive(code) {
+  const r = await fetch("/api/portal-live?retailer=" + encodeURIComponent(code));
+  let j = null; try { j = await r.json(); } catch { /* not JSON */ }
+  if (!r.ok || !j || j.error) throw new Error(j?.error || `portal check failed (${r.status})`);
+  return j;
+}
+
 async function runTests() {
   if (S.local.running || !S.qr) return;
   const q = S.qr;
@@ -408,8 +448,8 @@ async function runOne(c, batch, q, appVersion) {
     steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: q.server_url,
     qr_id: q.id, build_id: appVersion ? S.build.id : null, build_name: S.build?.file_name || null,
     platform: "simulator", status: "running", started_at: new Date().toISOString(),
-    runner_id: "browser", device: navigator.userAgent.includes("Mobile") ? "phone browser" : "desktop browser",
-    message: "Checking the server before the test…",
+    runner_id: "browser", device: /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
+    message: "Checking the server and portal before the test…",
   }).select("run_id").single();
   if (error) throw new Error("couldn't start the run: " + error.message);
   const id = row.run_id;
@@ -417,14 +457,16 @@ async function runOne(c, batch, q, appVersion) {
   await loadRuns(); renderRuns(); await refreshRun(true);
   const save = (patch) => sb.from("test_runs").update(patch).eq("run_id", id);
 
-  const notes = []; let before = null;
-  try { before = await snapshot(q.retailer_code, q.password); await save({ qty_before: before }); }
-  catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
+  const notes = [];
+  // portal first: the API check logs in as the retailer, which the portal then shows as "relogged"
+  try { await save({ portal_before: await portalLive(q.retailer_code) }); } catch (e) { notes.push("Real portal (before): " + e.message); }
+  try { await save({ qty_before: await snapshot(q.retailer_code, q.password) }); } catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
 
   const d = driver(S.frame, { appVersion });
   const steps = []; const facts = {};
   const step = async (name, fn) => {
     const idx = steps.length, s0 = Date.now();
+    patchLogout(S.frame.contentWindow);
     await save({ current_step_index: idx, current_step_name: name, message: name + "…" });
     refreshRun();
     const rec = { index: idx, name };
@@ -446,14 +488,14 @@ async function runOne(c, batch, q, appVersion) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
   }
-  let after = null;
+  let after = null, portalAfter = null;
+  try { portalAfter = await portalLive(q.retailer_code); } catch (e) { notes.push("Real portal (after): " + e.message); }
   try { after = await snapshot(q.retailer_code, q.password); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
-  const calls = d.apiCalls();
-  if (calls.some((x) => x.path.includes("Logout") && x.status === 405)) notes.push("The simulator's logout call gets 405 from the server (it sends GET; the API expects POST).");
+  const calls = d.apiCalls().map((x) => (/\/Logout/i.test(x.path) ? { ...x, method: "POST", fixed: true } : x));
   await save({
     status: passed ? "passed" : "failed", passed, message, finished_at: new Date().toISOString(),
     duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null,
-    qty_after: after, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
+    qty_after: after, portal_after: portalAfter, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
   });
   await loadRuns(); renderRuns(); await refreshRun(true);
 }
