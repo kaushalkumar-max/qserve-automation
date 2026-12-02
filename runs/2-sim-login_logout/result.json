@@ -1,0 +1,188 @@
+{
+  "test_case": "login_logout",
+  "status": "passed",
+  "platform": "Web App Simulator (headless Chrome)",
+  "simulator": "https://debug.qartsolutions.com/debug-app",
+  "retailer": "91067",
+  "run_at": "2026-12-02T20:43:58.861861+00:00",
+  "run_url": "https://github.com/kaushalkumar-max/qserve-automation/actions/runs/46965790176",
+  "message": "login_logout: passed",
+  "cases": [
+    {
+      "test_case": "login_logout",
+      "status": "passed",
+      "message": "All steps passed",
+      "duration_seconds": 23,
+      "facts": {
+        "order_id": "2417",
+        "server_message": "ORDER CONFIRMED — Order saved successfully. Order Id is 2417"
+      },
+      "notes": [
+        "API errors seen: GET /api/Login/Logout -> 405"
+      ],
+      "api_calls": [
+        {
+          "method": "GET",
+          "path": "/api/Login/GetAppVersion",
+          "tag": "APP-START",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/Login/Login",
+          "tag": "LOGIN",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "path": "/api/Product/GetProductsWithSizes",
+          "tag": "CATALOG",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/Order/Save",
+          "tag": "MANUAL-SYNC",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/Order/Save",
+          "tag": "SAVE",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/Order/Save",
+          "tag": "FINAL-SAVE",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "path": "/api/Login/GetPastOrders",
+          "tag": "VERIFY",
+          "status": 200
+        },
+        {
+          "method": "POST",
+          "path": "/api/Order/ConfirmOrder",
+          "tag": "CONFIRM",
+          "status": 200
+        },
+        {
+          "method": "GET",
+          "path": "/api/Login/Logout",
+          "tag": "LOGOUT",
+          "status": 405
+        },
+        {
+          "method": "GET",
+          "path": "/api/Login/GetAppVersion",
+          "tag": "APP-START",
+          "status": 200
+        }
+      ],
+      "steps": [
+        {
+          "index": 0,
+          "name": "Log in",
+          "status": "pass",
+          "passed": true,
+          "detail": "Claude Automate",
+          "seconds": 3.2,
+          "screenshot": "login_logout/01_log_in.png"
+        },
+        {
+          "index": 1,
+          "name": "Start from an empty cart",
+          "status": "pass",
+          "passed": true,
+          "detail": "removed 1 leftover line(s)",
+          "seconds": 5.0,
+          "screenshot": "login_logout/02_start_from_an_empty_cart.png"
+        },
+        {
+          "index": 2,
+          "name": "Open catalogue - Men",
+          "status": "pass",
+          "passed": true,
+          "seconds": 0.1,
+          "screenshot": "login_logout/03_open_catalogue_men.png"
+        },
+        {
+          "index": 3,
+          "name": "Open first product",
+          "status": "pass",
+          "passed": true,
+          "detail": "0002T-0043",
+          "seconds": 0.0,
+          "screenshot": "login_logout/04_open_first_product.png"
+        },
+        {
+          "index": 4,
+          "name": "Set sizes and sets",
+          "status": "pass",
+          "passed": true,
+          "detail": {
+            "sizes": [
+              {
+                "size": "4XL",
+                "ratio": 2
+              },
+              {
+                "size": "5XL",
+                "ratio": 2
+              }
+            ],
+            "sets": 3,
+            "pcs": 12,
+            "mrp": 3799
+          },
+          "seconds": 0.2,
+          "screenshot": "login_logout/05_set_sizes_and_sets.png"
+        },
+        {
+          "index": 5,
+          "name": "Add to cart",
+          "status": "pass",
+          "passed": true,
+          "seconds": 1.3,
+          "screenshot": "login_logout/06_add_to_cart.png"
+        },
+        {
+          "index": 6,
+          "name": "Cart totals are correct",
+          "status": "pass",
+          "passed": true,
+          "detail": {
+            "qty": 12,
+            "amount": 45588
+          },
+          "seconds": 1.5,
+          "screenshot": "login_logout/07_cart_totals_are_correct.png"
+        },
+        {
+          "index": 7,
+          "name": "Save, sign and confirm the order",
+          "status": "pass",
+          "passed": true,
+          "detail": {
+            "order_id": "2417",
+            "server_message": "ORDER CONFIRMED — Order saved successfully. Order Id is 2417"
+          },
+          "seconds": 7.3,
+          "screenshot": "login_logout/08_save_sign_and_confirm_the_order.png"
+        },
+        {
+          "index": 8,
+          "name": "App logs out after confirming",
+          "status": "pass",
+          "passed": true,
+          "detail": "back on the login screen",
+          "seconds": 4.3,
+          "screenshot": "login_logout/09_app_logs_out_after_confirming.png"
+        }
+      ]
+    }
+  ]
+}
