@@ -1,0 +1,26 @@
+# Render blueprint for the QServe live runner (always-on, Docker).
+services:
+  - type: web
+    name: qserve-live-runner
+    runtime: docker
+    dockerfilePath: ./sim_runner/Dockerfile
+    dockerContext: .
+    branch: claude/free-emulator
+    plan: starter
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: SUPABASE_URL
+        value: https://iswxmlqbhndhhetvicfy.supabase.co
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: RUNNER_ID
+        value: render-live-runner
+      - key: PORTAL_LOGIN_URL
+        sync: false
+      - key: PORTAL_USER
+        sync: false
+      - key: PORTAL_PASSWORD
+        sync: false
+      - key: PORTAL_REPORT_URL
+        sync: false

@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 from playwright.sync_api import Page, sync_playwright
 
 SIM_URL = os.environ.get("SIM_URL", "https://debug.qartsolutions.com/debug-app")
+APP_VERSION = os.environ.get("APP_VERSION", "")  # optional: log in as this app build version
 ART = "artifacts"
 CASES = ["login_logout", "catalogue_order", "size_edit", "product_deletion",
          "search_functionality", "filter_functionality"]
@@ -44,10 +45,18 @@ class Run:
         self.steps: list[dict] = []
         self.notes: list[str] = []
         self.facts: dict = {}
+        self.on_begin = None   # optional hook(index, name) - used by the live runner
+        self.on_end = None     # optional hook(record) - called after the screenshot is taken
+        self.save_shots = True # the live runner uploads its own screenshots instead
 
     def step(self, name: str, fn):
         t0 = time.time()
         rec = {"index": len(self.steps), "name": name}
+        if self.on_begin:
+            try:
+                self.on_begin(rec["index"], name)
+            except Exception as e:  # noqa: BLE001
+                print(f"  [hook] on_begin failed: {e}")
         try:
             out = fn()
             rec.update(status="pass", passed=True)
@@ -58,12 +67,18 @@ class Run:
                        error=f"{type(e).__name__}: {str(e).splitlines()[0][:300]}")
         rec["seconds"] = round(time.time() - t0, 1)
         shot = f"{len(self.steps) + 1:02d}_{re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')}.png"
-        try:
-            self.page.screenshot(path=f"{self.dir}/{shot}")
-            rec["screenshot"] = f"{self.case}/{shot}"
-        except Exception:  # noqa: BLE001
-            pass
+        if self.save_shots:
+            try:
+                self.page.screenshot(path=f"{self.dir}/{shot}")
+                rec["screenshot"] = f"{self.case}/{shot}"
+            except Exception:  # noqa: BLE001
+                pass
         self.steps.append(rec)
+        if self.on_end:
+            try:
+                self.on_end(rec)
+            except Exception as e:  # noqa: BLE001
+                print(f"  [hook] on_end failed: {e}")
         print(f"  [{rec['status'].upper():4}] {name}" + (f" - {rec.get('error')}" if not rec["passed"] else ""), flush=True)
         if not rec["passed"]:
             raise StepFailed(name)
@@ -109,6 +124,8 @@ def login(page: Page, code: str, password: str) -> str:
     else:
         raise StepFailed("simulator never finished loading the app version")
     page.wait_for_timeout(500)
+    if APP_VERSION:
+        page.fill("#appVer", APP_VERSION)
     page.fill("#inCode", code)
     page.fill("#inPass", password)
     if page.input_value("#inCode") != code:
