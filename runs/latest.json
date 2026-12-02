@@ -1,6 +1,6 @@
 {
-  "folder": "runs/2-sim-login_logout",
-  "test_case": "login_logout",
-  "status": "passed",
-  "run_url": "https://github.com/kaushalkumar-max/qserve-automation/actions/runs/46965790176"
+  "folder": "runs/3-sim-all",
+  "test_case": "all",
+  "status": "failed",
+  "run_url": "https://github.com/kaushalkumar-max/qserve-automation/actions/runs/46966699279"
 }

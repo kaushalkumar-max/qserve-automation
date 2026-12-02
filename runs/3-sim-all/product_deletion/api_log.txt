@@ -1,0 +1,87 @@
+— 20:46:28.519 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:46:28.519
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+301 ms
+— 20:46:28.821 · App version resolved: 102003
+20:46:29.427
+POST
+/api/Login/Login
+LOGIN
+200
+1143 ms
+— 20:46:30.573 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:46:30.573 · Logged in as Claude Automate — session 4389 · 1 past order line(s) restored to cart
+20:46:30.580
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+200
+3718 ms
+— 20:46:32.706 · Cart: 0003K-0017 marked Deleted — sync will inform server
+20:46:34.839
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+757 ms
+— 20:46:35.332 · Catalog ready [live API]: 2903 products, 3 brands · 416 deactivated (hidden per config)
+— 20:46:35.441 · Catalog cached to IndexedDB — reloads and offline sessions use the cache, no repeat API hit
+— 20:46:35.645 · MANUAL-SYNC ok — saved 0 line(s), token 1796264194943
+— 20:46:36.506 · Cart: 0002T-0043 staged (1 pcs) — persisted to localStorage, syncs on next 3-min cycle
+20:46:39.422
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+646 ms
+— 20:46:40.166 · MANUAL-SYNC ok — saved 1 line(s), token 1796264199568
+— 20:46:40.922 · Cart: 0002T-0043 marked Deleted — sync will inform server
+20:46:43.405
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+704 ms
+— 20:46:44.215 · MANUAL-SYNC ok — saved 0 line(s), token 1796264203556
+20:46:44.605
+GET
+/api/Login/Logout?retailerCode=91067
+LOGOUT
+405
+270 ms
+— 20:46:44.972 · Logged out — state cleared
+20:46:45.020
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+283 ms
+— 20:46:45.400 · App version resolved: 102003
+20:46:46.027
+POST
+/api/Login/Login
+LOGIN
+200
+1172 ms
+— 20:46:47.317 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:46:47.375 · Logged in as Claude Automate — session 4390
+20:46:47.503
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+…
+20:46:49.372
+GET
+/api/Login/Logout?retailerCode=91067
+LOGOUT
+405
+272 ms
+— 20:46:49.742 · Logged out — state cleared
+20:46:49.792
+GET
+/api/Login/GetAppVersion
+APP-START
+…

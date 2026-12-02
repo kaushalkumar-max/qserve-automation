@@ -1,0 +1,34 @@
+— 20:46:12.370 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:46:12.370
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+282 ms
+— 20:46:12.653 · App version resolved: 102003
+20:46:13.292
+POST
+/api/Login/Login
+LOGIN
+200
+1307 ms
+— 20:46:14.601 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:46:14.602 · Logged in as Claude Automate — session 4388 · 2 past order line(s) restored to cart
+20:46:14.610
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+200
+3317 ms
+— 20:46:17.089 · Cart: 0002T-0043 marked Deleted — sync will inform server
+— 20:46:18.936 · Catalog ready [live API]: 2903 products, 3 brands · 416 deactivated (hidden per config)
+— 20:46:19.035 · Catalog cached to IndexedDB — reloads and offline sessions use the cache, no repeat API hit
+20:46:19.222
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+750 ms
+— 20:46:20.076 · MANUAL-SYNC ok — saved 0 line(s), token 1796264179364
+— 20:46:20.890 · Cart: 0002T-0043 staged (2 pcs) — persisted to localStorage, syncs on next 3-min cycle
+— 20:46:24.306 · Cart: 0003K-0017 staged (8 pcs) — persisted to localStorage, syncs on next 3-min cycle

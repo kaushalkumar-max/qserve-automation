@@ -1,0 +1,76 @@
+— 20:45:21.716 · Simulator ready. Auto-sync (api/Order/Save) every 3 min · cart persists in localStorage · catalog cached in IndexedDB — offline booking supported.
+20:45:21.716
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+303 ms
+— 20:45:22.020 · App version resolved: 102003
+20:45:22.629
+POST
+/api/Login/Login
+LOGIN
+200
+1468 ms
+— 20:45:24.099 · App config (login response) — ProductDeactivation: ON · SizeDeactivation: OFF · HideMRP: OFF · Qstream: OFF
+— 20:45:24.100 · Logged in as Claude Automate — session 4386 · 1 past order line(s) restored to cart
+20:45:24.109
+GET
+/api/Product/GetProductsWithSizes?retailerCode=91067
+CATALOG
+200
+3355 ms
+— 20:45:26.391 · Cart: 0002T-0043 marked Deleted — sync will inform server
+— 20:45:28.472 · Catalog ready [live API]: 2903 products, 3 brands · 416 deactivated (hidden per config)
+— 20:45:28.563 · Catalog cached to IndexedDB — reloads and offline sessions use the cache, no repeat API hit
+20:45:28.627
+POST
+/api/Order/Save
+MANUAL-SYNC
+200
+746 ms
+— 20:45:29.471 · MANUAL-SYNC ok — saved 0 line(s), token 1796264128770
+— 20:45:30.425 · Cart: 0002T-0043 staged (12 pcs) — persisted to localStorage, syncs on next 3-min cycle
+20:45:33.425
+POST
+/api/Order/Save
+SAVE
+200
+702 ms
+— 20:45:34.222 · SAVE ok — saved 1 line(s), token 1796264133567
+20:45:34.659
+POST
+/api/Order/Save
+FINAL-SAVE
+200
+742 ms
+— 20:45:35.515 · FINAL-SAVE ok — saved 1 line(s), token 1796264134817
+20:45:35.565
+GET
+/api/Login/GetPastOrders?retailerCode=91067
+VERIFY
+200
+608 ms
+— 20:45:36.314 · VERIFY ok — server draft matches local cart (1 option(s))
+20:45:36.367
+POST
+/api/Order/ConfirmOrder
+CONFIRM
+200
+3561 ms
+— 20:45:40.040 · ORDER CONFIRMED — Order saved successfully. Order Id is 2418
+— 20:45:40.092 · Auto logout in 4s — app locks after confirmation
+20:45:44.158
+GET
+/api/Login/Logout?retailerCode=91067
+LOGOUT
+405
+274 ms
+— 20:45:44.532 · Logged out — state cleared
+20:45:44.580
+GET
+/api/Login/GetAppVersion
+APP-START
+200
+285 ms
+— 20:45:44.964 · App version resolved: 102003
