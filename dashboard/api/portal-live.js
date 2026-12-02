@@ -19,26 +19,41 @@ module.exports = async (req, res) => {
   const user = process.env.PORTAL_USER, pass = process.env.PORTAL_PASSWORD;
   if (!user || !pass) return res.status(500).json({ error: "Portal login is not set up" });
   const jar = new Map();
+  const trace = [];
+  const note = (step, r) => trace.push({ step, status: r.status, location: (r.headers.get("location") || "").slice(0, 120), cookies: [...jar.keys()] });
   try {
-    collect(jar, await fetch(BASE + "/Account/Login", { redirect: "manual" }));
-    const login = await fetch(BASE + "/Account/Login", {
+    const first = await fetch(BASE + "/Account/Login", { redirect: "manual" });
+    collect(jar, first); note("get login", first);
+    // Admin "Login using Email & Password" (the page posts JSON to /Account/EmailLogin)
+    const login = await fetch(BASE + "/Account/EmailLogin", {
       method: "POST", redirect: "manual",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookieHeader(jar) },
-      body: new URLSearchParams({ UserName: user, Password: pass, IsRetailerLogin: "false" }).toString(),
+      headers: { "Content-Type": "application/json", Accept: "application/json", Cookie: cookieHeader(jar) },
+      body: JSON.stringify({ Email: user, Password: pass }),
     });
-    collect(jar, login);
+    collect(jar, login); note("post login", login);
+    let loginRes = null; try { loginRes = await login.json(); } catch { /* not JSON */ }
+    if (!loginRes?.success) {
+      return res.status(502).json({ error: "Portal login failed: " + (loginRes?.message || `status ${login.status}`), ...(req.query.debug ? { trace } : {}) });
+    }
     const r = await fetch(BASE + "/Reports/RealTimeStatus/GetStatus?Region=&date=", {
       redirect: "manual", headers: { Cookie: cookieHeader(jar), Accept: "application/json" },
     });
     const text = await r.text();
     let rows;
-    try { rows = JSON.parse(text); } catch { return res.status(502).json({ error: "Portal login failed (report returned a page, not data)" }); }
+    note("report", r);
+    try { rows = JSON.parse(text); } catch {
+      const title = (text.match(/<title>([^<]*)/i) || [])[1] || "";
+      return res.status(502).json({ error: "Portal login failed (report returned a page, not data)",
+        ...(req.query.debug ? { trace, title: title.trim().slice(0, 80), userLooksLikeEmail: /@/.test(user), passLen: pass.length } : {}) });
+    }
     if (!Array.isArray(rows)) rows = rows?.data || [];
     fetch(BASE + "/Account/Logout", { redirect: "manual", headers: { Cookie: cookieHeader(jar) } }).catch(() => {});
     const pick = (x) => x && ({
       region: x.Region, retailer_code: String(x.RetailerCode), retailer_name: x.RetailerName,
-      quantity: x.Quantity ?? 0, net_quantity: x.NetQuantity ?? null, amount_lakhs: x.Amount ?? null,
-      confirmed: x.ConfirmedStatus ?? null, confirmed_at: x.ConfirmedAtString || x.ConfirmedAt || null,
+      quantity: x.Quantity ?? 0, net_quantity: x.NetQuantity ?? null,
+      amount_lakhs: x.Amount == null ? null : Math.round(x.Amount / 1000) / 100, // portal shows lakhs (45588 -> 0.46)
+      confirmed: [x.ConfirmedStatus, x.ConfirmedAtString].filter(Boolean).join(" · ") || null,
+      confirmed_at: x.ConfirmedAtString || x.ConfirmedAt || null,
     });
     const row = pick(rows.find((x) => String(x.RetailerCode) === retailer));
     return res.status(200).json({
