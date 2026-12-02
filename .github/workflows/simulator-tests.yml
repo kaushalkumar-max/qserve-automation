@@ -1,0 +1,70 @@
+# QServe test cases on the web App Simulator (debug.qartsolutions.com/debug-app).
+# No phone, emulator or BrowserStack: headless Chrome clicks through the
+# simulator, which calls the same QArt APIs as the Android app.
+# Proof per run (published to the ci-results branch): a screenshot after every
+# step, the simulator's API console log, server status codes + order id, video.
+#
+# Start a run: Actions tab -> "Simulator tests" -> Run workflow (pick a test case),
+# or edit ci/sim-request.json on this branch and commit.
+
+name: Simulator tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_case:
+        description: "Which test case"
+        required: true
+        default: "login_logout"
+        type: choice
+        options: [login_logout, catalogue_order, size_edit, product_deletion,
+                  search_functionality, filter_functionality, all]
+  push:
+    branches: [claude/free-emulator]
+    paths: ["ci/sim-request.json"]
+
+permissions:
+  contents: write          # publish results to the ci-results branch
+
+concurrency:
+  group: simulator-tests   # same test retailer, so one run at a time
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick test case
+        id: req
+        run: |
+          CASE="${{ inputs.test_case }}"
+          if [ -z "$CASE" ]; then
+            CASE=$(python3 -c "import json; print(json.load(open('ci/sim-request.json')).get('test_case','login_logout'))")
+          fi
+          echo "case=$CASE" >> "$GITHUB_OUTPUT"
+          echo "Test case: $CASE"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install headless Chrome
+        run: |
+          pip install --quiet playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Run on the App Simulator
+        env:
+          QSERVE_RETAILER_CODE: ${{ secrets.QSERVE_RETAILER_CODE }}
+          QSERVE_RETAILER_PASSWORD: ${{ secrets.QSERVE_RETAILER_PASSWORD }}
+        run: python ci/sim/run_sim.py --case "${{ steps.req.outputs.case }}"
+
+      - name: Publish results to ci-results branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASE: sim-${{ steps.req.outputs.case }}
+        run: bash ci/publish_results.sh
