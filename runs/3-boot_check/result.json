@@ -1,0 +1,13 @@
+{
+  "test_case": "boot_check",
+  "status": "passed",
+  "message": "Emulator booted and recording works",
+  "steps": [
+    {
+      "index": 0,
+      "name": "Emulator boots",
+      "status": "pass",
+      "passed": true
+    }
+  ]
+}
