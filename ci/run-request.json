@@ -1,5 +1,7 @@
 {
-  "test_case": "boot_check",
-  "note": "Edit test_case and commit to start a run. Options: boot_check, login_logout, product_deletion, search_functionality, filter_functionality, catalogue_order, size_edit",
-  "requested": "2026-12-03 boot check #1"
+  "test_case": "login_logout",
+  "retailer_code": "91067",
+  "retailer_password": "8671",
+  "requested": "2026-12-03 login_logout #1",
+  "note": "Edit test_case and commit to start a run. Options: boot_check, login_logout, product_deletion, search_functionality, filter_functionality, catalogue_order, size_edit. Retailer is a public debug-site test account (owner confirmed it is not secret); QSERVE_RETAILER_* secrets override it if set."
 }
