@@ -60,7 +60,14 @@ module.exports = async (req, res) => {
       report: "Live Orders in Application · Region-wise · all regions · all dates",
       at: new Date().toISOString(),
       retailer, row: row || null, quantity: row ? row.quantity : 0, listed: !!row,
-      total: { retailers: rows.length, quantity: rows.reduce((a, x) => a + (+x.Quantity || 0), 0) },
+      total: {
+        retailers: rows.length,
+        quantity: rows.reduce((a, x) => a + (+x.Quantity || 0), 0),
+        amount_lakhs: Math.round(rows.reduce((a, x) => a + (+x.Amount || 0), 0) / 1000) / 100,
+        yes: rows.filter((x) => /^yes$/i.test(String(x.ConfirmedStatus || "").trim())).length,
+        no: rows.filter((x) => /^no$/i.test(String(x.ConfirmedStatus || "").trim())).length,
+        relogged: rows.filter((x) => /relog/i.test(String(x.ConfirmedStatus || ""))).length,
+      },
     });
   } catch (e) {
     return res.status(502).json({ error: "Couldn't reach the portal: " + (e?.message || e) });

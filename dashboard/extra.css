@@ -25,3 +25,8 @@
 .ptab td { padding: 5px 6px; border-bottom: 1px solid #21262d; }
 .pfoot { margin-top: 8px; color: #8b949e; font-size: 11px; line-height: 1.5; }
 .pfoot a { color: #58a6ff; }
+.ptab th small { display: block; color: #e6edf3; font: 600 11px var(--mono); margin-top: 2px; }
+.ptab td.lbl { color: #8b949e; }
+.ptab td.muted { color: #8b949e; font-style: italic; }
+.ba .n.muted { color: #8b949e; }
+.phead { margin-top: 8px; font-size: 13px; color: #e6edf3; }

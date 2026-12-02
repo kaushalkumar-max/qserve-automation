@@ -347,16 +347,30 @@ function renderResult(r) {
 function renderPortal(r) {
   const b = r.portal_before, a = r.portal_after;
   if (!b && !a) return "";
-  const q = (x) => (x ? x.quantity : "–");
-  const row = a?.row || b?.row;
-  const diff = a && b ? a.quantity - b.quantity : null;
-  const tag = diff == null ? "" : diff > 0 ? `<span class="pd up">+${diff} pcs</span>` : diff < 0 ? `<span class="pd down">${diff} pcs</span>` : `<span class="pd same">no change</span>`;
-  const line = (x, label) => x ? `<tr><td>${label}</td><td>${esc(x.row?.region || "–")}</td><td><b>${x.quantity}</b></td><td>${x.row?.amount_lakhs ?? "–"}</td><td>${esc(x.row?.confirmed ?? (x.listed ? "" : "not listed"))}</td></tr>` : "";
+  const qty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
+  const diff = a && b ? qty(a) - qty(b) : null;
+  const tag = diff == null ? "" : diff > 0 ? `<span class="pd up">+${diff} pcs</span>` : diff < 0 ? `<span class="pd down">${diff} pcs</span>` : `<span class="pd same">qty unchanged</span>`;
+  const headline = a && !b?.listed && a.listed ? `Retailer appeared in Live Orders after the test with <b>${a.quantity} pcs</b>.`
+    : a && b?.listed && !a.listed ? `Retailer is no longer in Live Orders after the test (0 pcs).`
+    : a && !a.listed ? `Retailer is not in Live Orders after the test (0 pcs).`
+    : a ? `Live Orders shows <b>${a.quantity} pcs</b> for this retailer after the test.` : "";
+  const T = (a || b).total || {};
+  const big = (x, when) => !x ? `<div class="n">–</div><div class="l">${when}: not checked</div>`
+    : x.listed ? `<div class="n">${x.quantity}</div><div class="l">pcs ${when}</div>`
+    : `<div class="n muted">0</div><div class="l">${when}: not in Live Orders</div>`;
+  const cells = (x) => !x ? `<td colspan="3" class="muted">not checked</td>`
+    : x.listed ? `<td><b>${x.quantity}</b></td><td>${x.row?.amount_lakhs ?? "–"}</td><td>${esc(x.row?.confirmed || "")}</td>`
+    : `<td colspan="3" class="muted">Not in Live Orders (0 pcs - nothing booked)</td>`;
+  const tr = (x, label) => `<tr><td class="lbl">${label}</td><td>${esc(r.retailer_code || "")}</td>${cells(x)}</tr>`;
   return `<div class="box portal"><h4>Real portal · Live Orders in Application ${tag}</h4>
-    <div class="ba"><div><div class="n">${q(b)}</div><div class="l">pcs before</div></div><div class="arrow">→</div>
-      <div><div class="n" style="color:${diff ? "var(--blue)" : "inherit"}">${q(a)}</div><div class="l">pcs after</div></div></div>
-    <table class="ptab"><tr><th></th><th>Region</th><th>Qty</th><th>Amt (L)</th><th>Confirmed</th></tr>${line(b, "Before")}${line(a, "After")}</table>
-    <div class="pfoot">Retailer ${esc(r.retailer_code || "")}${row?.retailer_name ? ` · ${esc(row.retailer_name)}` : ""} · read as admin from debug.qartsolutions.com${a ? ` · report total ${a.total.retailers} retailers, ${a.total.quantity} pcs` : ""}
+    <div class="ba"><div>${big(b, "before")}</div><div class="arrow">→</div><div style="color:${diff ? "var(--blue)" : "inherit"}">${big(a, "after")}</div></div>
+    ${headline ? `<div class="phead">${headline}</div>` : ""}
+    <table class="ptab"><thead><tr><th></th><th>Retailer Code</th>
+      <th>Quantity<small>${T.quantity ?? ""}</small></th>
+      <th>Amount (In Lakhs)<small>${T.amount_lakhs ?? ""}</small></th>
+      <th>Confirmed status<small>${T.yes != null ? `Yes:${T.yes}, No:${T.no}, Relogged:${T.relogged}` : ""}</small></th></tr></thead>
+      <tbody>${tr(b, "Before")}${tr(a, "After")}</tbody></table>
+    <div class="pfoot">Header totals are the whole report${a ? " after the test" : ""} (${T.retailers ?? "?"} retailers) · read as admin from debug.qartsolutions.com
       · <a href="https://debug.qartsolutions.com/Reports/RealTimeStatus/Index" target="_blank" rel="noopener">open in portal</a></div></div>`;
 }
 
