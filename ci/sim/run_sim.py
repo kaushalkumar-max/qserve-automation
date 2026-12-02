@@ -113,19 +113,36 @@ def login(page: Page, code: str, password: str) -> str:
     page.fill("#inPass", password)
     if page.input_value("#inCode") != code:
         raise StepFailed("retailer code did not stay in the login form")
+    catalog_before = sum("Catalog ready" in l for l in api_log(page))
     click(page, "button:has-text('Login')")
     try:
         page.wait_for_selector("text=Session #", timeout=45000)
     except Exception:  # noqa: BLE001
         last = next((l for l in api_log(page) if "/api/Login/Login" in " ".join(l.split())), "")
         raise StepFailed(f"login did not complete; server said: {' '.join(last.split())[:160]}")
+    # Opening screens before the catalogue has loaded bounces the app back to Home.
+    end = time.time() + 60
+    while time.time() < end and sum("Catalog ready" in l for l in api_log(page)) <= catalog_before:
+        page.wait_for_timeout(500)
     return screen_text(page).split("\n")[0]
 
 
 def empty_cart_if_needed(page: Page) -> str:
-    """Start every test from an empty cart (leftovers from an earlier run)."""
-    removed = 0
-    for _ in range(60):
+    """Start every test from an empty cart. Setup only (not under test): uses the
+    app's own Remove action for each line, then checks the cart really shows 0."""
+    if cart_totals(page)["qty"] == 0:
+        return "cart already empty"
+    removed = page.evaluate("""() => {
+        const out = [];
+        for (const it of (typeof activeCart === 'function' ? activeCart() : [])) {
+            if (it.Deleted || it.deleted) continue;
+            const code = it.Option ?? it.option ?? it.code ?? it.OptionCode;
+            if (code) { removeFromCart(code); out.push(code); }
+        }
+        return out;
+    }""")
+    page.wait_for_timeout(800)
+    for _ in range(20):  # fallback: Remove buttons, opening folded brand groups as needed
         if cart_totals(page)["qty"] == 0:
             break
         expand_cart_groups(page)
@@ -134,10 +151,13 @@ def empty_cart_if_needed(page: Page) -> str:
             break
         rm.first.click()
         page.wait_for_timeout(600)
-        removed += 1
+        removed.append("ui")
+    left = cart_totals(page)["qty"]
+    if left:
+        raise StepFailed(f"could not empty the cart, {left} pcs still in it")
     if removed:
         sync_and_wait(page)
-    return f"removed {removed} leftover line(s)" if removed else "cart already empty"
+    return f"removed {len(removed)} leftover line(s)"
 
 
 def sync_and_wait(page: Page, timeout_s: int = 30) -> str:
@@ -157,10 +177,11 @@ def expand_cart_groups(page: Page):
     """Brand groups in the cart start folded; open them until Edit/Remove buttons show."""
     groups = page.locator("[onclick^='toggleBrandGrp(']")
     for i in range(groups.count()):
-        if page.locator("[onclick^='removeFromCart(']").count():
-            return
-        groups.nth(i).click()
-        page.wait_for_timeout(300)
+        for _ in range(2):  # a tap may close a group that was already open, so try twice
+            if page.locator("[onclick^='removeFromCart(']").count():
+                return
+            groups.nth(i).click()
+            page.wait_for_timeout(300)
 
 
 def open_brand(page: Page, brand: str = "Men"):
