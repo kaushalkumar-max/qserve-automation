@@ -1,0 +1,92 @@
+2026-12-02 19:47:27:750 [6cf1224c][38;5;-176m[AndroidUiautomator2Driver@1a3b] Cannot execute the 'am' shell command. Original error: Command '/usr/local/lib/android/sdk/platform-tools/adb -P 5037 -s emulator-5554 shell am broadcast -a android.intent.action.MEDIA_MOUNTED -d file\:///sdcard --receiver-include-background' exited with code 255. StdOut: Broadcasting: Intent { act=android.intent.action.MEDIA_MOUNTED dat=file:///... flg=0x1400000 }
+. StdErr: 
+Exception occurred while executing 'broadcast':
+java.lang.SecurityException: Permission Denial: not allowed to send broadcast android.intent.action.MEDIA_MOUNTED from pid=6565, uid=2000
+	at com.android.server.am.ActivityManagerService.broadcastIntentLockedTraced(ActivityManagerService.java:14573)
+	at com.android.server.am.ActivityManagerService.broadcastIntentLocked(ActivityManagerService.java:14370)
+	at com.android.server.am.ActivityManagerService.broadcastIntentWithFeature(ActivityManagerService.java:15336)
+	at com.android.server.am.ActivityManagerShellCommand.runSendBroadcast(ActivityManagerShellCommand.java:928)
+	at com.android.server.am.ActivityManagerShellCommand.onCommand(ActivityManagerShellCommand.java:246)
+	at com.android.modules.utils.BasicShellCommandHandler.exec(BasicShellCommandHandler.java:97)
+	at android.os.ShellCommand.exec(ShellCommand.java:38)
+	at com.android.server.am.ActivityManagerService.onShellCommand(ActivityManagerService.java:9697)
+	at android.os.Binder.shellCommand(Binder.java:1068)
+	at android.os.Binder.onTransact(Binder.java:888)
+	at android.app.IActivityManager$Stub.onTransact(IActivityManager.java:5267)
+	at com.android.server.am.ActivityManagerService.onTransact(ActivityManagerService.java:2720)
+	at android.os.Binder.execTransactInternal(Binder.java:1344)
+	at android.os.Binder.execTransact(Binder.java:1275)
+
+2026-12-02 19:47:29:353 [6cf1224c][38;5;-176m[AndroidUiautomator2Driver@1a3b] Cannot execute the 'cmd' shell command. Original error: Command '/usr/local/lib/android/sdk/platform-tools/adb -P 5037 -s emulator-5554 shell cmd media_session scan' exited with code 255. StdOut: usage: media_session [subcommand] [options]
+       media_session dispatch KEY
+       media_session list-sessions
+       media_session monitor <tag>
+       media_session volume [options]
+
+media_session dispatch: dispatch a media key to the system.
+                KEY may be: play, pause, play-pause, mute, headsethook,
+                stop, next, previous, rewind, record, fast-forward.
+media_session list-sessions: print a list of the current sessions.
+media_session monitor: monitor updates to the specified session.
+                       Use the tag from list-sessions.
+media_session volume:  the options are as follows: 
+		--stream STREAM selects the stream to control, see AudioManager.STREAM_*
+		                controls AudioManager.STREAM_MUSIC if no stream is specified
+		--set INDEX     sets the volume index value
+		--adj DIRECTION adjusts the volume, use raise|same|lower for the direction
+		--get           outputs the current volume
+		--show          shows the UI during the volume change
+	examples:
+		adb shell media volume --show --stream 3 --set 11
+		adb shell media volume --stream 0 --adj lower
+		adb shell media volume --stream 3 --get
+
+
+. StdErr: Error: unknown command 'scan'
+
+2026-12-02 19:47:34:238 [6cf1224c][38;5;-176m[AndroidUiautomator2Driver@1a3b] Cannot execute the 'am' shell command. Original error: Command '/usr/local/lib/android/sdk/platform-tools/adb -P 5037 -s emulator-5554 shell am broadcast -a android.intent.action.MEDIA_MOUNTED -d file\:///sdcard --receiver-include-background' exited with code 255. StdOut: Broadcasting: Intent { act=android.intent.action.MEDIA_MOUNTED dat=file:///... flg=0x1400000 }
+. StdErr: 
+Exception occurred while executing 'broadcast':
+java.lang.SecurityException: Permission Denial: not allowed to send broadcast android.intent.action.MEDIA_MOUNTED from pid=6955, uid=2000
+	at com.android.server.am.ActivityManagerService.broadcastIntentLockedTraced(ActivityManagerService.java:14573)
+	at com.android.server.am.ActivityManagerService.broadcastIntentLocked(ActivityManagerService.java:14370)
+	at com.android.server.am.ActivityManagerService.broadcastIntentWithFeature(ActivityManagerService.java:15336)
+	at com.android.server.am.ActivityManagerShellCommand.runSendBroadcast(ActivityManagerShellCommand.java:928)
+	at com.android.server.am.ActivityManagerShellCommand.onCommand(ActivityManagerShellCommand.java:246)
+	at com.android.modules.utils.BasicShellCommandHandler.exec(BasicShellCommandHandler.java:97)
+	at android.os.ShellCommand.exec(ShellCommand.java:38)
+	at com.android.server.am.ActivityManagerService.onShellCommand(ActivityManagerService.java:9697)
+	at android.os.Binder.shellCommand(Binder.java:1068)
+	at android.os.Binder.onTransact(Binder.java:888)
+	at android.app.IActivityManager$Stub.onTransact(IActivityManager.java:5267)
+	at com.android.server.am.ActivityManagerService.onTransact(ActivityManagerService.java:2720)
+	at android.os.Binder.execTransactInternal(Binder.java:1344)
+	at android.os.Binder.execTransact(Binder.java:1275)
+
+2026-12-02 19:47:35:253 [6cf1224c][38;5;-176m[AndroidUiautomator2Driver@1a3b] Cannot execute the 'cmd' shell command. Original error: Command '/usr/local/lib/android/sdk/platform-tools/adb -P 5037 -s emulator-5554 shell cmd media_session scan' exited with code 255. StdOut: usage: media_session [subcommand] [options]
+       media_session dispatch KEY
+       media_session list-sessions
+       media_session monitor <tag>
+       media_session volume [options]
+
+media_session dispatch: dispatch a media key to the system.
+                KEY may be: play, pause, play-pause, mute, headsethook,
+                stop, next, previous, rewind, record, fast-forward.
+media_session list-sessions: print a list of the current sessions.
+media_session monitor: monitor updates to the specified session.
+                       Use the tag from list-sessions.
+media_session volume:  the options are as follows: 
+		--stream STREAM selects the stream to control, see AudioManager.STREAM_*
+		                controls AudioManager.STREAM_MUSIC if no stream is specified
+		--set INDEX     sets the volume index value
+		--adj DIRECTION adjusts the volume, use raise|same|lower for the direction
+		--get           outputs the current volume
+		--show          shows the UI during the volume change
+	examples:
+		adb shell media volume --show --stream 3 --set 11
+		adb shell media volume --stream 0 --adj lower
+		adb shell media volume --stream 3 --get
+
+
+. StdErr: Error: unknown command 'scan'
+

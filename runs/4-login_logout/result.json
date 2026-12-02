@@ -1,0 +1,108 @@
+{
+  "test_case": "login_logout",
+  "retailer": "91067",
+  "started_at": "2026-12-02T19:47:03.779271+00:00",
+  "api_notes": [
+    "Cleared 0 line(s) from the cart before the test"
+  ],
+  "orders_before": {
+    "items": 0,
+    "units": 0,
+    "lines": []
+  },
+  "orders_after": {
+    "items": 0,
+    "units": 0,
+    "lines": []
+  },
+  "status": "failed",
+  "message": "Failed at step 10: Brand boys",
+  "duration_seconds": 65,
+  "steps_total": 21,
+  "steps": [
+    {
+      "index": 0,
+      "name": "Open app",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:34.160254+00:00"
+    },
+    {
+      "index": 1,
+      "name": "Scan qr",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:38.625145+00:00"
+    },
+    {
+      "index": 2,
+      "name": "Picker open",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:40.724020+00:00"
+    },
+    {
+      "index": 3,
+      "name": "Tap photo",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:45.585192+00:00"
+    },
+    {
+      "index": 4,
+      "name": "Done picker",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:49.379075+00:00"
+    },
+    {
+      "index": 5,
+      "name": "Return app",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:49.761597+00:00"
+    },
+    {
+      "index": 6,
+      "name": "Tap login",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:47:57.522115+00:00"
+    },
+    {
+      "index": 7,
+      "name": "Wait home",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:48:02.548964+00:00"
+    },
+    {
+      "index": 8,
+      "name": "Catalogue",
+      "status": "pass",
+      "passed": true,
+      "at": "2026-12-02T19:48:09.773054+00:00"
+    },
+    {
+      "index": 9,
+      "name": "Brand boys",
+      "status": "fail",
+      "passed": false,
+      "error": "RuntimeError: Boys brand not found",
+      "at": "2026-12-02T19:48:18.381983+00:00",
+      "screenshot": "failure.png"
+    }
+  ],
+  "step_screenshots": [
+    "01_open_app.png",
+    "02_scan_qr.png",
+    "03_picker_open.png",
+    "04_tap_photo.png",
+    "05_done_picker.png",
+    "06_return_app.png",
+    "07_tap_login.png",
+    "08_wait_home.png",
+    "09_catalogue.png",
+    "10_brand_boys.png"
+  ]
+}
