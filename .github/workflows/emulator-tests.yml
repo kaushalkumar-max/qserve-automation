@@ -83,15 +83,18 @@ jobs:
             "https://raw.githubusercontent.com/kaushalkumar-max/automate-qserve-22c2c268/${{ steps.req.outputs.runner_ref }}/runner/runner.py"
           wc -l ci/qserve_runner.py
 
-      - name: Download APK
+      - name: Get APK
         if: steps.req.outputs.test_case != 'boot_check'
         run: |
           URL="$(cat build/apk_url.txt)"
-          if [ -z "$URL" ]; then
-            echo "::error::No APK link. Add an APK_URL secret or apk_url in ci/run-request.json."
-            exit 1
+          if [ -n "$URL" ]; then
+            curl -L --fail -s -o build/app.apk "$URL"
+          else
+            # Default: the current build kept on the `builds` branch (qserve.apk).
+            git fetch -q --depth 1 origin builds
+            git show FETCH_HEAD:qserve.apk > build/app.apk
+            git show FETCH_HEAD:build.json || true
           fi
-          curl -L --fail -s -o build/app.apk "$URL"
           ls -lh build/app.apk
 
       - name: Run on emulator
