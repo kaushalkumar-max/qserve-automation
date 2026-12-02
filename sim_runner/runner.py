@@ -38,8 +38,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "ci"))
 import qserve_api  # noqa: E402
 import run_sim as S  # noqa: E402
 
-SB = os.environ["SUPABASE_URL"].rstrip("/")
-KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+SB = os.environ.get("SUPABASE_URL", "").rstrip("/")
+KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
 RUNNER_ID = os.environ.get("RUNNER_ID") or f"render-{socket.gethostname()[:12]}"
 BUCKET = "qserve"
 CDP_PORT = 9333
@@ -320,8 +320,14 @@ def claim() -> dict | None:
 
 
 def main():
-    print(f"QServe live runner '{RUNNER_ID}' polling {SB}", flush=True)
     start_health_server()
+    if not SB or not KEY:
+        STATE["last_poll"] = "waiting for SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY"
+        print("Runner is waiting: add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the Render "
+              "environment settings (the service restarts automatically).", flush=True)
+        while True:
+            time.sleep(60)
+    print(f"QServe live runner '{RUNNER_ID}' polling {SB}", flush=True)
     threading.Thread(target=heartbeat_loop, daemon=True).start()
     # Runs this runner left half-done (e.g. after a restart) are closed as errors.
     for stale in db_get("test_runs", {"status": "eq.running", "runner_id": f"eq.{RUNNER_ID}", "select": "run_id"}):
