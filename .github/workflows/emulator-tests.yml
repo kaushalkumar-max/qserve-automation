@@ -1,0 +1,120 @@
+# Free replacement for BrowserStack: runs QServe test cases on an Android
+# emulator inside GitHub Actions, records the screen, and publishes the
+# results (video, step screenshots, result.json) to the `ci-results` branch.
+#
+# How to start a run: edit ci/run-request.json on this branch and commit.
+# (Or use "Run workflow" on the Actions tab.)
+
+name: Emulator tests
+
+on:
+  push:
+    branches: [claude/free-emulator]
+    paths: ["ci/run-request.json"]
+  workflow_dispatch:
+
+permissions:
+  contents: write          # needed to publish results to the ci-results branch
+
+concurrency:
+  group: emulator-tests    # one emulator run at a time
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read run request
+        id: req
+        env:
+          SECRET_APK_URL: ${{ secrets.APK_URL }}
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          req = json.load(open("ci/run-request.json"))
+          case = req.get("test_case", "boot_check")
+          apk = os.environ.get("SECRET_APK_URL") or req.get("apk_url", "")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as fh:
+              fh.write(f"test_case={case}\n")
+              fh.write(f"api_level={req.get('api_level', 34)}\n")
+              fh.write(f"runner_ref={req.get('runner_ref', 'f5184a4b9846a632f50a79e75603af7e09e8f8b7')}\n")
+          # The APK link may be private: pass it on through a file, not a log line.
+          os.makedirs("build", exist_ok=True)
+          open("build/apk_url.txt", "w").write(apk)
+          print("test case:", case, "| apk link given:", bool(apk))
+          EOF
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node
+        if: steps.req.outputs.test_case != 'boot_check'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install tools
+        run: |
+          pip install --quiet requests opencv-python-headless Appium-Python-Client selenium
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          if [ "${{ steps.req.outputs.test_case }}" != "boot_check" ]; then
+            npm install -g --silent appium
+            appium driver install uiautomator2
+          fi
+
+      - name: Fetch test cases (runner.py from the dashboard repo, pinned)
+        if: steps.req.outputs.test_case != 'boot_check'
+        run: |
+          curl -fsSL -o ci/qserve_runner.py \
+            "https://raw.githubusercontent.com/kaushalkumar-max/automate-qserve-22c2c268/${{ steps.req.outputs.runner_ref }}/runner/runner.py"
+          wc -l ci/qserve_runner.py
+
+      - name: Download APK
+        if: steps.req.outputs.test_case != 'boot_check'
+        run: |
+          URL="$(cat build/apk_url.txt)"
+          if [ -z "$URL" ]; then
+            echo "::error::No APK link. Add an APK_URL secret or apk_url in ci/run-request.json."
+            exit 1
+          fi
+          curl -L --fail -s -o build/app.apk "$URL"
+          ls -lh build/app.apk
+
+      - name: Run on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          TEST_CASE: ${{ steps.req.outputs.test_case }}
+          QSERVE_RETAILER_CODE: ${{ secrets.QSERVE_RETAILER_CODE }}
+          QSERVE_RETAILER_PASSWORD: ${{ secrets.QSERVE_RETAILER_PASSWORD }}
+        with:
+          api-level: ${{ steps.req.outputs.api_level }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash ci/on_device.sh
+
+      - name: Publish results to ci-results branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CASE: ${{ steps.req.outputs.test_case }}
+        run: bash ci/publish_results.sh

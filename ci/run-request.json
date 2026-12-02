@@ -1,0 +1,4 @@
+{
+  "test_case": "boot_check",
+  "note": "Edit test_case and commit to start a run. Options: boot_check, login_logout, product_deletion, search_functionality, filter_functionality, catalogue_order, size_edit"
+}
