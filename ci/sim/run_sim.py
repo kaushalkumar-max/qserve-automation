@@ -95,12 +95,30 @@ def wait_log(page: Page, needle: str, timeout_s: int = 45) -> str:
 
 
 def login(page: Page, code: str, password: str) -> str:
-    page.goto(SIM_URL, wait_until="domcontentloaded")
+    if not page.locator("#inCode").count():
+        page.goto(SIM_URL, wait_until="domcontentloaded")
     page.wait_for_selector("#inCode", timeout=30000)
+    # The simulator fetches the app version first and redraws the form when it
+    # arrives; typing before that loses the input and the login goes out incomplete.
+    end = time.time() + 30
+    while time.time() < end:  # newest log entry must be the version check (also after a logout)
+        log = api_log(page)
+        if log and "App version resolved" in log[0]:
+            break
+        page.wait_for_timeout(300)
+    else:
+        raise StepFailed("simulator never finished loading the app version")
+    page.wait_for_timeout(500)
     page.fill("#inCode", code)
     page.fill("#inPass", password)
+    if page.input_value("#inCode") != code:
+        raise StepFailed("retailer code did not stay in the login form")
     click(page, "button:has-text('Login')")
-    page.wait_for_selector("text=Session #", timeout=45000)
+    try:
+        page.wait_for_selector("text=Session #", timeout=45000)
+    except Exception:  # noqa: BLE001
+        last = next((l for l in api_log(page) if "/api/Login/Login" in " ".join(l.split())), "")
+        raise StepFailed(f"login did not complete; server said: {' '.join(last.split())[:160]}")
     return screen_text(page).split("\n")[0]
 
 

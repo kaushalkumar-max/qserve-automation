@@ -1,4 +1,5 @@
 {
   "test_case": "login_logout",
-  "note": "Edit test_case and commit to start a Simulator run. Options: login_logout, catalogue_order, size_edit, product_deletion, search_functionality, filter_functionality, all. Retailer login comes from ci/run-request.json (or the QSERVE_RETAILER_* secrets)."
+  "note": "Edit test_case and commit to start a Simulator run. Options: login_logout, catalogue_order, size_edit, product_deletion, search_functionality, filter_functionality, all. Retailer login comes from ci/run-request.json (or the QSERVE_RETAILER_* secrets).",
+  "requested": "2026-12-03 login_logout #2"
 }
