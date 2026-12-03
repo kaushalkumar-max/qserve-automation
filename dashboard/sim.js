@@ -416,6 +416,9 @@ export const TESTS = {
 // ---------- building blocks for custom test cases (made in the dashboard's test builder) ----------
 export const BRANDS = ["Men", "Women", "Collection"];
 const int = (min, max, def, label) => ({ type: "int", min, max, default: def, label });
+const choice = (options, def, label) => ({ type: "choice", options, default: def, label });
+const txt = (label, hint = "") => ({ type: "text", default: "", label, hint });
+export const RETAILER_TYPES = ["Booking", "Rating", "MF", "MFStore", "MFEbo", "RTB"];
 export const BLOCKS = {
   login: { label: "Log in", params: {} },
   empty_cart: { label: "Start from an empty cart", params: {} },
@@ -432,6 +435,16 @@ export const BLOCKS = {
   search: { label: "Search by option code", params: { brand: { type: "brand", default: "Men", label: "brand" } } },
   filter: { label: "Brand filter", params: { brand: { type: "brand", default: "Women", label: "brand" } } },
   wait: { label: "Wait", params: { seconds: int(1, 600, 30, "seconds") } },
+  // portal steps (done in debug.qartsolutions.com as the admin)
+  create_retailer: { label: "Portal: create a new retailer", params: {
+    rtype: choice(RETAILER_TYPES, "Booking", "type"), name: txt("name", "auto"), region: choice(["North", "South", "East", "West"], "North", "region") } },
+  use_retailer: { label: "Use another retailer", params: { code: txt("retailer code", "QR retailer") } },
+  copy_order: { label: "Portal: copy order / ratings", params: {
+    kind: choice(["Venue", "Venue with category", "Ratings"], "Venue", "copy"), from: txt("from", "QR retailer"), to: txt("to", "this retailer"),
+    brand: choice(["All", ...BRANDS], "All", "brand"), category: txt("category", "all"), multiply: int(1, 4, 1, "multiply by") } },
+  report: { label: "Portal: booking report", params: {
+    format: choice(["Excel", "PDF", "Email Excel", "Email PDF"], "Excel", "report"), retailer: txt("retailer", "this retailer"), email: txt("email to", "retailer's email") } },
+  live_orders: { label: "Portal: check Live Orders", params: { retailer: txt("retailer", "this retailer") } },
 };
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
@@ -441,6 +454,8 @@ export function normalizeSteps(steps) {
     const out = { type: s.type };
     for (const [k, p] of Object.entries(def.params)) {
       if (p.type === "brand" || p.type === "brandAny") out[k] = BRANDS.find((b) => b.toLowerCase() === String(s[k] ?? "").toLowerCase()) || p.default;
+      else if (p.type === "choice") { const w = String(s[k] ?? "").toLowerCase().replace(/[^a-z0-9]/g, ""); out[k] = p.options.find((o) => o.toLowerCase().replace(/[^a-z0-9]/g, "") === w) || p.default; }
+      else if (p.type === "text") out[k] = String(s[k] ?? "").replace(/[^\w @.,/-]/g, "").trim().slice(0, 60);
       else { const n = Math.round(+s[k]); out[k] = Number.isFinite(n) ? Math.min(p.max, Math.max(p.min, n)) : p.default; }
     }
     return out;
@@ -460,14 +475,33 @@ export function blockSteps(b) {
     case "search": return [`Search ${b.brand} by option code`];
     case "filter": return [`Filter: ${b.brand} shows only ${b.brand} products`];
     case "wait": return [`Wait ${b.seconds}s`];
+    case "create_retailer": return [`Portal: create a ${b.rtype} retailer${b.name ? ` “${b.name}”` : ""}`];
+    case "use_retailer": return [b.code ? `Use retailer ${b.code}` : "Use the QR retailer"];
+    case "copy_order": return [`Portal: copy ${b.kind === "Ratings" ? "ratings" : `order (${b.kind.toLowerCase()})`} ${b.from || "QR retailer"} → ${b.to || "this retailer"}`
+      + (b.kind !== "Ratings" && b.multiply > 1 ? ` ×${b.multiply}` : "")];
+    case "report": return [`Portal: ${b.format.startsWith("Email") ? `email ${b.format.slice(6)} report` : `download ${b.format} report`} - ${b.retailer || "this retailer"}`];
+    case "live_orders": return [`Portal: Live Orders for ${b.retailer || "this retailer"}`];
     default: return [BLOCKS[b.type]?.label || b.type];
   }
 }
 export const stepNames = (steps) => normalizeSteps(steps).flatMap(blockSteps);
 
-export async function runCustom(step, d, code, pw, facts, rawSteps) {
+// The portal steps call /api/portal-admin (create retailer, copy order, reports) as the debug admin.
+async function portalAdmin(action, body) {
+  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new StepFailed(j.error || `portal step failed (${r.status})`);
+  return j;
+}
+
+// env: { upload(name, base64, type) -> stored path, portalLive(code) -> Live Orders row }
+export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
   if (!steps.length) throw new StepFailed("this test case has no steps");
+  const qr = { code, pw };
+  const who = { code, pw };          // the retailer the next login uses (changes after create_retailer / use_retailer)
+  const switchTo = (r) => { who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
+  const liveQty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
   const W = () => d.D().defaultView;
   const lines = () => (W().activeCart?.() || []).length;
   // kept = what the cart held when the app last logged out (after its auto-sync). After a re-login the server should
@@ -559,9 +593,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps) {
     const [name, second] = blockSteps(b);
     switch (b.type) {
       case "login": await step(name, async () => {
-        const who = await d.login(code, pw); const kept = st.kept; const t = await syncState();
+        const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState();
         if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
-        return { who, cart: t.qty, ...(kept ? { expected_from_server: kept.qty } : {}) };
+        return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}`, ...(kept ? { expected_from_server: kept.qty } : {}) };
       }); break;
       case "empty_cart": await step(name, async () => { const r = await d.emptyCart(); st.expected = 0; st.lines = 0; return r; }); break;
       case "book": await step(name, () => book(b)); break;
@@ -583,6 +617,43 @@ export async function runCustom(step, d, code, pw, facts, rawSteps) {
       case "search": await step(name, () => search(b)); break;
       case "filter": await step(name, () => filter(b)); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
+      case "create_retailer": await step(name, async () => {
+        const r = await portalAdmin("create_retailer", { type: b.rtype, name: b.name, region: b.region });
+        switchTo(r); st.kept = null;
+        // a brand-new retailer has nothing in Live Orders yet - that is the "before"
+        facts.portal_before = { listed: false, quantity: 0, retailer: r.code, created: true };
+        facts.qty_before = { items: 0, units: 0, lines: [] };
+        return { retailer: r.code, name: r.name, type: r.type, note: `Created ${r.type} retailer ${r.code} · ${r.name} · the next login uses it` };
+      }); break;
+      case "use_retailer": await step(name, async () => {
+        if (!b.code || b.code === qr.code) { switchTo({ code: qr.code, password: qr.pw }); st.kept = null; return { retailer: qr.code, note: `Back to the QR retailer ${qr.code}` }; }
+        const r = await portalAdmin("find_retailer", { query: b.code });
+        switchTo(r); st.kept = null;
+        facts.portal_before = env.portalLive ? await env.portalLive(r.code).catch(() => null) : null;
+        facts.qty_before = null;
+        return { retailer: r.code, note: `${r.type} retailer ${r.code} · ${r.name} · the next login uses it` };
+      }); break;
+      case "copy_order": await step(name, async () => {
+        const to = b.to || who.code, from = b.from || qr.code;
+        const before = env.portalLive ? liveQty(await env.portalLive(to).catch(() => null)) : null;
+        const r = await portalAdmin("copy", { kind: b.kind, from, to, brand: b.brand, category: b.category, multiply: b.multiply });
+        const after = env.portalLive ? liveQty(await env.portalLive(to).catch(() => null)) : null;
+        const extra = [r.brands?.length ? r.brands.join("+") : "", r.categories?.length ? r.categories.join("+") : "", r.multiply > 1 ? `×${r.multiply}` : ""].filter(Boolean).join(" · ");
+        return { ...r, live_before: before, live_after: after,
+          note: `${r.message} Order #${r.order} ${from} → ${to}${extra ? ` (${extra})` : ""}${after != null ? ` · Live Orders for ${to}: ${before ?? 0} → ${after} pcs` : ""}` };
+      }); break;
+      case "report": await step(name, async () => {
+        const r = await portalAdmin("report", { retailer: b.retailer || who.code, format: b.format, email: b.email });
+        if (!r.base64) return { retailer: r.retailer, note: r.message };
+        const file = env.upload ? await env.upload(r.filename, r.base64, r.content_type) : null;
+        return { retailer: r.retailer, file, filename: r.filename, size: r.size, note: `${r.filename} · ${Math.max(1, Math.round(r.size / 1024))} KB` };
+      }); break;
+      case "live_orders": await step(name, async () => {
+        const c = b.retailer || who.code;
+        if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
+        const x = await env.portalLive(c);
+        return { retailer: c, quantity: liveQty(x), note: x.listed ? `${c}: ${x.quantity} pcs · ${x.row?.amount_lakhs ?? "–"} lakhs · ${x.row?.confirmed || ""}` : `${c} is not in Live Orders (0 pcs)` };
+      }); break;
     }
   }
 }

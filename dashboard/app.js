@@ -332,7 +332,10 @@ function renderLive() {
     <ul class="steps">${names.map((n, i) => {
       const s = done[i]; const cur = i === curIdx && !s;
       const cls = s ? s.status : cur ? "cur" : "todo";
-      return `<li class="${cls}"><span class="s">${stepIcon(s?.status, cur)}</span><span>${esc(n)}${s?.error ? `<div class="err">${esc(s.error)}</div>` : ""}</span>
+      const det = s?.detail && typeof s.detail === "object" ? s.detail : null;
+      const note = det?.note ? `<div class="snote">${esc(det.note)}</div>` : "";
+      const file = det?.file ? `<a class="sfile" href="#" data-file="${esc(det.file)}" data-name="${esc(det.filename || "report")}">⬇ ${esc(det.filename || "Download")}</a>` : "";
+      return `<li class="${cls}"><span class="s">${stepIcon(s?.status, cur)}</span><span>${esc(n)}${note}${file}${s?.error ? `<div class="err">${esc(s.error)}</div>` : ""}</span>
         <span class="sec">${s?.seconds != null ? s.seconds + "s" : ""}</span></li>`;
     }).join("")}</ul>
     ${!running ? renderResult(r) : ""}`;
@@ -509,27 +512,48 @@ async function runOne(c, batch, q, appVersion) {
   let passed = true, message = "All steps passed";
   try {
     await d.load(); fitSim();
-    if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps);
+    if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
+      portalLive,
+      upload: async (name, b64, type) => {
+        const path = `reports/${id}/${Date.now()}_${String(name).replace(/[^\w.-]+/g, "_")}`;
+        const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+        const { error: upErr } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type });
+        if (upErr) throw new Error("couldn't keep the report file: " + upErr.message);
+        return path;
+      },
+    });
     else await TESTS[c.key](step, d, q.retailer_code, q.password, facts);
   } catch (e) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
   }
+  // a test that created or switched retailer shows the proof for that retailer
+  const who = facts.retailer_code ? { code: facts.retailer_code, pw: facts.retailer_password } : { code: q.retailer_code, pw: q.password };
+  if (facts.retailer_code && facts.retailer_code !== q.retailer_code) {
+    await save({ retailer_code: who.code, portal_before: facts.portal_before ?? null, qty_before: facts.qty_before ?? null });
+  }
   let after = null, portalAfter = null;
-  try { portalAfter = await portalLive(q.retailer_code); } catch (e) { notes.push("Real portal (after): " + e.message); }
-  try { after = await snapshot(q.retailer_code, q.password); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
+  try { portalAfter = await portalLive(who.code); } catch (e) { notes.push("Real portal (after): " + e.message); }
+  try { after = await snapshot(who.code, who.pw); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
   const calls = d.apiCalls().map((x) => (/\/Logout/i.test(x.path) ? { ...x, method: "POST", fixed: true } : x));
   await save({
     status: passed ? "passed" : "failed", passed, message, finished_at: new Date().toISOString(),
-    duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null,
+    duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null, retailer_code: who.code,
     qty_after: after, portal_after: portalAfter, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
   });
   await loadRuns(); renderRuns(); await refreshRun(true);
 }
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-act],[data-run],[data-case],[data-filter],[data-shot],[data-portal]");
+  const t = e.target.closest("[data-act],[data-run],[data-case],[data-filter],[data-shot],[data-portal],[data-file]");
   if (!t) return;
+  if (t.dataset.file) {
+    e.preventDefault();
+    const url = await fileUrl(t.dataset.file);
+    if (!url) return toast("Couldn't open the file");
+    const a = document.createElement("a"); a.href = url; a.download = t.dataset.name || "report"; document.body.appendChild(a); a.click(); a.remove();
+    return;
+  }
   if (t.dataset.case !== undefined) {
     const k = t.dataset.case; t.checked ? S.selected.add(k) : S.selected.delete(k);
     t.closest(".case").classList.toggle("on", t.checked); renderRunbar();
@@ -692,6 +716,8 @@ async function deleteCase(btn) {
 
 function paramInput(i, k, p, v) {
   if (p.type === "brandAny") return `<label class="pf">${esc(p.label)}<select data-i="${i}" data-k="${k}">${["Any", ...BRANDS].map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select></label>`;
+  if (p.type === "choice") return `<label class="pf">${esc(p.label)}<select data-i="${i}" data-k="${k}">${p.options.map((x) => `<option ${x === v ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>`;
+  if (p.type === "text") return `<label class="pf">${esc(p.label)}<input type="text" class="ptxt" value="${esc(v || "")}" placeholder="${esc(p.hint || "")}" data-i="${i}" data-k="${k}" /></label>`;
   if (p.type === "brand") return `<label class="pf">${esc(p.label)}<select data-i="${i}" data-k="${k}">${BRANDS.map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select></label>`;
   return `<label class="pf">${esc(p.label)}<input type="number" min="${p.min}" max="${p.max}" value="${v}" data-i="${i}" data-k="${k}" /></label>`;
 }

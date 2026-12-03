@@ -24,7 +24,26 @@ confirm                    - save, sign and confirm the order (the app then logs
 logout                     - log out
 search {brand}             - search the brand's products by option code and check only matches show, then clear
 filter {brand}             - check the brand filter shows only that brand's products
-wait {seconds}             - wait (1-600 seconds)`;
+wait {seconds}             - wait (1-600 seconds)
+
+Portal steps (done in the QArt admin portal on debug, no app login needed for these):
+create_retailer {rtype, name, region}
+                           - Manage Retailers > Add New Retailer. rtype: Booking | Rating | MF | MFStore | MFEbo | RTB.
+                             name: only if the user gives one ("" = automatic). region: North | South | East | West.
+                             The portal makes the retailer code and password; every later login uses this new retailer.
+use_retailer {code}        - switch to an existing retailer by its code (later logins use it). code "" = back to the QR retailer.
+copy_order {kind, from, to, brand, category, multiply}
+                           - Dashboard > Copy Order. kind: Venue | Venue with category | Ratings.
+                             from: retailer code to copy from ("" = the QR retailer). to: retailer code ("" = the current
+                             retailer, e.g. the one just created). brand: All | Men | Women | Collection.
+                             category: only for "Venue with category" ("" = all categories). multiply: 1-4 (default 1).
+                             Copy Order (Venue / Venue with category) only goes to Booking retailers;
+                             Copy Ratings goes from a Rating retailer to a Rating retailer.
+report {format, retailer, email}
+                           - the Reports icons on Manage Retailers. format: Excel | PDF | Email Excel | Email PDF.
+                             retailer "" = the current retailer. email: only for Email formats ("" = the retailer's email).
+live_orders {retailer}     - read "Live Orders in Application" in the portal and show that retailer's quantity
+                             (retailer "" = the current retailer). The run also shows Live Orders before/after by itself.`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -43,6 +62,13 @@ How QServe testers talk (map their words to blocks):
 - "delete", "remove", "drop", "cancel" options = remove. "clear the cart", "empty the cart", "fresh cart" = empty_cart.
 - "check", "verify", "validate", "make sure the cart/total/quantity is right" = check_cart.
 - "search" = search {brand}. "filter" = filter {brand}. "wait 2 minutes" = wait {seconds: 120}.
+- "create/make/add a (new) retailer", "rating type retailer", "booking retailer", "MF store" = create_retailer with that rtype.
+- "login with it", "use that retailer", "with the new id and password" = just login (it uses the created retailer).
+- "use retailer 0002", "for retailer X", "switch to X" = use_retailer {code}.
+- "copy order", "copy the booking", "venue", "copy to" = copy_order kind Venue; "venue with category" / "category wise" =
+  kind "Venue with category"; "copy ratings" = kind Ratings. "multiply by 2", "x2", "double" = multiply 2.
+- "download excel/xls/sheet" = report Excel; "download pdf" = report PDF; "mail/email the excel/pdf/booking data" = Email ….
+- "live order in application", "show the quantity in the portal", "check the portal" = live_orders.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 
@@ -53,14 +79,18 @@ ${GLOSSARY}
 Rules:
 - Follow the user's order of actions exactly. Do not add actions they did not ask for (never add sync or confirm on
   your own), except the safety steps below.
-- Start with login. Put empty_cart right after the FIRST login whenever the test books anything
-  (not after a later re-login - the point of a re-login is to see what the server kept).
+- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter) need the app logged in:
+  put login before the first of them. A test made only of portal steps needs no login or logout.
+- Put empty_cart right after the FIRST login whenever the test books anything (not after a later re-login - the point of
+  a re-login is to see what the server kept). After create_retailer the cart is already empty, so skip empty_cart then.
+- Portal steps can go anywhere, in the order the user says (e.g. create_retailer, then login, book, logout, then report).
+- Never invent retailer codes. If the user refers to "the new retailer", leave to/retailer as "" (the current retailer).
 - After booking or removing, add check_cart before the next sync/confirm/logout.
-- confirm already logs out, so never add logout after it. If the test does not end with confirm, end with logout.
-- If the user asks for something these blocks cannot do (for example Reports, editing products in Reports,
-  OTP login, registration, packing slips, emails, stock checks, specific option codes, prices/discounts), leave it out
+- confirm already logs out, so never add logout after it. If the app is still logged in at the end, end with logout.
+- If the user asks for something these blocks cannot do (for example the app's own Reports screen, editing products,
+  OTP login, packing slips, stock checks, specific option codes, prices/discounts, deleting retailers), leave it out
   and say so in "reply".
-- If what the user mainly wants can't be done (e.g. only an unsupported brand or Reports), ask ONE short question
+- If what the user mainly wants can't be done (e.g. only an unsupported brand or the app's Reports screen), ask ONE short question
   instead of guessing a different test.
 - If the request is too unclear to build, ask ONE short question in "reply" and return the current draft steps unchanged.
 - If the user is changing an existing draft, start from the draft and change only what they asked.
