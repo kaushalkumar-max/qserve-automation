@@ -1,5 +1,9 @@
 {
   "cleanUrls": true,
+  "functions": {
+    "api/test-builder.js": { "maxDuration": 60 },
+    "api/portal-live.js": { "maxDuration": 30 }
+  },
   "rewrites": [
     { "source": "/debug-app", "destination": "https://debug.qartsolutions.com/debug-app" },
     { "source": "/api/:path*", "destination": "https://debug.qartsolutions.com/api/:path*" }

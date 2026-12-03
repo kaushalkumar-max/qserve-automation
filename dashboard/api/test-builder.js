@@ -4,15 +4,18 @@ const API = "https://generativelanguage.googleapis.com/v1beta";
 let cachedModel = process.env.GEMINI_MODEL || null;
 
 const BLOCKS = `
-login                      - log in with the retailer from the login QR
+login                      - log in with the retailer from the login QR. Can be used again later in the test
+                             (e.g. after confirm or logout) - the cart then shows what the server kept.
 empty_cart                 - remove everything already in the cart and sync (use right after login before booking)
 book {brand, options, sizes, pcs, sets}
                            - open a brand and book options one by one. brand: Men | Women | Collection.
-                             options 1-300 (how many different products), sizes 1-6 (how many sizes to fill on each),
+                             options 1-300 (how many different products), sizes 1-6 (how many sizes to fill on each;
+                             use 6 for "all sizes" - only the sizes a product really has get filled),
                              pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
                              Brand sizes: Men has 1645 options, Women 643, Collection 199.
 check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far
-remove {count}             - remove that many options from the cart (1-300)
+remove {count}             - remove (delete) that many options from the cart (1-300). Removes from the top of the cart;
+                             it cannot pick a particular brand.
 sync                       - send the cart to the server ("Sync now")
 confirm                    - save, sign and confirm the order (the app then logs out by itself)
 logout                     - log out
@@ -80,27 +83,42 @@ module.exports = async (req, res) => {
   const contents = [...history, { role: "user", parts: [{ text: message + draft }] }];
 
   try {
-    const candidates = cachedModel ? [cachedModel] : (await listModels(key)).slice(0, 6);
+    const started = Date.now();
+    const listed = await listModels(key);
+    const candidates = [...new Set([cachedModel, ...listed].filter(Boolean))].slice(0, 12);
     if (!candidates.length) return res.status(502).json({ error: "No Gemini model is available for this API key" });
-    let last = "";
+    const tried = [];
     for (const model of candidates) {
-      const r = await generate(key, model, contents);
-      if (r.status === 429) { last = "Gemini's free limit was reached - try again in a minute"; continue; }
-      if (!r.ok) { last = `Gemini error ${r.status}`; if (cachedModel === model) cachedModel = null; continue; }
-      const j = await r.json();
-      const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
-      let out;
-      try { out = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { last = "Gemini's answer was not valid JSON"; continue; }
-      cachedModel = model;
-      return res.status(200).json({
-        reply: String(out.reply || "").slice(0, 600),
-        name: String(out.name || "").slice(0, 80),
-        description: String(out.description || "").slice(0, 300),
-        steps: Array.isArray(out.steps) ? out.steps.slice(0, 60) : [],
-        model,
-      });
+      if (Date.now() - started > 45000) break;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const r = await generate(key, model, contents);
+        if (r.ok) {
+          const j = await r.json();
+          const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+          let out;
+          try { out = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { tried.push(`${model}: answer was not JSON`); break; }
+          cachedModel = model;
+          return res.status(200).json({
+            reply: String(out.reply || "").slice(0, 600),
+            name: String(out.name || "").slice(0, 80),
+            description: String(out.description || "").slice(0, 300),
+            steps: Array.isArray(out.steps) ? out.steps.slice(0, 60) : [],
+            model,
+          });
+        }
+        tried.push(`${model}: ${r.status}`);
+        if (model === cachedModel) cachedModel = null;
+        // busy/overloaded: wait a moment and try the same model once more; anything else: next model
+        if ((r.status === 503 || r.status === 500) && attempt === 0) { await new Promise((ok) => setTimeout(ok, 1500)); continue; }
+        break;
+      }
     }
-    return res.status(502).json({ error: last || "Gemini did not answer" });
+    const busy = tried.some((t) => /: (503|500|429)$/.test(t));
+    return res.status(502).json({
+      error: (busy ? "Gemini is busy right now - please try again in a minute" : "Gemini did not answer")
+        + (tried.length ? ` (tried ${tried.slice(0, 4).join(", ")}${tried.length > 4 ? ", …" : ""})` : ""),
+      tried: tried.slice(0, 12),
+    });
   } catch (e) {
     return res.status(502).json({ error: "Couldn't reach Gemini: " + (e?.message || e) });
   }
