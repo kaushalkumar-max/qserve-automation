@@ -41,27 +41,39 @@ Answer with JSON only: {"reply": string, "name": string, "description": string,
  "steps": [{"type": string, ...params}]}`;
 
 async function listModels(key) {
-  const r = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+  let r;
+  try { r = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key }, signal: AbortSignal.timeout(6000) }); }
+  catch { return ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]; }
   if (!r.ok) return [];
   const j = await r.json();
   const names = (j.models || [])
     .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
     .map((m) => m.name.replace(/^models\//, ""))
     .filter((n) => !/image|tts|audio|live|embed|vision|aqa|learnlm|robotics|computer|veo|imagen|lyria|nano/i.test(n));
-  const score = (n) => (/flash/i.test(n) ? 0 : /gemma/i.test(n) ? 2 : 1) + (/preview|exp/i.test(n) ? 0.5 : 0) + (/lite/i.test(n) ? 0.2 : 0);
+  // quick models first: lite, then flash; big "pro"/thinking models last (they can take 30s+)
+  const score = (n) => (/lite/i.test(n) ? 0 : /flash/i.test(n) ? 1 : /gemma/i.test(n) ? 3 : 2)
+    + (/pro|ultra|think|deep/i.test(n) ? 2 : 0) + (/preview|exp/i.test(n) ? 0.5 : 0);
   return names.sort((a, b) => score(a) - score(b));
 }
 
-async function generate(key, model, contents) {
-  return fetch(`${API}/models/${model}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM }] },
-      contents,
-      generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
-    }),
-  });
+async function generate(key, model, contents, ms) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  try {
+    const r = await fetch(`${API}/models/${model}:generateContent`, {
+      method: "POST", signal: ac.signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents,
+        generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+      }),
+    });
+    const text = await r.text();
+    return { ok: r.ok, status: r.status, text };
+  } catch (e) {
+    return { ok: false, status: e?.name === "AbortError" ? "timeout" : "network error", text: "" };
+  } finally { clearTimeout(timer); }
 }
 
 module.exports = async (req, res) => {
@@ -88,16 +100,19 @@ module.exports = async (req, res) => {
     const candidates = [...new Set([cachedModel, ...listed].filter(Boolean))].slice(0, 12);
     if (!candidates.length) return res.status(502).json({ error: "No Gemini model is available for this API key" });
     const tried = [];
+    const BUDGET = 52000;   // Vercel stops the function at 60s
     for (const model of candidates) {
-      if (Date.now() - started > 45000) break;
       for (let attempt = 0; attempt < 2; attempt++) {
-        const r = await generate(key, model, contents);
+        const left = BUDGET - (Date.now() - started);
+        if (left < 5000) break;
+        const r = await generate(key, model, contents, Math.min(20000, left));
         if (r.ok) {
-          const j = await r.json();
+          let j = {}; try { j = JSON.parse(r.text); } catch { /* handled below */ }
           const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
           let out;
           try { out = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { tried.push(`${model}: answer was not JSON`); break; }
           cachedModel = model;
+          console.log("test-builder ok", JSON.stringify({ model, ms: Date.now() - started, tried }));
           return res.status(200).json({
             reply: String(out.reply || "").slice(0, 600),
             name: String(out.name || "").slice(0, 80),
@@ -112,8 +127,10 @@ module.exports = async (req, res) => {
         if ((r.status === 503 || r.status === 500) && attempt === 0) { await new Promise((ok) => setTimeout(ok, 1500)); continue; }
         break;
       }
+      if (BUDGET - (Date.now() - started) < 5000) break;
     }
-    const busy = tried.some((t) => /: (503|500|429)$/.test(t));
+    console.log("test-builder failed", JSON.stringify({ ms: Date.now() - started, tried }));
+    const busy = tried.some((t) => /: (503|500|429|timeout)$/.test(t));
     return res.status(502).json({
       error: (busy ? "Gemini is busy right now - please try again in a minute" : "Gemini did not answer")
         + (tried.length ? ` (tried ${tried.slice(0, 4).join(", ")}${tried.length > 4 ? ", …" : ""})` : ""),
