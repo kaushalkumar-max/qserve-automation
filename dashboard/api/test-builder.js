@@ -28,7 +28,8 @@ wait {seconds}             - wait (1-600 seconds)
 
 Portal steps (done in the QArt admin portal on debug, no app login needed for these):
 create_retailer {rtype, name, region}
-                           - Manage Retailers > Add New Retailer. rtype: Booking | Rating | MF | MFStore | MFEbo | RTB.
+                           - Manage Retailers > Add New Retailer. rtype: Booking | Rating | RTB.
+                             (MF, MF Store and MF EBO retailers are not tested - say so if asked.)
                              name: only if the user gives one ("" = automatic). region: North | South | East | West.
                              The portal makes the retailer code and password; every later login uses this new retailer.
 use_retailer {code}        - switch to an existing retailer by its code (later logins use it). code "" = back to the QR retailer.
@@ -43,7 +44,9 @@ report {format, retailer, email}
                            - the Reports icons on Manage Retailers. format: Excel | PDF | Email Excel | Email PDF.
                              retailer "" = the current retailer. email: only for Email formats ("" = the retailer's email).
 live_orders {retailer}     - read "Live Orders in Application" in the portal and show that retailer's quantity
-                             (retailer "" = the current retailer). The run also shows Live Orders before/after by itself.`;
+                             (retailer "" = the current retailer). The run also shows Live Orders before/after by itself.
+portal_check               - check the portal's Live Orders quantity equals the app cart for the current retailer (syncs
+                             unsent lines first; after logout/confirm it uses the cart the app last had).`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -62,13 +65,14 @@ How QServe testers talk (map their words to blocks):
 - "delete", "remove", "drop", "cancel" options = remove. "clear the cart", "empty the cart", "fresh cart" = empty_cart.
 - "check", "verify", "validate", "make sure the cart/total/quantity is right" = check_cart.
 - "search" = search {brand}. "filter" = filter {brand}. "wait 2 minutes" = wait {seconds: 120}.
-- "create/make/add a (new) retailer", "rating type retailer", "booking retailer", "MF store" = create_retailer with that rtype.
+- "create/make/add a (new) retailer", "rating type retailer", "booking retailer", "RTB retailer" = create_retailer with that rtype.
 - "login with it", "use that retailer", "with the new id and password" = just login (it uses the created retailer).
 - "use retailer 0002", "for retailer X", "switch to X" = use_retailer {code}.
 - "copy order", "copy the booking", "venue", "copy to" = copy_order kind Venue; "venue with category" / "category wise" =
   kind "Venue with category"; "copy ratings" = kind Ratings. "multiply by 2", "x2", "double" = multiply 2.
 - "download excel/xls/sheet" = report Excel; "download pdf" = report PDF; "mail/email the excel/pdf/booking data" = Email ….
-- "live order in application", "show the quantity in the portal", "check the portal" = live_orders.
+- "live order in application", "show the quantity in the portal" = live_orders.
+- "check/verify the portal matches", "make sure the server/portal has the same quantity", "cross-check" = portal_check.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 

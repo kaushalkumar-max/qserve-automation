@@ -418,7 +418,7 @@ export const BRANDS = ["Men", "Women", "Collection"];
 const int = (min, max, def, label) => ({ type: "int", min, max, default: def, label });
 const choice = (options, def, label) => ({ type: "choice", options, default: def, label });
 const txt = (label, hint = "") => ({ type: "text", default: "", label, hint });
-export const RETAILER_TYPES = ["Booking", "Rating", "MF", "MFStore", "MFEbo", "RTB"];
+export const RETAILER_TYPES = ["Booking", "Rating", "RTB"];   // MF / MF Store / MF EBO are not tested
 export const BLOCKS = {
   login: { label: "Log in", params: {} },
   empty_cart: { label: "Start from an empty cart", params: {} },
@@ -445,6 +445,7 @@ export const BLOCKS = {
   report: { label: "Portal: booking report", params: {
     format: choice(["Excel", "PDF", "Email Excel", "Email PDF"], "Excel", "report"), retailer: txt("retailer", "this retailer"), email: txt("email to", "retailer's email") } },
   live_orders: { label: "Portal: check Live Orders", params: { retailer: txt("retailer", "this retailer") } },
+  portal_check: { label: "Portal Live Orders match the app cart", params: {} },
 };
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
@@ -481,6 +482,7 @@ export function blockSteps(b) {
       + (b.kind !== "Ratings" && b.multiply > 1 ? ` ×${b.multiply}` : "")];
     case "report": return [`Portal: ${b.format.startsWith("Email") ? `email ${b.format.slice(6)} report` : `download ${b.format} report`} - ${b.retailer || "this retailer"}`];
     case "live_orders": return [`Portal: Live Orders for ${b.retailer || "this retailer"}`];
+    case "portal_check": return ["Portal Live Orders match the app cart"];
     default: return [BLOCKS[b.type]?.label || b.type];
   }
 }
@@ -506,7 +508,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   const lines = () => (W().activeCart?.() || []).length;
   // kept = what the cart held when the app last logged out (after its auto-sync). After a re-login the server should
   // give exactly that back, so check_cart right after a re-login checks the server kept the cart. Unknown after confirm.
-  const st = { expected: 0, lines: 0, cursor: {}, kept: null };
+  // loggedIn / lastQty: what the app cart should be on the server when the app is not logged in
+  // (the cart at logout, the order at confirm, 0 for a brand-new retailer) - used by portal_check
+  const st = { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null };
   const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
   const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
   const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
@@ -593,7 +597,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const [name, second] = blockSteps(b);
     switch (b.type) {
       case "login": await step(name, async () => {
-        const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState();
+        const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
         if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
         return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}`, ...(kept ? { expected_from_server: kept.qty } : {}) };
       }); break;
@@ -607,28 +611,32 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "remove": await step(name, () => remove(b)); break;
       case "sync": await step(name, async () => { await d.cartTotals(); return d.syncAndWait(Math.max(30, Math.ceil(st.lines / 4))); }); break;
       case "confirm":
-        Object.assign(facts, await step(name, () => d.confirmOrder(Math.max(60, Math.ceil(st.lines / 2)))));
+        Object.assign(facts, await step(name, async () => {
+          const t = await d.cartTotals();
+          const r = await d.confirmOrder(Math.max(60, Math.ceil(st.lines / 2)));
+          st.lastQty = t.qty; return r;
+        }));
         await step(second, () => d.waitLoggedOut());
-        st.expected = 0; st.lines = 0; st.kept = null; break;
+        st.expected = 0; st.lines = 0; st.kept = null; st.loggedIn = false; break;
       case "logout": await step(name, async () => {
         const t = await d.cartTotals(); const kept = { qty: t.qty, lines: lines() };
-        const r = await d.logout(); st.kept = kept; return r;
+        const r = await d.logout(); st.kept = kept; st.loggedIn = false; st.lastQty = kept.qty; return r;
       }); break;
       case "search": await step(name, () => search(b)); break;
       case "filter": await step(name, () => filter(b)); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
       case "create_retailer": await step(name, async () => {
         const r = await portalAdmin("create_retailer", { type: b.rtype, name: b.name, region: b.region });
-        switchTo(r); st.kept = null;
+        switchTo(r); st.kept = null; st.lastQty = 0;
         // a brand-new retailer has nothing in Live Orders yet - that is the "before"
         facts.portal_before = { listed: false, quantity: 0, retailer: r.code, created: true };
         facts.qty_before = { items: 0, units: 0, lines: [] };
         return { retailer: r.code, name: r.name, type: r.type, note: `Created ${r.type} retailer ${r.code} · ${r.name} · the next login uses it` };
       }); break;
       case "use_retailer": await step(name, async () => {
-        if (!b.code || b.code === qr.code) { switchTo({ code: qr.code, password: qr.pw }); st.kept = null; return { retailer: qr.code, note: `Back to the QR retailer ${qr.code}` }; }
+        if (!b.code || b.code === qr.code) { switchTo({ code: qr.code, password: qr.pw }); st.kept = null; st.lastQty = null; return { retailer: qr.code, note: `Back to the QR retailer ${qr.code}` }; }
         const r = await portalAdmin("find_retailer", { query: b.code });
-        switchTo(r); st.kept = null;
+        switchTo(r); st.kept = null; st.lastQty = null;
         facts.portal_before = env.portalLive ? await env.portalLive(r.code).catch(() => null) : null;
         facts.qty_before = null;
         return { retailer: r.code, note: `${r.type} retailer ${r.code} · ${r.name} · the next login uses it` };
@@ -636,8 +644,16 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "copy_order": await step(name, async () => {
         const to = b.to || who.code, from = b.from || qr.code;
         const before = env.portalLive ? liveQty(await env.portalLive(to).catch(() => null)) : null;
+        const srcLive = b.kind !== "Ratings" && env.portalLive ? liveQty(await env.portalLive(from).catch(() => null)) : null;
         const r = await portalAdmin("copy", { kind: b.kind, from, to, brand: b.brand, category: b.category, multiply: b.multiply });
         const after = env.portalLive ? liveQty(await env.portalLive(to).catch(() => null)) : null;
+        if (to === who.code) st.lastQty = null;   // the server's order for this retailer changed - log in to see it
+        if (b.kind !== "Ratings" && before === 0 && after === 0) throw new StepFailed(`the portal said "${r.message}" but copied nothing: Live Orders for ${to} is still 0 pcs`
+          + (srcLive ? ` (${from} has ${srcLive} pcs in Live Orders)` : ""));
+        // a full copy (Venue, all brands) to an empty retailer must be the source's pieces × multiply
+        const mul = r.multiply || 1;
+        if (b.kind === "Venue" && b.brand === "All" && before === 0 && srcLive > 0 && after !== srcLive * mul)
+          throw new StepFailed(`copied ${after} pcs to ${to}, expected ${srcLive} × ${mul} = ${srcLive * mul} pcs (${from} has ${srcLive} pcs in Live Orders)`);
         const extra = [r.brands?.length ? r.brands.join("+") : "", r.categories?.length ? r.categories.join("+") : "", r.multiply > 1 ? `×${r.multiply}` : ""].filter(Boolean).join(" · ");
         return { ...r, live_before: before, live_after: after,
           note: `${r.message} Order #${r.order} ${from} → ${to}${extra ? ` (${extra})` : ""}${after != null ? ` · Live Orders for ${to}: ${before ?? 0} → ${after} pcs` : ""}` };
@@ -647,6 +663,21 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         if (!r.base64) return { retailer: r.retailer, note: r.message };
         const file = env.upload ? await env.upload(r.filename, r.base64, r.content_type) : null;
         return { retailer: r.retailer, file, filename: r.filename, size: r.size, note: `${r.filename} · ${Math.max(1, Math.round(r.size / 1024))} KB` };
+      }); break;
+      case "portal_check": await step(name, async () => {
+        if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
+        let app, how;
+        if (st.loggedIn) {
+          const pend = W().dirtyItems?.().length || 0;   // unsynced lines can't be on the server yet - send them first
+          if (pend) { await d.cartTotals(); await d.syncAndWait(Math.max(30, Math.ceil(pend / 4))); }
+          app = (await d.cartTotals()).qty; how = pend ? `app cart (synced ${pend} line(s) first)` : "app cart";
+        } else if (st.lastQty != null) { app = st.lastQty; how = "app cart when it last left the app"; }
+        else throw new StepFailed("log in first - there is no app cart to compare with");
+        // the portal can be a few seconds behind a save
+        let x = null, q = null;
+        for (let i = 0; i < 5; i++) { x = await env.portalLive(who.code); q = liveQty(x); if (q === app) break; await d.sleep(3000); }
+        if (q !== app) throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the ${how} has ${app} pcs`);
+        return { retailer: who.code, app, portal: q, note: `${who.code}: ${how} ${app} pcs = Live Orders ${q} pcs` };
       }); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
