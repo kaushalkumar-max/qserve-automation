@@ -1,0 +1,23 @@
+/* Phones and small screens: one column, nothing wider than the screen. */
+@media (max-width: 1150px) { .layout { grid-template-columns: minmax(0, 1fr) !important; } }
+@media (max-width: 900px) {
+  .layout { padding: 18px 14px 72px !important; }
+  h1 { font-size: 26px; }
+  .topbar { padding: 10px 14px; gap: 10px; }
+  .brand small { display: none; }
+  .pill { font-size: 10.5px; padding: 4px 9px; max-width: 170px; line-height: 1.3; }
+  .studio { grid-template-columns: minmax(0, 1fr); }
+  .studio .st-l, .studio .st-r { min-width: 0; }
+  .st-ask { flex-direction: column; }
+  .st-ask .btn { justify-content: center; }
+  .st-ex .chip { white-space: normal; text-align: left; }
+  .runbar { flex-wrap: wrap; }
+  .runbar .btn { width: 100%; justify-content: center; }
+  .live { margin-top: 8px; }
+}
+/* "Test running - keep this screen open" bar (mobile.js) */
+.mbar { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border-radius: 12px; background: rgba(22,27,34,.96); border: 1px solid rgba(88,166,255,.5);
+  box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: 13px; color: var(--text); }
+.mbar span:nth-child(2) { flex: 1; }
+.mbar button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 7px 12px; font-weight: 600; }
