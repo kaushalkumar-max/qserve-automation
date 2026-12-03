@@ -85,3 +85,5 @@
   .bfoot { flex-wrap: wrap; }
   .bfoot .muted { flex-basis: 100%; }
 }
+.blist li .pfs:not(:empty) { order: 3; flex-basis: 100%; padding-left: 30px; }
+.blist li .mv { order: 2; }
