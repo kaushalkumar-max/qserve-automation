@@ -1,0 +1,107 @@
+// Turns a plain-language request ("book 3 Women options and confirm") into a test case made of the
+// dashboard's building blocks, using Gemini. Needs GEMINI_API_KEY and CHAT_PASSCODE in Vercel.
+const API = "https://generativelanguage.googleapis.com/v1beta";
+let cachedModel = process.env.GEMINI_MODEL || null;
+
+const BLOCKS = `
+login                      - log in with the retailer from the login QR
+empty_cart                 - remove everything already in the cart and sync (use right after login before booking)
+book {brand, options, sizes, pcs, sets}
+                           - open a brand and book options one by one. brand: Men | Women | Collection.
+                             options 1-300 (how many different products), sizes 1-6 (how many sizes to fill on each),
+                             pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
+                             Brand sizes: Men has 1645 options, Women 643, Collection 199.
+check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far
+remove {count}             - remove that many options from the cart (1-300)
+sync                       - send the cart to the server ("Sync now")
+confirm                    - save, sign and confirm the order (the app then logs out by itself)
+logout                     - log out
+search {brand}             - search the brand's products by option code and check only matches show, then clear
+filter {brand}             - check the brand filter shows only that brand's products
+wait {seconds}             - wait (1-600 seconds)`;
+
+const SYSTEM = `You help QA testers of the QServe retail ordering app build automated test cases.
+Turn the user's request into steps using ONLY these building blocks:
+${BLOCKS}
+
+Rules:
+- Start with login. Put empty_cart right after login whenever the test books anything.
+- After booking or removing, add check_cart before sync/confirm.
+- Use confirm only if the user wants the order placed/confirmed/submitted. confirm already logs out, so no logout after it.
+- If the test does not end with confirm, end with logout.
+- If the user asks for something these blocks cannot do (for example Reports, editing products in Reports,
+  OTP login, registration, packing slips, emails, stock checks, specific option codes), leave it out and say so in "reply".
+- If the user is changing an existing draft, start from the draft and change only what they asked.
+- name: short, plain (max 60 chars). description: one plain sentence a non-technical person understands.
+- reply: one or two friendly sentences summarising what the test does (and anything left out).
+Answer with JSON only: {"reply": string, "name": string, "description": string,
+ "steps": [{"type": string, ...params}]}`;
+
+async function listModels(key) {
+  const r = await fetch(`${API}/models?pageSize=200`, { headers: { "x-goog-api-key": key } });
+  if (!r.ok) return [];
+  const j = await r.json();
+  const names = (j.models || [])
+    .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+    .map((m) => m.name.replace(/^models\//, ""))
+    .filter((n) => !/image|tts|audio|live|embed|vision|aqa|learnlm|robotics|computer|veo|imagen|lyria|nano/i.test(n));
+  const score = (n) => (/flash/i.test(n) ? 0 : /gemma/i.test(n) ? 2 : 1) + (/preview|exp/i.test(n) ? 0.5 : 0) + (/lite/i.test(n) ? 0.2 : 0);
+  return names.sort((a, b) => score(a) - score(b));
+}
+
+async function generate(key, model, contents) {
+  return fetch(`${API}/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents,
+      generationConfig: { temperature: 0.2, responseMimeType: "application/json" },
+    }),
+  });
+}
+
+module.exports = async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
+  const key = process.env.GEMINI_API_KEY, pass = process.env.CHAT_PASSCODE;
+  if (!key || !pass) return res.status(500).json({ error: "Test builder chat is not set up" });
+  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
+  if (String(body.passcode || "") !== pass) return res.status(401).json({ error: "Wrong passcode" });
+  if (body.check) return res.status(200).json({ ok: true });
+
+  const message = String(body.message || "").slice(0, 2000).trim();
+  if (!message) return res.status(400).json({ error: "Type what the test should do" });
+  const history = (Array.isArray(body.history) ? body.history : []).slice(-8)
+    .filter((m) => m && typeof m.text === "string")
+    .map((m) => ({ role: m.role === "model" ? "model" : "user", parts: [{ text: m.text.slice(0, 2000) }] }));
+  const draft = body.draft && Array.isArray(body.draft.steps) && body.draft.steps.length
+    ? `\n\nCurrent draft (change it as asked):\n${JSON.stringify({ name: body.draft.name, steps: body.draft.steps }).slice(0, 6000)}` : "";
+  const contents = [...history, { role: "user", parts: [{ text: message + draft }] }];
+
+  try {
+    const candidates = cachedModel ? [cachedModel] : (await listModels(key)).slice(0, 6);
+    if (!candidates.length) return res.status(502).json({ error: "No Gemini model is available for this API key" });
+    let last = "";
+    for (const model of candidates) {
+      const r = await generate(key, model, contents);
+      if (r.status === 429) { last = "Gemini's free limit was reached - try again in a minute"; continue; }
+      if (!r.ok) { last = `Gemini error ${r.status}`; if (cachedModel === model) cachedModel = null; continue; }
+      const j = await r.json();
+      const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+      let out;
+      try { out = JSON.parse(text.replace(/^```(?:json)?\s*|\s*```$/g, "")); } catch { last = "Gemini's answer was not valid JSON"; continue; }
+      cachedModel = model;
+      return res.status(200).json({
+        reply: String(out.reply || "").slice(0, 600),
+        name: String(out.name || "").slice(0, 80),
+        description: String(out.description || "").slice(0, 300),
+        steps: Array.isArray(out.steps) ? out.steps.slice(0, 60) : [],
+        model,
+      });
+    }
+    return res.status(502).json({ error: last || "Gemini did not answer" });
+  } catch (e) {
+    return res.status(502).json({ error: "Couldn't reach Gemini: " + (e?.message || e) });
+  }
+};

@@ -389,3 +389,160 @@ export const TESTS = {
     await step("Log out", () => d.logout());
   },
 };
+
+// ---------- building blocks for custom test cases (made in the dashboard's test builder) ----------
+export const BRANDS = ["Men", "Women", "Collection"];
+const int = (min, max, def, label) => ({ type: "int", min, max, default: def, label });
+export const BLOCKS = {
+  login: { label: "Log in", params: {} },
+  empty_cart: { label: "Start from an empty cart", params: {} },
+  book: { label: "Book options", params: {
+    brand: { type: "brand", default: "Men", label: "brand" },
+    options: int(1, 300, 1, "options"), sizes: int(1, 6, 1, "sizes each"),
+    pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
+  check_cart: { label: "Cart totals match what was booked", params: {} },
+  remove: { label: "Remove options from the cart", params: { count: int(1, 300, 1, "options") } },
+  sync: { label: "Sync cart to the server", params: {} },
+  confirm: { label: "Save, sign and confirm the order", params: {} },
+  logout: { label: "Log out", params: {} },
+  search: { label: "Search by option code", params: { brand: { type: "brand", default: "Men", label: "brand" } } },
+  filter: { label: "Brand filter", params: { brand: { type: "brand", default: "Women", label: "brand" } } },
+  wait: { label: "Wait", params: { seconds: int(1, 600, 30, "seconds") } },
+};
+
+// Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
+export function normalizeSteps(steps) {
+  return (Array.isArray(steps) ? steps : []).slice(0, 60).map((s) => {
+    const def = BLOCKS[s?.type]; if (!def) return null;
+    const out = { type: s.type };
+    for (const [k, p] of Object.entries(def.params)) {
+      if (p.type === "brand") out[k] = BRANDS.find((b) => b.toLowerCase() === String(s[k] ?? "").toLowerCase()) || p.default;
+      else { const n = Math.round(+s[k]); out[k] = Number.isFinite(n) ? Math.min(p.max, Math.max(p.min, n)) : p.default; }
+    }
+    return out;
+  }).filter(Boolean);
+}
+
+const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+// The step names one block shows in the run (confirm shows two: confirm + the app logging out).
+export function blockSteps(b) {
+  switch (b.type) {
+    case "book": return [`Book ${pl(b.options, "option")} - ${b.brand} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
+    case "remove": return [`Remove ${pl(b.count, "option")} from the cart`];
+    case "confirm": return ["Save, sign and confirm the order", "App logs out after confirming"];
+    case "search": return [`Search ${b.brand} by option code`];
+    case "filter": return [`Filter: ${b.brand} shows only ${b.brand} products`];
+    case "wait": return [`Wait ${b.seconds}s`];
+    default: return [BLOCKS[b.type]?.label || b.type];
+  }
+}
+export const stepNames = (steps) => normalizeSteps(steps).flatMap(blockSteps);
+
+export async function runCustom(step, d, code, pw, facts, rawSteps) {
+  const steps = normalizeSteps(rawSteps);
+  if (!steps.length) throw new StepFailed("this test case has no steps");
+  const W = () => d.D().defaultView;
+  const lines = () => (W().activeCart?.() || []).length;
+  const st = { expected: 0, lines: 0, cursor: {} };
+  const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
+  const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
+  const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
+
+  async function book(b) {
+    await d.openBrand(b.brand);
+    const available = (W().visibleProducts?.() || []).filter((p) => p.Brand === b.brand).length;
+    let i = st.cursor[b.brand] || 0, booked = 0, pcs = 0, exhausted = false;
+    while (booked < b.options) {
+      let list = cards();
+      while (list.length <= i) {
+        const more = d.one(".loadmore");
+        if (!more || !d.visible(more)) break;
+        more.click(); await d.sleep(150); list = cards();
+      }
+      const card = list[i++];
+      if (!card) { exhausted = true; break; }
+      const opt = optionOf(card);
+      if (W().findCart?.(opt)) continue;              // already in the cart - keep the counts exact
+      card.click();
+      await d.waitSel("[onclick='commitDraft()']", 8000);
+      const plus = d.all("[onclick^='bump('][onclick$=',1)']").filter(d.visible);
+      let clicks = 0;
+      for (let s = 0; s < Math.min(b.sizes, plus.length); s++) for (let k = 0; k < b.pcs; k++) { plus[s].click(); clicks++; await d.sleep(15); }
+      const month = d.all("[onclick^='bumpMonth('][onclick$=',1)']").find(d.visible);
+      if (month) for (let k = 0; k < b.sets; k++) { month.click(); await d.sleep(15); }
+      const shown = +(d.screenText().match(/Total:\s*(\d+)\s*pcs/) || [])[1] || 0;
+      const thisPcs = shown || clicks * (month ? b.sets : 1);
+      (await d.waitSel("[onclick='commitDraft()']", 5000)).click();
+      await d.waitSel("[onclick^='openDetail(']", 8000);
+      if (W().findCart?.(opt)) { booked++; pcs += thisPcs; }
+    }
+    st.cursor[b.brand] = i; st.expected += pcs; st.lines += booked;
+    if (booked < b.options && !(exhausted && booked > 0)) throw new StepFailed(`booked only ${booked} of ${b.options} ${b.brand} options`);
+    return { brand: b.brand, booked, pcs, ...(booked < b.options ? { note: `only ${booked} more ${b.brand} options available - booked all` } : {}), available };
+  }
+
+  async function remove(b) {
+    const before = await d.cartTotals(); const l0 = lines();
+    let removed = 0;
+    for (let k = 0; k < b.count; k++) {
+      await d.expandCartGroups();
+      const rm = d.all("[onclick^='removeFromCart(']").find(d.visible);
+      if (!rm) break;
+      rm.click(); removed++; await d.sleep(300);
+    }
+    const after = await syncState();
+    if (removed < b.count) throw new StepFailed(`only ${removed} option(s) were in the cart to remove`);
+    if (l0 - st.lines !== removed || after.qty >= before.qty) throw new StepFailed(`cart went from ${before.qty} to ${after.qty} pcs after removing ${removed}`);
+    return { removed, qty: after.qty };
+  }
+
+  async function search(b) {
+    const box = "input[placeholder^='Search option']";
+    await d.openBrand(b.brand);
+    const total = d.productCount();
+    const term = (cards()[3] || cards()[0])?.innerText.split("\n")[0].trim();
+    if (!term) throw new StepFailed(`no ${b.brand} products to search for`);
+    d.fill(box, term); await d.sleep(1500);
+    const labels = cards().map((e) => e.innerText.split("\n")[0]);
+    if (!labels.length) throw new StepFailed(`no results for '${term}'`);
+    const wrong = labels.filter((x) => !x.toLowerCase().includes(term.toLowerCase()));
+    if (wrong.length) throw new StepFailed(`${wrong.length} result(s) don't match '${term}'`);
+    d.fill(box, ""); await d.sleep(1500);
+    if (d.productCount() < total) throw new StepFailed("clearing the search did not bring all products back");
+    return { term, results: labels.length };
+  }
+
+  async function filter(b) {
+    await d.openBrand(b.brand);
+    await d.click(`[onclick="setBrand('${b.brand}')"]`); await d.sleep(1500);
+    const n = d.productCount(); if (!n) throw new StepFailed(`filter '${b.brand}' shows no products`);
+    await d.openProduct(0); const shown = d.screenText();
+    await d.click(`[onclick="go('products')"]`); await d.sleep(800);
+    if (!`\n${shown}\n`.includes(`\n${b.brand}\n`)) throw new StepFailed(`first product under '${b.brand}' is not a ${b.brand} product`);
+    return n;
+  }
+
+  for (const b of steps) {
+    const [name, second] = blockSteps(b);
+    switch (b.type) {
+      case "login": await step(name, async () => { const who = await d.login(code, pw); const t = await syncState(); return { who, cart: t.qty }; }); break;
+      case "empty_cart": await step(name, async () => { const r = await d.emptyCart(); st.expected = 0; st.lines = 0; return r; }); break;
+      case "book": await step(name, () => book(b)); break;
+      case "check_cart": await step(name, async () => {
+        const t = await d.cartTotals(); const l = lines();
+        if (t.qty !== st.expected || l !== st.lines) throw new StepFailed(`cart shows ${t.qty} pcs / ${l} options, expected ${st.expected} pcs / ${st.lines} options`);
+        return { qty: t.qty, options: l, amount: t.amount };
+      }); break;
+      case "remove": await step(name, () => remove(b)); break;
+      case "sync": await step(name, async () => { await d.cartTotals(); return d.syncAndWait(Math.max(30, Math.ceil(st.lines / 4))); }); break;
+      case "confirm":
+        Object.assign(facts, await step(name, () => d.confirmOrder(Math.max(60, Math.ceil(st.lines / 2)))));
+        await step(second, () => d.waitLoggedOut());
+        st.expected = 0; st.lines = 0; break;
+      case "logout": await step(name, () => d.logout()); break;
+      case "search": await step(name, () => search(b)); break;
+      case "filter": await step(name, () => filter(b)); break;
+      case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
+    }
+  }
+}

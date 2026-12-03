@@ -4,7 +4,7 @@
 // Runs, steps and results are saved to Supabase so everyone sees them.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import jsQR from "https://esm.sh/jsqr@1.4.0";
-import { driver, snapshot, TESTS, StepFailed } from "./sim.js";
+import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, stepNames, runCustom } from "./sim.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -16,6 +16,7 @@ const S = {
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
   frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [],
+  bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: false, passcode: "", err: "", keepDraft: false },
 };
 
 // The simulator page sends Logout as GET, which the server rejects (405). The real app and the
@@ -127,6 +128,7 @@ async function startMain() {
     </section>
     <aside class="live" id="live"></aside>
   </main>
+  <div id="builder" class="builder"></div>
   <input type="file" id="apkInput" accept=".apk,application/vnd.android.package-archive" hidden />
   <input type="file" id="qrInput" accept="image/*" hidden />`;
   wireInputs();
@@ -173,20 +175,27 @@ function renderCards() {
     <div class="card-h">${ICON.list}<h3>03 · Test case</h3>${S.selected.size ? `<span class="ok">${ICON.ok}</span>` : ""}</div>
     ${S.cases.length ? `<div class="pick">
       <select id="casePick" class="select">
-        ${S.cases.map((c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`).join("")}
+        ${(() => {
+          const opt = (c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`;
+          const own = S.cases.filter((c) => c.custom), std = S.cases.filter((c) => !c.custom);
+          return std.map(opt).join("") + (own.length ? `<optgroup label="Made in the test builder">${own.map(opt).join("")}</optgroup>` : "");
+        })()}
         <option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${S.cases.length})</option>
+        <option value="__new">${S.bld.keepDraft ? "✎ Continue the draft test case…" : "＋ Create a new test case…"}</option>
       </select>
       ${(() => {
         const sel = S.cases.filter((c) => S.selected.has(c.key));
         if (sel.length > 1) return `<div class="pick-d">Runs all ${sel.length} cases one after another.</div>`;
         const c = sel[0]; if (!c) return "";
-        return `<div class="pick-d">${esc(c.description || "")}</div>
+        return `<div class="pick-d">${c.custom ? `<span class="tag">custom</span> ` : ""}${esc(c.description || "")}</div>
+          ${c.custom ? `<div class="pick-act"><button class="linkbtn" data-act="edit-case">Edit</button><button class="linkbtn danger" data-act="del-case">Delete</button></div>` : ""}
           <div class="pick-steps">${(c.step_names || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>`;
       })()}
     </div>` : `<div class="muted">No test cases yet.</div>`}
   </div>`;
   const pick = $("#casePick");
   if (pick) pick.addEventListener("change", () => {
+    if (pick.value === "__new") { renderCards(); return openBuilder(null); }
     S.selected = new Set(pick.value === "__all" ? S.cases.map((c) => c.key) : [pick.value]);
     renderCards(); renderRunbar();
   });
@@ -433,7 +442,7 @@ async function portalLive(code) {
   return j;
 }
 
-async function runTests() {
+async function runTests(override) {
   if (S.local.running || !S.qr) return;
   const q = S.qr;
   if (!/debug\.qartsolutions\.com/i.test(q.server_url)) {
@@ -442,7 +451,7 @@ async function runTests() {
   if (!q.password) { S.error = "The login QR has no password - upload it again."; return renderRunbar(); }
   S.error = ""; S.local.running = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
-  const cases = S.cases.filter((c) => S.selected.has(c.key));
+  const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   const appVersion = S.useBuildVersion && S.build?.app_version ? S.build.app_version : "";
   window.onbeforeunload = () => "A test is still running in this tab.";
   try {
@@ -497,7 +506,8 @@ async function runOne(c, batch, q, appVersion) {
   let passed = true, message = "All steps passed";
   try {
     await d.load(); fitSim();
-    await TESTS[c.key](step, d, q.retailer_code, q.password, facts);
+    if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps);
+    else await TESTS[c.key](step, d, q.retailer_code, q.password, facts);
   } catch (e) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
@@ -535,6 +545,20 @@ document.addEventListener("click", async (e) => {
   if (act === "sel-all") { S.cases.forEach((c) => S.selected.add(c.key)); renderCards(); renderRunbar(); return; }
   if (act === "sel-none") { S.selected.clear(); renderCards(); renderRunbar(); return; }
   if (act === "run") return runTests();
+  if (act === "bld-close") { S.bld.open = false; return renderBuilder(); }
+  if (act === "bld-unlock") return unlockBuilder(($("#bldPass")?.value || "").trim());
+  if (act === "bld-send") return sendBuilder();
+  if (act === "bld-add") { S.bld.steps.push({ type: "check_cart" }); return renderBuilder(); }
+  if (act === "bld-up" || act === "bld-down" || act === "bld-del") {
+    const i = +t.dataset.i, s = S.bld.steps;
+    if (act === "bld-del") s.splice(i, 1);
+    else { const j = act === "bld-up" ? i - 1 : i + 1; if (j >= 0 && j < s.length) [s[i], s[j]] = [s[j], s[i]]; }
+    return renderBuilder();
+  }
+  if (act === "bld-try") return tryDraft();
+  if (act === "bld-save") return saveDraft();
+  if (act === "edit-case") { const c = S.cases.find((x) => S.selected.has(x.key)); if (c) openBuilder(c); return; }
+  if (act === "del-case") return deleteCase(t);
   if (act === "idle") { S.selRunId = null; S.run = null; renderRuns(); return renderLive(); }
 
 });
@@ -543,6 +567,150 @@ function openLightbox(src, cap) {
   const lb = $("#lightbox"); lb.querySelector("img").src = src; lb.querySelector(".lb-cap").textContent = cap;
   lb.classList.remove("hidden"); lb.onclick = () => lb.classList.add("hidden");
 }
+
+// ---------------- test builder: custom test cases + Gemini chat ----------------
+const lsGet = (k) => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } };
+const INTRO = "Tell me what the test should do, for example: “Book 3 Women options with 2 sets each, remove one, check the cart and confirm.” I'll turn it into steps you can check and change on the right.";
+
+function openBuilder(c) {
+  const b = S.bld;
+  if (c || !b.keepDraft) {
+    Object.assign(b, { editKey: c?.key || null, name: c?.name || "", description: c?.description || "",
+      steps: c ? normalizeSteps(c.steps) : [{ type: "login" }, { type: "empty_cart" }],
+      chat: [{ role: "model", text: c ? `Editing “${c.name}”. Tell me what to change, or edit the steps directly.` : INTRO, intro: true }], err: "" });
+  }
+  b.open = true; renderBuilder();
+  const saved = lsGet("qs.passcode");
+  if (!b.unlocked && saved) unlockBuilder(saved, true);
+}
+
+async function unlockBuilder(code, quiet) {
+  if (!code) return;
+  let ok = false, status = 0;
+  try {
+    const r = await fetch("/api/test-builder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode: code, check: true }) });
+    ok = r.ok; status = r.status;
+  } catch { /* offline */ }
+  if (ok) { Object.assign(S.bld, { unlocked: true, passcode: code, err: "" }); lsSet("qs.passcode", code); }
+  else if (!quiet) S.bld.err = status === 401 ? "Wrong passcode" : "The chat isn't available right now - you can still build steps by hand";
+  renderBuilder();
+}
+
+async function sendBuilder() {
+  const b = S.bld, box = $("#bldAsk"), text = (box?.value || "").trim();
+  if (!text || b.busy) return;
+  const history = b.chat.filter((m) => !m.intro).map((m) => ({ role: m.role, text: m.text }));
+  const draft = history.length || b.editKey ? { name: b.name, steps: b.steps } : null;
+  b.chat.push({ role: "user", text }); b.busy = true; b.err = ""; renderBuilder();
+  try {
+    const r = await fetch("/api/test-builder", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ passcode: b.passcode, message: text, history, draft }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { if (r.status === 401) b.unlocked = false; throw new Error(j.error || `error ${r.status}`); }
+    const steps = normalizeSteps(j.steps);
+    if (steps.length) b.steps = steps;
+    if (j.name) b.name = j.name;
+    if (j.description) b.description = j.description;
+    b.chat.push({ role: "model", text: j.reply || "Done - check the steps on the right." });
+  } catch (e) { b.err = e.message; }
+  finally { b.busy = false; renderBuilder(); $("#bldAsk")?.focus(); }
+}
+
+function draftCase() {
+  const steps = normalizeSteps(S.bld.steps);
+  return { key: "draft", name: "Draft: " + (S.bld.name.trim() || "new test case"), description: S.bld.description, steps, step_names: stepNames(steps) };
+}
+function tryDraft() {
+  if (!S.qr) { S.bld.err = "Upload a login QR first"; return renderBuilder(); }
+  if (S.local.running) return;
+  Object.assign(S.bld, { open: false, keepDraft: true }); renderBuilder(); renderCards();
+  toast("Trying the draft on the phone - pick “Continue the draft” in the test case list to save it");
+  runTests([draftCase()]);
+}
+async function saveDraft() {
+  const b = S.bld, steps = normalizeSteps(b.steps), name = b.name.trim();
+  if (!steps.length || !name) return;
+  const row = { name, description: b.description.trim() || null, steps, step_names: stepNames(steps) };
+  let key = b.editKey, error;
+  if (key) ({ error } = await sb.from("test_cases").update(row).eq("key", key).eq("custom", true));
+  else {
+    key = "custom_" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "test") + "_" + Date.now().toString(36);
+    ({ error } = await sb.from("test_cases").insert({ key, ...row, custom: true, platform: "simulator", enabled: true, sort: 200 }));
+  }
+  if (error) { b.err = "Couldn't save: " + error.message; return renderBuilder(); }
+  Object.assign(b, { open: false, keepDraft: false }); renderBuilder();
+  await loadCases(); S.selected = new Set([key]); renderCards(); renderRunbar(); toast(`Saved “${name}”`);
+}
+async function deleteCase(btn) {
+  const c = S.cases.find((x) => S.selected.has(x.key) && x.custom); if (!c) return;
+  if (!btn.dataset.armed) {
+    btn.dataset.armed = "1"; btn.textContent = "Click again to delete";
+    setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = "Delete"; } }, 3500);
+    return;
+  }
+  const { error } = await sb.from("test_cases").delete().eq("key", c.key).eq("custom", true);
+  if (error) return toast("Couldn't delete: " + error.message);
+  S.selected = new Set(); await loadCases(); renderCards(); renderRunbar(); toast(`Deleted “${c.name}”`);
+}
+
+function paramInput(i, k, p, v) {
+  if (p.type === "brand") return `<label class="pf">${esc(p.label)}<select data-i="${i}" data-k="${k}">${BRANDS.map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select></label>`;
+  return `<label class="pf">${esc(p.label)}<input type="number" min="${p.min}" max="${p.max}" value="${v}" data-i="${i}" data-k="${k}" /></label>`;
+}
+function renderBuilder() {
+  const el = $("#builder"); if (!el) return;
+  const b = S.bld;
+  el.classList.toggle("on", b.open);
+  if (!b.open) { el.innerHTML = ""; return; }
+  const names = stepNames(b.steps);
+  el.innerHTML = `<div class="bbox" role="dialog" aria-label="Test builder">
+    <div class="bhead"><div><div class="eyebrow">Test builder</div><h3>${b.editKey ? "Edit test case" : "New test case"}</h3></div>
+      <button class="x" data-act="bld-close" title="Close">✕</button></div>
+    <div class="bgrid">
+      <section class="chat">
+        <div class="chat-h">✦ Describe it to Gemini</div>
+        ${b.unlocked ? `<div class="msgs" id="msgs">${b.chat.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join("")}${b.busy ? `<div class="msg model typing">Thinking…</div>` : ""}</div>
+          <div class="ask"><textarea id="bldAsk" rows="2" placeholder="e.g. Book 50 Men options with 2 sizes, remove 5 and confirm"></textarea>
+            <button class="btn sm" data-act="bld-send" ${b.busy ? "disabled" : ""}>Send</button></div>`
+        : `<div class="lock"><p>Enter your team passcode to use the chat. You can also build the steps by hand on the right without it.</p>
+            <div class="ask"><input id="bldPass" type="password" placeholder="Passcode" autocomplete="off" /><button class="btn sm" data-act="bld-unlock">Unlock</button></div></div>`}
+        ${b.err ? `<div class="err">${esc(b.err)}</div>` : ""}
+      </section>
+      <section class="steps-ed">
+        <label class="nm">Name<input id="bldName" value="${esc(b.name)}" placeholder="e.g. Women order with one removal" maxlength="80" /></label>
+        <label class="nm">What it checks<input id="bldDesc" value="${esc(b.description)}" placeholder="One line in plain words" maxlength="300" /></label>
+        <ol class="blist">${b.steps.map((s, i) => `<li><span class="n">${i + 1}</span>
+          <select class="bt" data-i="${i}" data-k="type">${Object.entries(BLOCKS).map(([k, d]) => `<option value="${k}" ${k === s.type ? "selected" : ""}>${esc(d.label)}</option>`).join("")}</select>
+          <span class="pfs">${Object.entries(BLOCKS[s.type].params).map(([k, p]) => paramInput(i, k, p, s[k])).join("")}</span>
+          <span class="mv"><button data-act="bld-up" data-i="${i}" title="Move up">↑</button><button data-act="bld-down" data-i="${i}" title="Move down">↓</button><button data-act="bld-del" data-i="${i}" title="Remove step">✕</button></span></li>`).join("")}</ol>
+        <button class="linkbtn" data-act="bld-add">＋ Add step</button>
+        <div class="preview"><b>The run will show ${names.length} step${names.length === 1 ? "" : "s"}:</b>${names.map((n) => `<span>${esc(n)}</span>`).join("")}</div>
+      </section>
+    </div>
+    <div class="bfoot"><span class="muted">“Try it” plays the draft on the live phone without saving. The real-portal check runs before and after, like every test.</span>
+      <button class="btn ghost" data-act="bld-try" ${!b.steps.length || S.local.running ? "disabled" : ""}>▶ Try it</button>
+      <button class="btn" data-act="bld-save" ${!b.steps.length || !b.name.trim() ? "disabled" : ""}>Save test case</button></div>
+  </div>`;
+  const m = $("#msgs"); if (m) m.scrollTop = m.scrollHeight;
+}
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  if (t.id === "bldName") { S.bld.name = t.value; const sv = $("[data-act=bld-save]"); if (sv) sv.disabled = !S.bld.steps.length || !t.value.trim(); }
+  else if (t.id === "bldDesc") S.bld.description = t.value;
+});
+document.addEventListener("change", (e) => {
+  const t = e.target;
+  if (!t.closest?.("#builder") || t.dataset.i == null) return;
+  const i = +t.dataset.i, k = t.dataset.k;
+  S.bld.steps[i] = normalizeSteps([k === "type" ? { type: t.value } : { ...S.bld.steps[i], [k]: t.value }])[0];
+  renderBuilder();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && e.target.id === "bldAsk") { e.preventDefault(); sendBuilder(); }
+  if (e.key === "Enter" && e.target.id === "bldPass") unlockBuilder(e.target.value.trim());
+  if (e.key === "Escape" && S.bld.open) { S.bld.open = false; renderBuilder(); }
+});
 
 // ---------------- live updates ----------------
 async function refreshRun(force = false) {
