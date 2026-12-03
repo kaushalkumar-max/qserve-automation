@@ -13,7 +13,9 @@ book {brand, options, sizes, pcs, sets}
                              use 6 for "all sizes" - only the sizes a product really has get filled),
                              pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
                              Brand sizes: Men has 1645 options, Women 643, Collection 199.
-check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far
+check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far.
+                             Right after a re-login that followed logout, it checks the server gave back exactly the cart
+                             the app had when it logged out ("check the server kept it", "cart should still have X").
 remove {count, brand}      - remove (delete) options from the cart. count 1-300, or 0 = all of them.
                              brand: Men | Women | Collection | Any (Any = whichever are on top of the cart).
                              "delete the men options" -> brand Men; "delete everything" -> count 0, brand Any.
@@ -31,7 +33,7 @@ How QServe testers talk (map their words to blocks):
 - "pieces", "pcs", "qty", "quantity" (per size) = pcs. "sets", "months", "offer month" = sets.
 - Brands: "men", "mens", "men's", "gents", "male" = Men. "women", "womens", "ladies", "female" = Women.
   "collection", "collections" = Collection. "kids", "boys", "girls", "accessories" do not exist in the simulator:
-  leave them out and say so. If no brand is given for booking, use Men and say so in the reply.
+  never swap them for another brand. If no brand is given for booking, use Men and say so in the reply.
 - "sync", "let it sync", "wait for sync", "push to server", "save cart", "upload cart" = sync.
 - "save order", "save the order", "save", "submit", "place the order", "confirm", "sign and confirm", "finalise" = confirm.
   (In QServe, saving an order means saving, signing and confirming it - the app then logs out by itself.)
@@ -49,7 +51,8 @@ Turn the user's request into steps using ONLY these building blocks:
 ${BLOCKS}
 ${GLOSSARY}
 Rules:
-- Follow the user's order of actions exactly. Do not add actions they did not ask for, except the safety steps below.
+- Follow the user's order of actions exactly. Do not add actions they did not ask for (never add sync or confirm on
+  your own), except the safety steps below.
 - Start with login. Put empty_cart right after the FIRST login whenever the test books anything
   (not after a later re-login - the point of a re-login is to see what the server kept).
 - After booking or removing, add check_cart before the next sync/confirm/logout.
@@ -57,6 +60,8 @@ Rules:
 - If the user asks for something these blocks cannot do (for example Reports, editing products in Reports,
   OTP login, registration, packing slips, emails, stock checks, specific option codes, prices/discounts), leave it out
   and say so in "reply".
+- If what the user mainly wants can't be done (e.g. only an unsupported brand or Reports), ask ONE short question
+  instead of guessing a different test.
 - If the request is too unclear to build, ask ONE short question in "reply" and return the current draft steps unchanged.
 - If the user is changing an existing draft, start from the draft and change only what they asked.
 - name: short, plain (max 60 chars). description: one plain sentence a non-technical person understands.

@@ -470,7 +470,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps) {
   if (!steps.length) throw new StepFailed("this test case has no steps");
   const W = () => d.D().defaultView;
   const lines = () => (W().activeCart?.() || []).length;
-  const st = { expected: 0, lines: 0, cursor: {} };
+  // kept = what the cart held when the app last logged out (after its auto-sync). After a re-login the server should
+  // give exactly that back, so check_cart right after a re-login checks the server kept the cart. Unknown after confirm.
+  const st = { expected: 0, lines: 0, cursor: {}, kept: null };
   const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
   const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
   const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
@@ -556,7 +558,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps) {
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     switch (b.type) {
-      case "login": await step(name, async () => { const who = await d.login(code, pw); const t = await syncState(); return { who, cart: t.qty }; }); break;
+      case "login": await step(name, async () => {
+        const who = await d.login(code, pw); const kept = st.kept; const t = await syncState();
+        if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
+        return { who, cart: t.qty, ...(kept ? { expected_from_server: kept.qty } : {}) };
+      }); break;
       case "empty_cart": await step(name, async () => { const r = await d.emptyCart(); st.expected = 0; st.lines = 0; return r; }); break;
       case "book": await step(name, () => book(b)); break;
       case "check_cart": await step(name, async () => {
@@ -569,8 +575,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps) {
       case "confirm":
         Object.assign(facts, await step(name, () => d.confirmOrder(Math.max(60, Math.ceil(st.lines / 2)))));
         await step(second, () => d.waitLoggedOut());
-        st.expected = 0; st.lines = 0; break;
-      case "logout": await step(name, () => d.logout()); break;
+        st.expected = 0; st.lines = 0; st.kept = null; break;
+      case "logout": await step(name, async () => {
+        const t = await d.cartTotals(); const kept = { qty: t.qty, lines: lines() };
+        const r = await d.logout(); st.kept = kept; return r;
+      }); break;
       case "search": await step(name, () => search(b)); break;
       case "filter": await step(name, () => filter(b)); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
