@@ -424,7 +424,8 @@ export const BLOCKS = {
     options: int(1, 300, 1, "options"), sizes: int(1, 6, 1, "sizes each"),
     pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   check_cart: { label: "Cart totals match what was booked", params: {} },
-  remove: { label: "Remove options from the cart", params: { count: int(1, 300, 1, "options") } },
+  remove: { label: "Remove options from the cart", params: {
+    count: int(0, 300, 1, "options (0 = all)"), brand: { type: "brandAny", default: "Any", label: "brand" } } },
   sync: { label: "Sync cart to the server", params: {} },
   confirm: { label: "Save, sign and confirm the order", params: {} },
   logout: { label: "Log out", params: {} },
@@ -439,7 +440,7 @@ export function normalizeSteps(steps) {
     const def = BLOCKS[s?.type]; if (!def) return null;
     const out = { type: s.type };
     for (const [k, p] of Object.entries(def.params)) {
-      if (p.type === "brand") out[k] = BRANDS.find((b) => b.toLowerCase() === String(s[k] ?? "").toLowerCase()) || p.default;
+      if (p.type === "brand" || p.type === "brandAny") out[k] = BRANDS.find((b) => b.toLowerCase() === String(s[k] ?? "").toLowerCase()) || p.default;
       else { const n = Math.round(+s[k]); out[k] = Number.isFinite(n) ? Math.min(p.max, Math.max(p.min, n)) : p.default; }
     }
     return out;
@@ -451,7 +452,10 @@ const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 export function blockSteps(b) {
   switch (b.type) {
     case "book": return [`Book ${pl(b.options, "option")} - ${b.brand} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
-    case "remove": return [`Remove ${pl(b.count, "option")} from the cart`];
+    case "remove": {
+      const what = b.brand === "Any" ? "" : `${b.brand} `;
+      return [b.count ? `Remove ${b.count} ${what}option${b.count === 1 ? "" : "s"} from the cart` : `Remove all ${what}options from the cart`];
+    }
     case "confirm": return ["Save, sign and confirm the order", "App logs out after confirming"];
     case "search": return [`Search ${b.brand} by option code`];
     case "filter": return [`Filter: ${b.brand} shows only ${b.brand} products`];
@@ -506,17 +510,21 @@ export async function runCustom(step, d, code, pw, facts, rawSteps) {
 
   async function remove(b) {
     const before = await d.cartTotals(); const l0 = lines();
+    const sim = (() => { try { return W().eval("S"); } catch { return null; } })();
+    const brandOf = (opt) => sim?.prodByOption?.[opt]?.Brand;
+    const inCart = (W().activeCart?.() || []).map((c) => c.option);
+    const pick = b.brand === "Any" ? inCart : inCart.filter((o) => brandOf(o) === b.brand);
+    const what = b.brand === "Any" ? "" : `${b.brand} `;
+    if (!pick.length) throw new StepFailed(`there are no ${what}options in the cart to remove`);
+    const want = b.count || pick.length;
+    if (pick.length < want) throw new StepFailed(`only ${pick.length} ${what}option(s) are in the cart, the test wanted to remove ${want}`);
     let removed = 0;
-    for (let k = 0; k < b.count; k++) {
-      await d.expandCartGroups();
-      const rm = d.all("[onclick^='removeFromCart(']").find(d.visible);
-      if (!rm) break;
-      rm.click(); removed++; await d.sleep(300);
-    }
+    for (const opt of pick.slice(0, want)) { W().removeFromCart(opt); removed++; await d.sleep(120); }
+    await d.sleep(500);
     const after = await syncState();
-    if (removed < b.count) throw new StepFailed(`only ${removed} option(s) were in the cart to remove`);
+    const left = b.brand === "Any" ? null : (W().activeCart?.() || []).filter((c) => brandOf(c.option) === b.brand).length;
     if (l0 - st.lines !== removed || after.qty >= before.qty) throw new StepFailed(`cart went from ${before.qty} to ${after.qty} pcs after removing ${removed}`);
-    return { removed, qty: after.qty };
+    return { removed, ...(b.brand === "Any" ? {} : { brand: b.brand, [`${b.brand.toLowerCase()}_left`]: left }), qty: after.qty };
   }
 
   async function search(b) {

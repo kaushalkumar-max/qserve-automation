@@ -16,7 +16,7 @@ const S = {
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
   frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [],
-  bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: false, passcode: "", err: "", keepDraft: false },
+  bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: true, err: "", keepDraft: false },
 };
 
 // The simulator page sends Logout as GET, which the server rejects (405). The real app and the
@@ -546,7 +546,6 @@ document.addEventListener("click", async (e) => {
   if (act === "sel-none") { S.selected.clear(); renderCards(); renderRunbar(); return; }
   if (act === "run") return runTests();
   if (act === "bld-close") { S.bld.open = false; return renderBuilder(); }
-  if (act === "bld-unlock") return unlockBuilder(($("#bldPass")?.value || "").trim());
   if (act === "bld-send") return sendBuilder();
   if (act === "bld-add") { S.bld.steps.push({ type: "check_cart" }); return renderBuilder(); }
   if (act === "bld-up" || act === "bld-down" || act === "bld-del") {
@@ -581,20 +580,6 @@ function openBuilder(c) {
       chat: [{ role: "model", text: c ? `Editing “${c.name}”. Tell me what to change, or edit the steps directly.` : INTRO, intro: true }], err: "" });
   }
   b.open = true; renderBuilder();
-  const saved = lsGet("qs.passcode");
-  if (!b.unlocked && saved) unlockBuilder(saved, true);
-}
-
-async function unlockBuilder(code, quiet) {
-  if (!code) return;
-  let ok = false, status = 0;
-  try {
-    const r = await fetch("/api/test-builder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ passcode: code, check: true }) });
-    ok = r.ok; status = r.status;
-  } catch { /* offline */ }
-  if (ok) { Object.assign(S.bld, { unlocked: true, passcode: code, err: "" }); lsSet("qs.passcode", code); }
-  else if (!quiet) S.bld.err = status === 401 ? "Wrong passcode" : "The chat isn't available right now - you can still build steps by hand";
-  renderBuilder();
 }
 
 async function sendBuilder() {
@@ -605,9 +590,9 @@ async function sendBuilder() {
   b.chat.push({ role: "user", text }); b.busy = true; b.err = ""; renderBuilder();
   try {
     const r = await fetch("/api/test-builder", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ passcode: b.passcode, message: text, history, draft }) });
+      body: JSON.stringify({ message: text, history, draft }) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) { if (r.status === 401) b.unlocked = false; throw new Error(j.error || `error ${r.status}`); }
+    if (!r.ok) throw new Error(j.error || `error ${r.status}`);
     const steps = normalizeSteps(j.steps);
     if (steps.length) b.steps = steps;
     if (j.name) b.name = j.name;
@@ -655,6 +640,7 @@ async function deleteCase(btn) {
 }
 
 function paramInput(i, k, p, v) {
+  if (p.type === "brandAny") return `<label class="pf">${esc(p.label)}<select data-i="${i}" data-k="${k}">${["Any", ...BRANDS].map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select></label>`;
   if (p.type === "brand") return `<label class="pf">${esc(p.label)}<select data-i="${i}" data-k="${k}">${BRANDS.map((x) => `<option ${x === v ? "selected" : ""}>${x}</option>`).join("")}</select></label>`;
   return `<label class="pf">${esc(p.label)}<input type="number" min="${p.min}" max="${p.max}" value="${v}" data-i="${i}" data-k="${k}" /></label>`;
 }
@@ -670,11 +656,9 @@ function renderBuilder() {
     <div class="bgrid">
       <section class="chat">
         <div class="chat-h">✦ Describe it to Gemini</div>
-        ${b.unlocked ? `<div class="msgs" id="msgs">${b.chat.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join("")}${b.busy ? `<div class="msg model typing">Thinking…</div>` : ""}</div>
+        <div class="msgs" id="msgs">${b.chat.map((m) => `<div class="msg ${m.role}">${esc(m.text)}</div>`).join("")}${b.busy ? `<div class="msg model typing">Thinking…</div>` : ""}</div>
           <div class="ask"><textarea id="bldAsk" rows="2" placeholder="e.g. Book 50 Men options with 2 sizes, remove 5 and confirm"></textarea>
-            <button class="btn sm" data-act="bld-send" ${b.busy ? "disabled" : ""}>Send</button></div>`
-        : `<div class="lock"><p>Enter your team passcode to use the chat. You can also build the steps by hand on the right without it.</p>
-            <div class="ask"><input id="bldPass" type="password" placeholder="Passcode" autocomplete="off" /><button class="btn sm" data-act="bld-unlock">Unlock</button></div></div>`}
+            <button class="btn sm" data-act="bld-send" ${b.busy ? "disabled" : ""}>Send</button></div>
         ${b.err ? `<div class="err">${esc(b.err)}</div>` : ""}
       </section>
       <section class="steps-ed">
@@ -708,7 +692,6 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && e.target.id === "bldAsk") { e.preventDefault(); sendBuilder(); }
-  if (e.key === "Enter" && e.target.id === "bldPass") unlockBuilder(e.target.value.trim());
   if (e.key === "Escape" && S.bld.open) { S.bld.open = false; renderBuilder(); }
 });
 

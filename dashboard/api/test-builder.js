@@ -1,5 +1,5 @@
 // Turns a plain-language request ("book 3 Women options and confirm") into a test case made of the
-// dashboard's building blocks, using Gemini. Needs GEMINI_API_KEY and CHAT_PASSCODE in Vercel.
+// dashboard's building blocks, using Gemini. Needs GEMINI_API_KEY in Vercel. Open to everyone (no passcode).
 const API = "https://generativelanguage.googleapis.com/v1beta";
 let cachedModel = process.env.GEMINI_MODEL || null;
 
@@ -14,8 +14,9 @@ book {brand, options, sizes, pcs, sets}
                              pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
                              Brand sizes: Men has 1645 options, Women 643, Collection 199.
 check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far
-remove {count}             - remove (delete) that many options from the cart (1-300). Removes from the top of the cart;
-                             it cannot pick a particular brand.
+remove {count, brand}      - remove (delete) options from the cart. count 1-300, or 0 = all of them.
+                             brand: Men | Women | Collection | Any (Any = whichever are on top of the cart).
+                             "delete the men options" -> brand Men; "delete everything" -> count 0, brand Any.
 sync                       - send the cart to the server ("Sync now")
 confirm                    - save, sign and confirm the order (the app then logs out by itself)
 logout                     - log out
@@ -23,20 +24,44 @@ search {brand}             - search the brand's products by option code and chec
 filter {brand}             - check the brand filter shows only that brand's products
 wait {seconds}             - wait (1-600 seconds)`;
 
+const GLOSSARY = `
+How QServe testers talk (map their words to blocks):
+- "options", "products", "styles", "articles", "designs", "items", "SKUs" = options (book.options / remove.count).
+- "all sizes", "every size", "full size set" = sizes 6. "2 sizes" = sizes 2. No size mentioned = sizes 1.
+- "pieces", "pcs", "qty", "quantity" (per size) = pcs. "sets", "months", "offer month" = sets.
+- Brands: "men", "mens", "men's", "gents", "male" = Men. "women", "womens", "ladies", "female" = Women.
+  "collection", "collections" = Collection. "kids", "boys", "girls", "accessories" do not exist in the simulator:
+  leave them out and say so. If no brand is given for booking, use Men and say so in the reply.
+- "sync", "let it sync", "wait for sync", "push to server", "save cart", "upload cart" = sync.
+- "save order", "save the order", "save", "submit", "place the order", "confirm", "sign and confirm", "finalise" = confirm.
+  (In QServe, saving an order means saving, signing and confirming it - the app then logs out by itself.)
+- "login", "log in", "sign in" = login. "relogin", "re-login", "login again", "log back in" = login again.
+  The app must be logged out before a second login: if the step before is not confirm or logout, add logout first.
+- "logout", "log out", "sign out", "exit" = logout. Never put logout right after confirm.
+- "delete", "remove", "drop", "cancel" options = remove. "clear the cart", "empty the cart", "fresh cart" = empty_cart.
+- "check", "verify", "validate", "make sure the cart/total/quantity is right" = check_cart.
+- "search" = search {brand}. "filter" = filter {brand}. "wait 2 minutes" = wait {seconds: 120}.
+- Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
+`;
+
 const SYSTEM = `You help QA testers of the QServe retail ordering app build automated test cases.
 Turn the user's request into steps using ONLY these building blocks:
 ${BLOCKS}
-
+${GLOSSARY}
 Rules:
-- Start with login. Put empty_cart right after login whenever the test books anything.
-- After booking or removing, add check_cart before sync/confirm.
-- Use confirm only if the user wants the order placed/confirmed/submitted. confirm already logs out, so no logout after it.
-- If the test does not end with confirm, end with logout.
+- Follow the user's order of actions exactly. Do not add actions they did not ask for, except the safety steps below.
+- Start with login. Put empty_cart right after the FIRST login whenever the test books anything
+  (not after a later re-login - the point of a re-login is to see what the server kept).
+- After booking or removing, add check_cart before the next sync/confirm/logout.
+- confirm already logs out, so never add logout after it. If the test does not end with confirm, end with logout.
 - If the user asks for something these blocks cannot do (for example Reports, editing products in Reports,
-  OTP login, registration, packing slips, emails, stock checks, specific option codes), leave it out and say so in "reply".
+  OTP login, registration, packing slips, emails, stock checks, specific option codes, prices/discounts), leave it out
+  and say so in "reply".
+- If the request is too unclear to build, ask ONE short question in "reply" and return the current draft steps unchanged.
 - If the user is changing an existing draft, start from the draft and change only what they asked.
 - name: short, plain (max 60 chars). description: one plain sentence a non-technical person understands.
-- reply: one or two friendly sentences summarising what the test does (and anything left out).
+- reply: one or two friendly sentences summarising what the test does, how you read any unclear word
+  (e.g. "I took 'save order' as confirming the order"), and anything left out.
 Answer with JSON only: {"reply": string, "name": string, "description": string,
  "steps": [{"type": string, ...params}]}`;
 
@@ -79,10 +104,10 @@ async function generate(key, model, contents, ms) {
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
-  const key = process.env.GEMINI_API_KEY, pass = process.env.CHAT_PASSCODE;
-  if (!key || !pass) return res.status(500).json({ error: "Test builder chat is not set up" });
-  const body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {};
-  if (String(body.passcode || "") !== pass) return res.status(401).json({ error: "Wrong passcode" });
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) return res.status(500).json({ error: "Test builder chat is not set up" });
+  let body = {};
+  try { body = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}; } catch { /* empty */ }
   if (body.check) return res.status(200).json({ ok: true });
 
   const message = String(body.message || "").slice(0, 2000).trim();
