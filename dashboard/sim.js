@@ -39,6 +39,19 @@ export function driver(frame, { appVersion = "" } = {}) {
   const byText = (tag, text) => all(tag).find((e) => visible(e) && e.innerText.includes(text)) || null;
   const screenText = () => D()?.querySelector("#screen")?.innerText || "";
   const log = () => all("#logList > div").map((d) => d.innerText.trim());
+  // The simulator uses browser pop-ups (confirm/alert). A real pop-up would freeze this whole page,
+  // so answer them "no" automatically and remember what they said.
+  const dialogs = [];
+  function guardDialogs() {
+    try {
+      const W = frame.contentWindow;
+      if (!W || W.__qsDialogs) return;
+      W.__qsDialogs = true;
+      W.confirm = (m) => { dialogs.push(String(m)); return false; };
+      W.alert = (m) => { dialogs.push(String(m)); };
+      W.prompt = (m) => { dialogs.push(String(m)); return null; };
+    } catch { /* not loaded yet */ }
+  }
 
   async function waitFor(find, ms, what) {
     const end = Date.now() + ms;
@@ -46,7 +59,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s`);
   }
   const waitSel = (sel, ms = 15000) => waitFor(() => { const e = one(sel); return visible(e) ? e : null; }, ms, sel);
-  async function click(sel, ms = 15000) { (await waitSel(sel, ms)).click(); await sleep(120); }
+  async function click(sel, ms = 15000) { guardDialogs(); (await waitSel(sel, ms)).click(); await sleep(120); }
   function fill(sel, v) {
     const el = one(sel); if (!el) throw new StepFailed(`${sel} not found`);
     el.focus(); el.value = v;
@@ -59,7 +72,7 @@ export function driver(frame, { appVersion = "" } = {}) {
   async function load() {
     await new Promise((res, rej) => {
       const t = setTimeout(() => rej(new StepFailed("simulator did not load")), 45000);
-      frame.onload = () => { clearTimeout(t); res(); };
+      frame.onload = () => { clearTimeout(t); guardDialogs(); res(); };
       frame.src = "/debug-app?t=" + Date.now();
     });
   }
@@ -230,7 +243,17 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
 
   const waitLoggedOut = async () => { await waitSel("#inCode", 20000); return "back on the login screen"; };
-  async function logout() { await click("[onclick='doLogout()']"); return waitLoggedOut(); }
+  async function logout() {
+    guardDialogs();
+    // like a careful user: send unsynced changes first (otherwise the app asks to discard them)
+    const pend = frame.contentWindow.dirtyItems?.().length || 0;
+    if (pend) { await cartTotals(); await syncAndWait(Math.max(30, Math.ceil(pend / 4))); }
+    const seen = dialogs.length;
+    await click("[onclick='doLogout()']");
+    try { await waitLoggedOut(); }
+    catch (e) { if (dialogs.length > seen) throw new StepFailed(`the app asked: "${dialogs[dialogs.length - 1].slice(0, 140)}"`); throw e; }
+    return "back on the login screen" + (pend ? ` (synced ${pend} pending line(s) first)` : "");
+  }
 
   function apiCalls() {
     return log().slice().reverse().map((l) => l.replace(/\s+/g, " ").match(API_LINE))
@@ -238,7 +261,7 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
     emptyCart, openBrand, bookOptions, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
-    load, waitSel, apiCalls };
+    load, waitSel, apiCalls, guardDialogs, dialogs };
 }
 
 // ---------- test cases (step order must match test_cases.step_names) ----------
