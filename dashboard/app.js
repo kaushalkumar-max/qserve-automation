@@ -121,6 +121,7 @@ async function startMain() {
       <p class="lead">Add the build, upload a retailer's login QR, pick a test case and press Run. The test runs right here on the
         QArt App Simulator against your real server - watch it live on the right, then see what changed on the server and in the portal.</p>
       <div class="cards" id="cards"></div>
+      <div class="studio" id="studio"></div>
       <div class="runbar" id="runbar"></div>
       <div class="sect"><div><div class="eyebrow">Recent activity</div><h2>Recent runs</h2></div>
         <div class="filters" id="filters"></div></div>
@@ -193,6 +194,7 @@ function renderCards() {
       })()}
     </div>` : `<div class="muted">No test cases yet.</div>`}
   </div>`;
+  renderStudio();
   const pick = $("#casePick");
   if (pick) pick.addEventListener("change", () => {
     if (pick.value === "__new") { renderCards(); return openBuilder(null); }
@@ -228,6 +230,7 @@ function renderRunbar() {
       ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     </div>
     <button class="btn" data-act="run" ${ready ? "" : "disabled"}>${ICON.play} ${S.local.running ? "RUNNING…" : `RUN ${n > 1 ? `${n} TESTS` : "TEST"}`}</button>`;
+  renderStudio();
 }
 
 function renderFilters() {
@@ -559,12 +562,60 @@ document.addEventListener("click", async (e) => {
   if (act === "edit-case") { const c = S.cases.find((x) => S.selected.has(x.key)); if (c) openBuilder(c); return; }
   if (act === "del-case") return deleteCase(t);
   if (act === "idle") { S.selRunId = null; S.run = null; renderRuns(); return renderLive(); }
+  if (act === "studio-go") return studioGo($("#studioAsk")?.value);
+  if (act === "studio-ex") { const box = $("#studioAsk"); box.value = EXAMPLES[+t.dataset.i]; return box.focus(); }
+  if (act === "studio-pick") { S.selected = new Set([t.dataset.key]); renderCards(); renderRunbar(); return; }
+  if (act === "studio-run") { const c = S.cases.find((x) => x.key === t.dataset.key); if (!c) return; S.selected = new Set([c.key]); renderCards(); renderRunbar(); return runTests([c]); }
+  if (act === "studio-hand") { S.bld.keepDraft = false; return openBuilder(null); }
+  if (act === "studio-draft") return openBuilder(null);
 
 });
 
 function openLightbox(src, cap) {
   const lb = $("#lightbox"); lb.querySelector("img").src = src; lb.querySelector(".lb-cap").textContent = cap;
   lb.classList.remove("hidden"); lb.onclick = () => lb.classList.add("hidden");
+}
+
+// ---------------- AI test builder section (the wide panel under the three cards) ----------------
+const EXAMPLES = [
+  "Book 10 Men options in all sizes, sync, log out, log in again and check the server kept them",
+  "Add 5 Women and 5 Collection options, delete the Women ones, then save the order",
+  "Search and filter every brand, then log out",
+];
+const SPARK = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>';
+function renderStudio() {
+  const el = $("#studio"); if (!el) return;
+  if (!el.dataset.built) {   // built once, so typing in the box is never interrupted by a re-render
+    el.dataset.built = "1";
+    el.innerHTML = `
+    <div class="st-l">
+      <div class="card-h"><span class="st-ico">${SPARK}</span><h3>04 · AI test builder</h3><span class="tag ai">Gemini</span></div>
+      <div class="st-t">Describe a test in plain words - it becomes steps you can run.</div>
+      <div class="st-ask">
+        <textarea id="studioAsk" rows="2" placeholder="e.g. Book 10 options in all sizes, let it sync, save the order, log in again, delete the Men options and save"></textarea>
+        <button class="btn" data-act="studio-go">${SPARK} Create</button>
+      </div>
+      <div class="st-ex"><span class="muted">Try:</span>${EXAMPLES.map((x, i) => `<button class="chip" data-act="studio-ex" data-i="${i}">${esc(x)}</button>`).join("")}</div>
+    </div>
+    <div class="st-r" id="stRight"></div>`;
+  }
+  const own = S.cases.filter((c) => c.custom);
+  $("#stRight").innerHTML = `
+      <div class="st-rh"><span>Your test cases</span><b>${own.length}</b></div>
+      <div class="st-list">${own.length ? own.map((c) => `<div class="st-case ${S.selected.size === 1 && S.selected.has(c.key) ? "on" : ""}">
+          <button class="st-pick" data-act="studio-pick" data-key="${esc(c.key)}" title="Select this test case"><b>${esc(c.name)}</b><small>${(c.step_names || []).length} steps</small></button>
+          <button class="st-run" data-act="studio-run" data-key="${esc(c.key)}" title="Run now" ${!S.qr || S.local.running ? "disabled" : ""}>${ICON.play}</button></div>`).join("")
+        : `<div class="muted st-empty">Test cases you save from the builder show up here, ready to run.</div>`}</div>
+      <div class="st-foot">${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
+        <button class="linkbtn" data-act="studio-hand">Build steps by hand →</button></div>`;
+}
+function studioGo(text) {
+  text = (text || "").trim();
+  if (!text) return $("#studioAsk")?.focus();
+  const ask = $("#studioAsk"); if (ask) ask.value = "";
+  Object.assign(S.bld, { keepDraft: false });
+  openBuilder(null);
+  const box = $("#bldAsk"); if (box) { box.value = text; sendBuilder(); }
 }
 
 // ---------------- test builder: custom test cases + Gemini chat ----------------
@@ -692,6 +743,7 @@ document.addEventListener("change", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey && e.target.id === "bldAsk") { e.preventDefault(); sendBuilder(); }
+  if (e.key === "Enter" && !e.shiftKey && e.target.id === "studioAsk") { e.preventDefault(); studioGo(e.target.value); }
   if (e.key === "Escape" && S.bld.open) { S.bld.open = false; renderBuilder(); }
 });
 

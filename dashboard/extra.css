@@ -87,3 +87,43 @@
 }
 .blist li .pfs:not(:empty) { order: 3; flex-basis: 100%; padding-left: 30px; }
 .blist li .mv { order: 2; }
+
+/* ---------- 04 · AI test builder (wide panel under the three cards) ---------- */
+.studio { margin-top: 16px; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 0;
+  border-radius: 10px; border: 1px solid transparent; overflow: hidden;
+  background: linear-gradient(var(--card), var(--card)) padding-box,
+    linear-gradient(120deg, rgba(88,166,255,.75), rgba(163,113,247,.75) 55%, rgba(48,54,61,1)) border-box; }
+@media (max-width: 900px) { .studio { grid-template-columns: 1fr; } }
+.studio .st-l { padding: 18px 20px; background: radial-gradient(120% 140% at 0% 0%, rgba(88,166,255,.10), transparent 55%),
+  radial-gradient(90% 120% at 100% 100%, rgba(163,113,247,.10), transparent 60%); }
+.studio .card-h { margin-bottom: 8px; }
+.st-ico { color: var(--violet); display: inline-flex; }
+.tag.ai { margin-left: auto; color: var(--violet); border-color: rgba(163,113,247,.5); }
+.st-t { font-size: 17px; font-weight: 600; margin: 2px 0 12px; }
+.st-ask { display: flex; gap: 10px; align-items: stretch; }
+.st-ask textarea { flex: 1; resize: none; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; color: var(--text);
+  padding: 10px 12px; font: inherit; font-size: 13.5px; line-height: 1.45; min-height: 52px; }
+.st-ask textarea:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(88,166,255,.15); }
+.st-ask .btn { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  background: linear-gradient(120deg, var(--accent), #7c3aed); }
+.st-ask .btn:hover { filter: brightness(1.1); }
+.st-ex { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; font-size: 12px; }
+.st-ex .chip { text-align: left; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-ex .chip:hover { color: var(--text); border-color: var(--blue); }
+.studio .st-r { border-left: 1px solid var(--line); padding: 16px 16px 12px; display: flex; flex-direction: column; min-height: 0; background: rgba(13,17,23,.35); }
+@media (max-width: 900px) { .studio .st-r { border-left: none; border-top: 1px solid var(--line); } }
+.st-rh { display: flex; align-items: center; justify-content: space-between; font-family: var(--mono); font-size: 11.5px;
+  letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin-bottom: 10px; }
+.st-rh b { color: var(--text); font-weight: 500; letter-spacing: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+.st-list { display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow: auto; }
+.st-case { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); }
+.st-case.on { border-color: var(--blue); }
+.st-pick { flex: 1; min-width: 0; text-align: left; background: none; border: none; color: var(--text); padding: 7px 10px; }
+.st-pick b { display: block; font-weight: 500; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-pick small { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+.st-run { flex: none; width: 34px; align-self: stretch; background: none; border: none; border-left: 1px solid var(--line); color: var(--green); }
+.st-run:hover:not(:disabled) { background: rgba(63,185,80,.12); }
+.st-run:disabled { color: var(--muted); cursor: not-allowed; }
+.st-empty { font-size: 12.5px; padding: 10px 2px; }
+.st-foot { margin-top: auto; padding-top: 8px; display: flex; justify-content: space-between; gap: 8px; }
+.st-foot .linkbtn:last-child { margin-left: auto; color: var(--blue); }
