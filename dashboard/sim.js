@@ -96,7 +96,10 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
 
   async function cartTotals() {
-    await click(`.nav-it[onclick="go('cart')"]`); await sleep(1500);
+    const nav = `.nav-it[onclick="go('cart')"]`;
+    // pages pushed on top (booking page, detailed cart) have no bottom bar - go back to the tabs first
+    if (!all(nav).some(visible)) { frame.contentWindow.go?.("cart"); await sleep(400); }
+    await click(nav); await sleep(1500);
     const t = screenText().replace(/\n/g, " ");
     const m = t.match(/Total Qty:\s*(\d+)[\s|]*(?:Total Amt:\s*₹?\s*([\d,]+))?/);
     return m ? { qty: +m[1], amount: m[2] ? +m[2].replace(/,/g, "") : 0 } : { qty: 0, amount: 0 };
