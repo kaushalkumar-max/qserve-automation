@@ -563,7 +563,7 @@
     ".qa-dsw{display:flex;align-items:center;justify-content:space-between;color:#fff;font:400 16px Roboto;padding:10px 24px 10px 0}" +
     ".qa-sw{width:42px;height:26px;border-radius:13px;border:0;background:#787880;position:relative;cursor:pointer}.qa-sw.on{background:#34C759}" +
     ".qa-sw:after{content:'';position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}.qa-sw.on:after{left:18px}" +
-    ".qa-dlogout{font:400 11px Roboto!important;color:#9fb3d1!important;padding:6px 0!important}.qa-dver{color:#ddd;font:13px Roboto;padding-top:6px}" +
+    ".qa-drawer>button.qa-dlogout{font:400 11px Roboto!important;color:#9fb3d1!important;padding:6px 0!important;gap:0}.qa-dver{color:#ddd;font:13px Roboto;padding-top:6px}" +
     ".qa-fill td{height:48px;cursor:default}.qa-fab{border-radius:50%!important}" +
     ".qa-email input{height:44px;border:1px solid #757575;border-radius:4px;padding:0 10px}.qa-email button{height:44px;border:0;border-radius:8px;background:" + PRIMARY + ";color:#fff;font:600 15px 'Nunito Sans'}";
   document.head.appendChild(css);
