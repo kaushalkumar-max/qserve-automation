@@ -21,7 +21,7 @@
 
   var A = "/app-assets/";
   var PRIMARY = "#435972", SUB = "#E6E6FD", LINK = "#154CFF", GREY = "#6F6B6B";
-  var R = { view: "list", type: null, det: null, page: 0, collapsed: {}, qps: null, qpsErr: null, qpsBusy: false };
+  var R = { view: "list", type: null, det: null, page: 0, collapsed: {}, qps: null, qpsErr: null, qpsBusy: false, sel: {}, sheet: null };
 
   /* ---------- config, same reads as QVenueHelper.configData ---------- */
   function cfg() { return (S.session && S.session.Config) || {}; }
@@ -495,7 +495,12 @@
     var line = size ? e(d.p1) + " | " + e(d.p2) + " | " + rows.length + " Options"
       : e(d.p1) + " | " + (id === "targetBrand" ? "" : e(d.p2)) + " | " + rows.length + " " + e(hd("Option", "Option"));
     var cols = direct ? [hd("Category", "Category"), hd("Fit", "Fit"), hd("Style", "Style")] : t.det;
-    var h = [th((size ? "Option" : hd("Option", "Option")) + " Name")];
+    // size page: a select-all checkbox (tri-state) and one per row, as DetailedSizeReportPage
+    var nSel = size ? rows.filter(function (r) { return R.sel[r.option]; }).length : 0;
+    var h = [];
+    if (size) h.push('<th class="qr-ck"><input type="checkbox" id="qrAll" data-state="' + (rows.length && nSel === rows.length ? "all" : nSel ? "some" : "none") + '"' +
+      (rows.length && nSel === rows.length ? " checked" : "") + ' onclick="event.stopPropagation();qrep.selAll(this.checked)"></th>');
+    h.push(th((size ? "Option" : hd("Option", "Option")) + " Name"));
     cols.forEach(function (c) { h.push(th(c)); });
     if (!size && (id === "target" || id === "bvc" || id === "targetBrand")) { h.push(th(hd("Collection", "Collection"))); h.push(th(hd("Style", "Style"))); }
     if (size) { if (booking()) h.push(th("Qty")); if (rtype() === "rating") h.push(th("Rating")); }
@@ -512,7 +517,9 @@
     var body = slice.map(function (r) {
       var o = "qrep.book('" + e(r.option).replace(/'/g, "\\'") + "')";
       var thumb = r.p && r.p.ImageThumbNail ? '<img class="qr-thumb" src="' + e(r.p.ImageThumbNail) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '<span class="qr-thumb"></span>';
-      var c = ['<td onclick="' + o + '"><div class="qr-opt">' + thumb + '<span class="qr-link">' + e(r.option) + '</span></div></td>'];
+      var c = size ? ['<td class="qr-ck"><input type="checkbox" class="qr-rowck" data-option="' + e(r.option) + '"' + (R.sel[r.option] ? " checked" : "") +
+        ' onclick="event.stopPropagation();qrep.sel(\'' + e(r.option).replace(/'/g, "\\'") + '\',this.checked)"></td>'] : [];
+      c.push('<td onclick="' + o + '"><div class="qr-opt">' + thumb + '<span class="qr-link">' + e(r.option) + '</span></div></td>');
       var push = function (v) { c.push(td(v, "sm", o)); };
       if (size) { push(r.size); if (booking()) push(String(r.qty)); if (rtype() === "rating") push("(" + str(r.rating) + ")"); }
       else {
@@ -539,9 +546,26 @@
     var from = rows.length ? R.page * per + 1 : 0, to = Math.min(rows.length, R.page * per + per);
     var pager = '<div class="qr-pager"><span>' + from + '–' + to + ' of ' + rows.length + '</span>' +
       '<button ' + (R.page <= 0 ? "disabled" : "") + ' onclick="qrep.pg(-1)">‹</button><button ' + (R.page >= pages - 1 ? "disabled" : "") + ' onclick="qrep.pg(1)">›</button></div>';
-    return '<div class="qr-page">' + appbar(title) + '<div class="qr-body"><div class="qr-line">' + line + '</div>' +
+    var top = size
+      ? '<div class="qr-line qr-row"><span>' + line + '</span><button class="qr-edit" id="qrEditSize"' + (nSel ? "" : " disabled") +
+        ' onclick="qrep.editOpen()"><svg viewBox="0 0 24 24" width="20" height="20"><path fill="#fff" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>' +
+        '<span>Edit Size&nbsp;&nbsp;' + e(d.size) + '</span></button></div>'
+      : '<div class="qr-line">' + line + '</div>';
+    return '<div class="qr-page">' + appbar(title) + '<div class="qr-body">' + top +
       '<div class="qr-card open qr-paged"><div class="qr-scroll"><table class="qr-table qr-dt"><thead><tr>' + h.join("") + '</tr></thead><tbody>' + body +
-      '</tbody></table></div>' + pager + '</div></div></div>';
+      '</tbody></table></div>' + pager + '</div></div>' + (size && R.sheet ? vSheet(d, nSel) : "") + '</div>';
+  }
+
+  // showEditSizeBottomSheet: Double Digit / Triple Digit, one box, Save Changes
+  function vSheet(d, nSel) {
+    var m = R.sheet.mode;
+    return '<div class="qr-shade" onclick="qrep.editClose()"></div><div class="qr-sheet" id="qrSheet">' +
+      '<div class="qr-sh-title">Edit Size ' + e(d.size) + '  for ' + nSel + ' options</div>' +
+      '<div class="qr-sh-modes"><button class="qr-mode' + (m === 2 ? " on" : "") + '" id="qrDouble" onclick="qrep.mode(2)">Double Digit</button>' +
+      '<button class="qr-mode' + (m === 3 ? " on" : "") + '" id="qrTriple" onclick="qrep.mode(3)">Triple Digit</button></div>' +
+      '<label class="qr-sh-box"><span>' + e(d.size) + '</span><input id="qrSizeVal" inputmode="numeric" maxlength="' + m + '" placeholder="0" value="' + e(R.sheet.value) +
+      '" oninput="qrep.val(this)"></label>' +
+      '<button class="qr-save" id="qrSave" onclick="qrep.save()"><img src="' + A + 'save.svg" alt="" style="height:16px;filter:brightness(0) invert(1)"><span> Save Changes</span></button></div>';
   }
 
   /* ---------- QPS (QpsRepository + QpsBloc + QpsCard) ---------- */
@@ -632,9 +656,44 @@
       if (id === "sizeCat" || id === "sizeFit") { d.size = r.size; d.fit = rep.fit; d.p2 = r.size; }
       else if (["subCategory", "collection", "fit", "color", "mood", "fabric"].indexOf(id) >= 0) { d.value = r[id]; d.p2 = r[id]; }
       else d.p2 = r.category;
-      R.det = d; R.view = "detail"; R.page = 0; render();
+      R.det = d; R.view = "detail"; R.page = 0; R.sel = {}; R.sheet = null; render();
     },
     toggle: function (i) { R.collapsed[i] = !R.collapsed[i]; render(); },
+    sel: function (option, on) { R.sel[option] = !!on; render(); },
+    selAll: function (on) {
+      // tri-state like the app: some ticked -> the box shows "-" and a tap clears all
+      var rows = detailRows(R.det), n = rows.filter(function (r) { return R.sel[r.option]; }).length;
+      var v = n === rows.length ? false : n ? false : true;
+      if (on === true && n === 0) v = true;
+      rows.forEach(function (r) { R.sel[r.option] = v; }); render();
+    },
+    selected: function () { return Object.keys(R.sel).filter(function (k) { return R.sel[k]; }); },
+    editOpen: function () { if (!qrep.selected().length) return false; R.sheet = { mode: 1, value: "" }; render(); var i = document.getElementById("qrSizeVal"); if (i) i.focus(); return true; },
+    editClose: function () { R.sheet = null; render(); },
+    mode: function (m) { if (!R.sheet) return; R.sheet.mode = R.sheet.mode === m ? 1 : m; R.sheet.value = R.sheet.value.slice(0, R.sheet.mode); render(); },
+    val: function (el) { if (R.sheet) R.sheet.value = el.value.slice(0, R.sheet.mode); },
+    // Save Changes: only when the box has exactly 1 / 2 / 3 characters (else the app does nothing).
+    // Sets that size's ratio on every ticked option, then closes the sheet and the option page.
+    save: function () {
+      var sh = R.sheet, d = R.det;
+      if (!sh || !d) return { saved: false, why: "no sheet" };
+      var str0 = sh.value;
+      if (str0.length !== sh.mode) return { saved: false, why: "needs " + sh.mode + " digit(s), box has " + str0.length };
+      var n = /^\d+$/.test(str0) ? parseInt(str0, 10) : null;   // Dart int.tryParse
+      var rows = detailRows(d), done = [];
+      rows.forEach(function (r) {
+        if (!R.sel[r.option]) return;
+        var c = findCart(r.option);
+        if (!c) return;
+        Object.keys(c.ratios).forEach(function (k) {
+          if (k === r.size) { c.ratios[k] = n == null ? 0 : n; c.dirty = true; done.push(r.option); }
+        });
+      });
+      saveCartLocal();
+      if (typeof logInfo === "function") logInfo("Reports: size " + d.size + " ratio set to " + (n == null ? "(not a number -> empty)" : n) + " on " + done.length + " option(s) - sync will inform server");
+      R.sheet = null; R.sel = {}; R.det = null; R.view = "report"; render();
+      return { saved: true, value: n, options: done };
+    },
     pg: function (n) { R.page += n; render(); },
     back: function () {
       if (R.view === "detail" && R.type && !R.type.direct) R.view = "report";
@@ -661,6 +720,8 @@
     var el = document.getElementById("screen");
     var html = R.view === "list" ? vShell(vList(), "reports") : R.view === "report" ? vReport() : vDetail();
     el.innerHTML = html + '<div id="toast"></div>';
+    var all = document.getElementById("qrAll");
+    if (all) all.indeterminate = all.getAttribute("data-state") === "some";
   };
   var RIC = '<img src="' + A + 'reports.svg" alt="" style="width:20px;height:20px">';
   var RICF = '<img src="' + A + 'reports_fill.svg" alt="" style="width:20px;height:20px">';
@@ -720,7 +781,19 @@
     ".qr-dots{display:flex;gap:4px;margin-top:4px}.qr-dot{width:14px;height:14px;border-radius:50%;border:2px solid #9e9e9e;box-sizing:border-box}" +
     ".qr-dot.ok{background:#4caf50;border-color:#4caf50}.qr-dot.big{width:22px;height:22px;flex-shrink:0}.qr-dot.cur{border-color:#ff9800}" +
     ".qr-qbody{padding:8px 12px;font-size:14px}.qr-qbody hr{border:0;border-top:1px solid #ddd;margin:12px 0}" +
-    ".qr-slab{display:flex;gap:16px;padding:8px 4px;font-size:12px}.qr-slab b{font-size:14px}";
+    ".qr-slab{display:flex;gap:16px;padding:8px 4px;font-size:12px}.qr-slab b{font-size:14px}" +
+    ".qr-row{display:flex;justify-content:space-between;align-items:center;gap:8px}" +
+    ".qr-edit{display:flex;align-items:center;gap:10px;border:0;border-radius:5px;padding:5px 10px;background:" + PRIMARY + ";color:#fff;font:600 13px 'Nunito Sans',sans-serif;box-shadow:0 2px 4px rgba(0,0,0,.3);cursor:pointer;white-space:nowrap}" +
+    ".qr-edit:disabled{background:#9e9e9e;cursor:default}" +
+    ".qr-ck{width:40px;padding:0 4px 0 12px!important}.qr-ck input{width:18px;height:18px;accent-color:" + PRIMARY + ";cursor:pointer}" +
+    ".qr-page{position:relative}.qr-shade{position:absolute;inset:0;background:rgba(0,0,0,.54);z-index:5}" +
+    ".qr-sheet{position:absolute;left:0;right:0;bottom:0;height:70%;background:#fff;border-radius:20px 20px 0 0;z-index:6;padding:30px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;font-family:'Nunito Sans',sans-serif}" +
+    ".qr-sh-title{font-weight:700;font-size:14px;color:#000;text-align:center}" +
+    ".qr-sh-modes{display:flex;justify-content:space-around;width:100%;margin-top:15px}" +
+    ".qr-mode{border:0;border-radius:5px;padding:5px 10px;background:#FAFAFA;color:" + PRIMARY + ";font:400 16px 'Nunito Sans',sans-serif;box-shadow:0 1px 3px rgba(0,0,0,.3);cursor:pointer}.qr-mode.on{background:" + SUB + "}" +
+    ".qr-sh-box{position:relative;margin-top:25px;display:block}.qr-sh-box span{position:absolute;top:-8px;left:8px;background:#fff;padding:0 4px;font-size:12px;color:" + PRIMARY + "}" +
+    ".qr-sh-box input{width:60px;height:56px;box-sizing:border-box;border:1px solid #9e9e9e;border-radius:4px;text-align:center;font-size:16px;outline:none}.qr-sh-box input:focus{border:2px solid #9e9e9e}" +
+    ".qr-save{margin-top:15px;width:300px;max-width:100%;height:47.56px;border:0;border-radius:10px;background:" + PRIMARY + ";color:#fff;font:600 14px 'Nunito Sans',sans-serif;display:flex;align-items:center;justify-content:center;gap:5px;box-shadow:0 2px 4px rgba(0,0,0,.3);cursor:pointer}";
   document.head.appendChild(css);
 
   if (S.screen === "reports") render();

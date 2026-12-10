@@ -473,6 +473,9 @@ export const BLOCKS = {
   portal_check: { label: "Portal Live Orders match the app cart", params: {} },
   // app Reports tab (sim-reports.js, rebuilt from the app source)
   app_report: { label: "App: open a report and check it", params: { name: choice(Object.keys(APP_REPORTS), "Brand", "report") } },
+  app_edit_size: { label: "App: edit a size from the Size Wise report", params: {
+    report: choice(["Size at Category", "Size at Fit"], "Size at Category", "report"), size: txt("size", "first size"),
+    options: int(0, 300, 0, "options (0 = all)"), value: int(0, 999, 1, "new ratio") } },
 };
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
@@ -511,6 +514,7 @@ export function blockSteps(b) {
     case "live_orders": return [`Portal: Live Orders for ${b.retailer || "this retailer"}`];
     case "portal_check": return ["Portal Live Orders match the app cart"];
     case "app_report": return [`App: ${b.name} report matches the cart`];
+    case "app_edit_size": return [`App: ${b.report} report - set size ${b.size || "(first)"} to ${b.value} for ${b.options ? pl(b.options, "option") : "all options"}`];
     default: return [BLOCKS[b.type]?.label || b.type];
   }
 }
@@ -680,6 +684,71 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     return { ...out, note, screen_text: shot };
   }
 
+  // Reports > Size Wise > tap a size > tick options > Edit Size > (Double/Triple Digit) > type > Save Changes,
+  // all by tapping the screen like a tester, then check the cart and the report took the new ratio.
+  async function editSize(b) {
+    if (!st.loggedIn) throw new StepFailed("log in first - the Size Wise report is built from the app cart");
+    let q = null;
+    for (let i = 0; i < 40 && !(q = W().qrep); i++) await d.sleep(250);
+    if (!q) throw new StepFailed("the Reports tab did not load in the simulator");
+    await d.click(`.nav-it[onclick="go('reports')"]`);
+    const id = b.report === "Size at Fit" ? "sizeFit" : "sizeCat";
+    const item = d.one(`.qr-item[data-report="${id}"]`);
+    if (!item) throw new StepFailed(`"${b.report}" is not in this retailer's Reports list (client settings hide it)`);
+    item.click(); await d.sleep(500);
+    const data = q.data() || [];
+    let ri = -1, rj = -1;
+    const want = String(b.size || "").trim().toLowerCase();
+    data.some((g, i) => g.rows.some((r, j) => (!want || r.size.toLowerCase() === want) && ((ri = i), (rj = j), true)));
+    if (ri < 0) throw new StepFailed(want ? `no size "${b.size}" in the ${b.report} report - booked sizes: ${[...new Set(data.flatMap((g) => g.rows.map((r) => r.size)))].join(", ") || "none"}` : `the ${b.report} report is empty - book something first`);
+    const size = data[ri].rows[rj].size, card = data[ri].key;
+    await d.click(`td[onclick="qrep.row(${ri},${rj})"]`); await d.sleep(400);
+    const rows = q.data() || [];
+    const n = b.options ? Math.min(b.options, rows.length) : rows.length;
+    // tick: select-all for all, else row by row (moving through the pages of 10)
+    if (n === rows.length) await d.click("#qrAll");
+    else {
+      let ticked = 0;
+      while (ticked < n) {
+        for (const box of d.all(".qr-rowck").filter(d.visible)) { if (ticked >= n) break; if (!box.checked) { box.click(); ticked++; await d.sleep(80); } }
+        if (ticked < n) { const next = d.all(".qr-pager button")[1]; if (!next || next.disabled) break; next.click(); await d.sleep(200); }
+      }
+    }
+    const picked = q.selected();
+    if (picked.length !== n) throw new StepFailed(`ticked ${picked.length} options, wanted ${n}`);
+    const Sx = W().eval("S");
+    const before = Object.fromEntries((W().activeCart() || []).map((c) => [c.option, { ...c.ratios }]));
+    const qtyBefore = (await d.cartTotals()).qty;
+    await d.click("#qrEditSize"); await d.sleep(300);
+    const digits = String(b.value).length;
+    if (digits === 2) await d.click("#qrDouble");
+    if (digits === 3) await d.click("#qrTriple");
+    d.fill("#qrSizeVal", String(b.value)); await d.sleep(150);
+    await d.click("#qrSave"); await d.sleep(500);
+    if (d.one("#qrSheet")) throw new StepFailed(`Save Changes did nothing - the box has "${d.one("#qrSizeVal")?.value}"`);
+    // check every option: ticked ones have the new ratio for that size, the rest are unchanged
+    const after = Object.fromEntries((W().activeCart() || []).map((c) => [c.option, c.ratios]));
+    for (const [opt, r0] of Object.entries(before)) {
+      const r1 = after[opt] || {};
+      for (const k of Object.keys(r0)) {
+        const exp = picked.includes(opt) && k === size ? b.value : r0[k];
+        if ((+r1[k] || 0) !== exp) throw new StepFailed(`${opt} size ${k}: ratio is ${r1[k] ?? 0}, expected ${exp}`);
+      }
+    }
+    // the report row for that size must now be sum(ratio x sets) over the cart
+    const sets = (c) => Object.values(c.months || {}).reduce((a, v) => a + (+v || 0), 0);
+    const g = (q.data() || []).find((x) => x.key === card);
+    const shown = g?.rows.find((r) => r.size === size)?.qty || 0;
+    const expQty = (W().activeCart() || []).filter((c) => { const p = Sx.prodByOption[c.option]; return p && `${p.Brand}|${p.Category}${id === "sizeFit" ? "|" + p.Fit : ""}` === card && sets(c) > 0; })
+      .reduce((a, c) => a + (+c.ratios[size] || 0) * sets(c), 0);
+    if (shown !== expQty) throw new StepFailed(`${b.report}: size ${size} shows ${shown} pcs after the edit, the cart says ${expQty}`);
+    const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines();
+    const shot = d.D().querySelector("#screen")?.innerText?.slice(0, 1500) || "";
+    q.home(); W().go("home"); await d.sleep(300);
+    return { report: b.report, card: card.split("|").join(" / "), size, value: b.value, options: picked.length, cart_before: qtyBefore, cart_after: t.qty,
+      note: `${card.split("|").join(" / ")} size ${size} → ${b.value} on ${picked.length} option(s): size row ${shown} pcs, cart ${qtyBefore} → ${t.qty} pcs`, screen_text: shot };
+  }
+
   for (const b0 of steps) {
     const [name, second] = blockSteps(b0);
     const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand: d.brandName(b0.brand) } : b0;
@@ -768,6 +837,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         return { retailer: who.code, app, portal: q, note: `${who.code}: ${how} ${app} pcs = Live Orders ${q} pcs` };
       }); break;
       case "app_report": await step(name, () => appReport(b)); break;
+      case "app_edit_size": await step(name, () => editSize(b)); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");

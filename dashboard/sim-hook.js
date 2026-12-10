@@ -1,5 +1,5 @@
 // Adds the app's Reports tab (sim-reports.js) to the simulator frame each time it loads.
-const VER = "1";
+const VER = "2";
 setInterval(() => {
   for (const f of document.querySelectorAll("iframe")) {
     try {

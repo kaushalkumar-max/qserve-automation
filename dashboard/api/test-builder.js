@@ -50,7 +50,12 @@ portal_check               - check the portal's Live Orders quantity equals the 
 app_report {name}          - open a report in the app's Reports tab and check its numbers match the cart (needs login).
                              name: Brand | Core Products | Target vs Booking | Booking vs Capping | SubCategory |
                              Collection | Offer Month | Gender | Fit | Color | MRP | WSP | Size at Category | Size at Fit |
-                             Mood | Must Buys | Fabric | AdShoot | Recommended | QPS.`;
+                             Mood | Must Buys | Fabric | AdShoot | Recommended | QPS.
+app_edit_size {report, size, options, value}
+                           - in the app: Reports > Size Wise report > tap a size > tick options > Edit Size > type the new
+                             ratio > Save Changes; then checks the cart and the report. report: Size at Category | Size at Fit.
+                             size: e.g. "M", "32" ("" = the first size shown). options: how many to tick (0 = all).
+                             value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -82,6 +87,9 @@ How QServe testers talk (map their words to blocks):
   they say download, excel, pdf, email or portal. "size wise report" = Size at Category; "size wise at fit" = Size at Fit;
   "target report" / "target vs achievement" = Target vs Booking; "capping" = Booking vs Capping; "offer month report" =
   Offer Month; "colour" = Color; "all reports" = one app_report per name, in the order listed.
+- "edit size", "change the size ratio", "update size M to 3", "bulk edit sizes from the report", "make size L 0" =
+  app_edit_size. After app_edit_size add check_cart (the cart total changes); to prove the server took it add sync then
+  portal_check, or logout + login + check_cart.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 
@@ -92,7 +100,7 @@ ${GLOSSARY}
 Rules:
 - Follow the user's order of actions exactly. Do not add actions they did not ask for (never add sync or confirm on
   your own), except the safety steps below.
-- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report) need the app logged in:
+- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report, app_edit_size) need the app logged in:
   put login before the first of them. A test made only of portal steps needs no login or logout.
 - Put empty_cart right after the FIRST login whenever the test books anything (not after a later re-login - the point of
   a re-login is to see what the server kept). After create_retailer the cart is already empty, so skip empty_cart then.
