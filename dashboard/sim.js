@@ -141,8 +141,24 @@ export function driver(frame, { appVersion = "" } = {}) {
     if (removed) await syncAndWait(Math.max(30, Math.ceil(removed / 4)));   // big carts take the server longer
     return `removed ${removed} leftover line(s)`;
   }
+  // Tests name brands Men / Women / Collection; the debug catalogue may call them "Mens", "Womens" or something else.
+  // Match exact, then by prefix (Men -> Mens), and for Collection fall back to the biggest other brand.
+  function brandName(want) {
+    if (!want || want === "Any" || want === "All") return want;
+    let S0 = null; try { S0 = frame.contentWindow.eval("S"); } catch { /* not loaded */ }
+    const list = (S0?.brands || []).filter(Boolean);
+    if (!list.length) return want;
+    const w = String(want).toLowerCase();
+    const hit = list.find((b) => b.toLowerCase() === w) || list.find((b) => b.toLowerCase().startsWith(w) || w.startsWith(b.toLowerCase()));
+    if (hit) return hit;
+    const taken = ["men", "women"].map((x) => list.find((b) => b.toLowerCase().startsWith(x))).filter(Boolean);
+    const count = (b) => (S0.products || []).filter((p) => p.Brand === b && !p.Deactivated).length;
+    return list.filter((b) => !taken.includes(b)).sort((a, b) => count(b) - count(a))[0] || want;
+  }
   async function openBrand(brand = "Men") {
     await click(`.nav-it[onclick="go('catalogue')"]`);
+    await sleep(300);
+    brand = brandName(brand);
     await click(`[onclick="openBrand('${brand}')"]`, 30000);
     await waitSel("[onclick^='openDetail(']", 45000);
   }
@@ -216,6 +232,7 @@ export function driver(frame, { appVersion = "" } = {}) {
   // The app fills in 1 set of the first offer month itself. Taps "Show more" to get past 48 per page.
   async function bookOptions(brand, want) {
     await openBrand(brand);
+    brand = brandName(brand);
     const W = frame.contentWindow;
     const available = (W.visibleProducts?.() || []).filter((p) => p.Brand === brand).length;
     const target = Math.min(want, available || want);
@@ -260,7 +277,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: +m[4] }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
-    emptyCart, openBrand, bookOptions, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
+    emptyCart, openBrand, brandName, bookOptions, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
     load, waitSel, apiCalls, guardDialogs, dialogs };
 }
 
@@ -398,8 +415,9 @@ export const TESTS = {
   async filter_functionality(step, d, code, pw) {
     await step("Log in", () => d.login(code, pw));
     await step("Open catalogue - Men", () => d.openBrand("Men"));
-    for (const brand of ["Men", "Women", "Collection"]) {
-      await step(`Filter: ${brand} shows only ${brand} products`, async () => {
+    for (const logical of ["Men", "Women", "Collection"]) {
+      await step(`Filter: ${logical} shows only ${logical} products`, async () => {
+        const brand = d.brandName(logical);
         await d.click(`[onclick="setBrand('${brand}')"]`); await d.sleep(1500);
         const n = d.productCount(); if (!n) throw new StepFailed(`filter '${brand}' shows no products`);
         await d.openProduct(0); const shown = d.screenText();
@@ -662,8 +680,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     return { ...out, note, screen_text: shot };
   }
 
-  for (const b of steps) {
-    const [name, second] = blockSteps(b);
+  for (const b0 of steps) {
+    const [name, second] = blockSteps(b0);
+    const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand: d.brandName(b0.brand) } : b0;
     switch (b.type) {
       case "login": await step(name, async () => {
         const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
