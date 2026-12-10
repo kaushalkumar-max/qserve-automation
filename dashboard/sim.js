@@ -718,7 +718,8 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     if (picked.length !== n) throw new StepFailed(`ticked ${picked.length} options, wanted ${n}`);
     const Sx = W().eval("S");
     const before = Object.fromEntries((W().activeCart() || []).map((c) => [c.option, { ...c.ratios }]));
-    const qtyBefore = (await d.cartTotals()).qty;
+    const cartQty = () => (W().activeCart() || []).reduce((a, c) => a + W().itemQty(c), 0);
+    const qtyBefore = cartQty();
     await d.click("#qrEditSize"); await d.sleep(300);
     const digits = String(b.value).length;
     if (digits === 2) await d.click("#qrDouble");
@@ -742,9 +743,10 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const expQty = (W().activeCart() || []).filter((c) => { const p = Sx.prodByOption[c.option]; return p && `${p.Brand}|${p.Category}${id === "sizeFit" ? "|" + p.Fit : ""}` === card && sets(c) > 0; })
       .reduce((a, c) => a + (+c.ratios[size] || 0) * sets(c), 0);
     if (shown !== expQty) throw new StepFailed(`${b.report}: size ${size} shows ${shown} pcs after the edit, the cart says ${expQty}`);
-    const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines();
     const shot = d.D().querySelector("#screen")?.innerText?.slice(0, 1500) || "";
     q.home(); W().go("home"); await d.sleep(300);
+    const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines();
+    if (t.qty !== cartQty()) throw new StepFailed(`Cart screen shows ${t.qty} pcs but the edited lines add up to ${cartQty()}`);
     return { report: b.report, card: card.split("|").join(" / "), size, value: b.value, options: picked.length, cart_before: qtyBefore, cart_after: t.qty,
       note: `${card.split("|").join(" / ")} size ${size} → ${b.value} on ${picked.length} option(s): size row ${shown} pcs, cart ${qtyBefore} → ${t.qty} pcs`, screen_text: shot };
   }
