@@ -169,7 +169,7 @@
   function drawerHtml() {
     if (!B.drawer) return "";
     var items = [
-      booking() ? ["add_retailer.svg", "Add Retailers", "qapp.notYet('Add Retailers (multi-retailer booking)')"] : null,
+      booking() ? ["add_retailer.svg", "Add Retailers", "qapp.drawer(false);go('retailers')"] : null,
       ["catalog_menu.png", "Catalogue", "qapp.drawer(false);go('catalogue')"],
       ["general_reports.png", "General Reports", "qapp.drawer(false);go('reports')"],
       ["save_menu.svg", "Save", "qapp.drawer(false);saveAndSign()"],
@@ -417,6 +417,9 @@
         .then(function () { dialog("Success", "Email Sent!", [["OK", null]]); })
         .catch(function () { dialog("Error", "Email Request Failed!", [["OK", null]]); });
     },
+    // shared with sim-home.js
+    _nav: function (a) { return appNav(a); }, _drawer: function () { return drawerHtml(); }, _overlays: function () { return overlays(); },
+    _dialog: function (t, b, a) { dialog(t, b, a); }, _tint: function (f, c, z) { return tint(f, c, z); },
     state: function () { return { screen: S.screen, sheet: B.sheet, vals: B.vals, months: B.months, prefilled: B.prefilled || [], dialog: B.dlg && B.dlg.title, mode: mode() }; }
   };
 

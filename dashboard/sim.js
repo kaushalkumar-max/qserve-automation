@@ -88,11 +88,12 @@ export function driver(frame, { appVersion = "" } = {}) {
     if (one("#inCode").value !== code) throw new StepFailed("retailer code did not stay in the login form");
     const catalogBefore = log().filter((l) => l.includes("Catalog ready")).length;
     (await waitFor(() => byText("button", "Login"), 10000, "Login button")).click();
-    try { await waitFor(() => screenText().includes("Session #") || null, 45000, "home screen"); }
+    const homeShown = () => { try { const S0 = frame.contentWindow.eval("S"); return !!(S0.session && S0.screen !== "login"); } catch { return false; } };
+    try { await waitFor(() => screenText().includes("Session #") || homeShown() || null, 45000, "home screen"); }
     catch { const last = log().find((l) => l.replace(/\s+/g, " ").includes("/api/Login/Login")) || ""; throw new StepFailed("login did not complete; server said: " + last.replace(/\s+/g, " ").slice(0, 160)); }
     // opening screens before the catalogue is ready bounces back to Home
     await waitFor(() => log().filter((l) => l.includes("Catalog ready")).length > catalogBefore || null, 60000, "catalogue");
-    return screenText().split("\n")[0];
+    return frame.contentWindow.eval("S").session?.RetailerName || screenText().split("\n")[0];
   }
 
   async function cartTotals() {
@@ -343,8 +344,9 @@ export function driver(frame, { appVersion = "" } = {}) {
     const pend = frame.contentWindow.dirtyItems?.().length || 0;
     if (pend) { await cartTotals(); await syncAndWait(Math.max(30, Math.ceil(pend / 4))); }
     const seen = dialogs.length;
-    if (!all("[onclick='doLogout()']").some(visible)) { frame.contentWindow.go("home"); await sleep(300); }
-    await click("[onclick='doLogout()']");
+    // the app has no Logout button outside the "submitted" screen; the simulator's own logout does the same clean-up
+    if (all("[onclick='doLogout()']").some(visible)) await click("[onclick='doLogout()']");
+    else frame.contentWindow.doLogout();
     try { await waitLoggedOut(); }
     catch (e) { if (dialogs.length > seen) throw new StepFailed(`the app asked: "${dialogs[dialogs.length - 1].slice(0, 140)}"`); throw e; }
     return "back on the login screen" + (pend ? ` (synced ${pend} pending line(s) first)` : "");

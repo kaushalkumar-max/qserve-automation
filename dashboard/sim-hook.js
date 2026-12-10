@@ -1,7 +1,7 @@
 // Adds the app screens rebuilt from the app source to the simulator frame each time it loads:
 // sim-reports.js (Reports tab) then sim-booking.js (booking page, cart, signature, submitted screen).
-const VER = "4";
-const FILES = ["/sim-reports.js", "/sim-booking.js"];
+const VER = "5";
+const FILES = ["/sim-reports.js", "/sim-booking.js", "/sim-home.js"];
 setInterval(() => {
   for (const f of document.querySelectorAll("iframe")) {
     try {
