@@ -97,8 +97,26 @@ export function driver(frame, { appVersion = "" } = {}) {
 
   async function cartTotals() {
     await click(`.nav-it[onclick="go('cart')"]`); await sleep(1500);
-    const m = screenText().replace(/\n/g, " ").match(/Total Qty:\s*(\d+)\s*\|\s*Total Amt:\s*₹([\d,]+)/);
-    return m ? { qty: +m[1], amount: +m[2].replace(/,/g, "") } : { qty: 0, amount: 0 };
+    const t = screenText().replace(/\n/g, " ");
+    const m = t.match(/Total Qty:\s*(\d+)[\s|]*(?:Total Amt:\s*₹?\s*([\d,]+))?/);
+    return m ? { qty: +m[1], amount: m[2] ? +m[2].replace(/,/g, "") : 0 } : { qty: 0, amount: 0 };
+  }
+  // open the first cart line's option page (app: category row -> option link; old screen: brand group -> Edit)
+  async function openCartLine() {
+    if (one(".qa-ctiles")) {
+      await click(".qa-tbl td.lk"); await sleep(300);
+      await click(".qa-dtbl .qa-link"); await waitSheet(); return;
+    }
+    await expandCartGroups(); await click("#screen [onclick^='openDetail(']"); await waitSheet();
+  }
+  async function removeFirstCartLine() {
+    if (one(".qa-ctiles")) {
+      await click(".qa-tbl td.lk"); await sleep(300);
+      const del = one(".qa-del"); const opt = del?.getAttribute("data-option");
+      await click(".qa-del"); await sleep(500);
+      await click("#qaBack"); await sleep(300); return opt;
+    }
+    await expandCartGroups(); await click("[onclick^='removeFromCart(']"); await sleep(800); return null;
   }
   async function expandCartGroups() {
     for (const g of all("[onclick^='toggleBrandGrp(']")) {
@@ -132,6 +150,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     await sleep(800);
     for (let i = 0; i < 20; i++) {
       if ((await cartTotals()).qty === 0) break;
+      if (one(".qa-ctiles")) { await removeFirstCartLine(); removed++; continue; }
       await expandCartGroups();
       const rm = all("[onclick^='removeFromCart(']").find(visible); if (!rm) break;
       rm.click(); removed++; await sleep(600);
@@ -163,30 +182,68 @@ export function driver(frame, { appVersion = "" } = {}) {
     await waitSel("[onclick^='openDetail(']", 45000);
   }
   const productCount = () => all("[onclick^='openDetail(']").filter(visible).length;
+  const appSheet = () => !!one("#qaAdd");
+  const waitSheet = () => waitFor(() => (one("#qaAdd") && visible(one("#qaAdd"))) || one("[onclick='commitDraft()']") || null, 15000, "the booking page");
   async function openProduct(i = 0) {
     const items = all("[onclick^='openDetail(']").filter(visible);
     const it = items[i]; if (!it) throw new StepFailed(`product ${i + 1} not in the list`);
     const label = it.innerText.split("\n")[0]; it.click();
-    await waitSel("[onclick='commitDraft()']", 15000); return label;
+    await waitSheet(); return label;
   }
-  async function setQuantities(sizeClicks, months) {
-    const plus = all("[onclick^='bump('][onclick$=',1)']").filter(visible);
-    const sizes = [];
-    for (const [i, n] of sizeClicks.entries()) {
-      const btn = plus[i]; if (!btn) throw new StepFailed(`size ${i + 1} not available on this product`);
-      const size = btn.getAttribute("onclick").match(/bump\('([^']+)'/)[1];
-      for (let k = 0; k < n; k++) { btn.click(); await sleep(60); }
-      sizes.push({ size, ratio: n });
+  // Type the ratio into the first N size boxes and empty the rest (the app pre-fills sizes from the last booking
+  // of the same brand + category - a tester clears those). Switches Double/Triple Digit when a ratio needs it.
+  async function fillSizes(ratios) {
+    const W = frame.contentWindow;
+    if (!appSheet()) {      // old screen: + buttons
+      const plus = all("[onclick^='bump('][onclick$=',1)']").filter(visible); const out = [];
+      for (const [i, n] of ratios.entries()) {
+        const btn = plus[i]; if (!btn) break;
+        for (let k = 0; k < n; k++) { btn.click(); await sleep(15); }
+        out.push({ size: btn.getAttribute("onclick").match(/bump\('([^']+)'/)[1], ratio: n });
+      }
+      return { sizes: out, prefilled: [] };
     }
-    const month = all("[onclick^='bumpMonth('][onclick$=',1)']").find(visible);
-    for (let k = 0; k < months; k++) { month.click(); await sleep(60); }
-    const total = +(screenText().match(/Total:\s*(\d+)\s*pcs/) || [])[1];
-    const expected = sizeClicks.reduce((a, b) => a + b, 0) * months;
-    if (total !== expected) throw new StepFailed(`detail shows ${total} pcs, expected ${expected}`);
-    const mrp = +(screenText().match(/MRP ₹([\d,]+)/) || [, "0"])[1].replace(/,/g, "");
-    return { sizes, sets: months, pcs: total, mrp };
+    const digits = Math.max(1, ...ratios.map((n) => String(n).length));
+    const cur = () => W.qapp.state().mode;
+    if (digits === 2 && cur() !== 2) await click("#qaDouble");
+    if (digits === 3 && cur() !== 3) await click("#qaTriple");
+    if (digits === 1 && cur() !== 1) await click(cur() === 2 ? "#qaDouble" : "#qaTriple");
+    const prefilled = W.qapp.state().prefilled || [];
+    const boxes = all(".qa-size input").filter((x) => !x.disabled);
+    const out = [];
+    boxes.forEach((box, i) => {
+      const v = i < ratios.length ? String(ratios[i]) : "";
+      if (box.value !== v) fill(`.qa-size input[data-size="${box.getAttribute("data-size").replace(/"/g, '\\"')}"]`, v);
+      if (v) out.push({ size: box.getAttribute("data-size"), ratio: +v });
+    });
+    await sleep(80);
+    return { sizes: out, prefilled };
   }
-  async function addToCart() { await click("[onclick='commitDraft()']"); await sleep(1200); }
+  async function setSets(n) {
+    if (!appSheet()) { const m = all("[onclick^='bumpMonth('][onclick$=',1)']").find(visible); if (m) for (let k = 0; k < n; k++) { m.click(); await sleep(15); } return !!m; }
+    const plus = all(".qa-mplus").find(visible); if (!plus) return false;
+    for (let k = 0; k < n; k++) { plus.click(); await sleep(20); }
+    return true;
+  }
+  const sheetTotal = () => appSheet() ? +(one("#qaTotal")?.textContent || 0) : (+(screenText().match(/Total:\s*(\d+)\s*pcs/) || [])[1] || 0);
+  async function setQuantities(sizeClicks, months) {
+    const { sizes } = await fillSizes(sizeClicks);
+    if (sizes.length < sizeClicks.length) throw new StepFailed(`size ${sizes.length + 1} not available on this product`);
+    await setSets(months);
+    const total = sheetTotal();
+    const expected = sizeClicks.reduce((a, b) => a + b, 0) * months;
+    if (total !== expected) throw new StepFailed(`booking page shows ${total} pcs, expected ${expected}`);
+    const W = frame.contentWindow; const p = W.eval("S").prodByOption[W.eval("S").detailOption] || {};
+    return { sizes, sets: months, pcs: total, mrp: +p.MRP || 0 };
+  }
+  // Add to cart, then back to the list like a tester (the app stays on the product page after saving)
+  async function addToCart() {
+    if (!appSheet()) { await click("[onclick='commitDraft()']"); await sleep(1200); return; }
+    await click("#qaAdd"); await sleep(250);
+    const dlg = one(".qa-dlg");
+    if (dlg) { const t = dlg.innerText.replace(/\s+/g, " ").trim(); throw new StepFailed(`the app said: "${t.slice(0, 120)}"`); }
+    await click("#qaBack"); await sleep(250);
+  }
   async function sign() {
     const c = one("#sig"); const W = frame.contentWindow; const r = c.getBoundingClientRect();
     const ev = (type, x, y) => c.dispatchEvent(new W.PointerEvent(type, {
@@ -198,12 +255,20 @@ export function driver(frame, { appVersion = "" } = {}) {
     ev("pointerup", 220, y);
   }
   async function confirmOrder(waitS = 60) {
-    (await waitFor(() => byText("button", "Save & Confirm"), 15000, "Save & Confirm")).click();
-    await waitSel("#confName", 30000);
-    fill("#confName", "Claude Automation");
+    if (!one("#qaCartSave") && !byText("button", "Save & Confirm")) await cartTotals();
+    if (one("#qaCartSave")) await click("#qaCartSave");
+    else (await waitFor(() => byText("button", "Save & Confirm"), 15000, "Save & Confirm")).click();
+    await waitSel("#sig", 30000);
+    if (one("#confName") && one("#confName").type !== "hidden") fill("#confName", "Claude Automation");
+    await sleep(300);
     await sign();
     const mark = log()[0];   // newest log line before tapping Confirm (the log is newest-first)
-    await click("[onclick='doConfirm()']");
+    if (one("#qaSubmit")) {
+      await click("#qaSubmit"); await sleep(300);
+      const dlg = one(".qa-dlg");
+      if (dlg && /MustBuy/.test(dlg.innerText)) { all(".qa-dlg button").find((b) => /bypass/i.test(b.innerText))?.click(); }
+      else if (dlg) throw new StepFailed(`the app said: "${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 120)}"`);
+    } else await click("[onclick='doConfirm()']");
     // stop as soon as the app reports that its final save or the confirm failed
     const res = await waitFor(() => {
       const L = log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
@@ -248,9 +313,11 @@ export function driver(frame, { appVersion = "" } = {}) {
       const card = list[i++];
       if (!card) break;
       card.click();
-      const plus = await waitFor(() => all("[onclick^='bump('][onclick$=',1)']").find(visible) || null, 8000, `option ${i} detail`);
-      plus.click(); await sleep(20);
-      (await waitSel("[onclick='commitDraft()']", 5000)).click();
+      await waitSheet();
+      await fillSizes([1]);
+      if (appSheet()) await setSets(1);
+      if (appSheet()) { await click("#qaAdd"); await sleep(150); if (one(".qa-dlg")) { all(".qa-dlg button").at(-1)?.click(); await click("#qaBack"); skipped++; continue; } await click("#qaBack"); }
+      else (await waitSel("[onclick='commitDraft()']", 5000)).click();
       await waitFor(() => cards().length || null, 8000, "product list after Add to cart");
       if (W.findCart?.(card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'"))) booked++; else skipped++;
       if (skipped > 10) throw new StepFailed(`${skipped} options did not reach the cart`);
@@ -259,13 +326,21 @@ export function driver(frame, { appVersion = "" } = {}) {
     return { brand, booked, available, note: available && available < want ? `only ${available} options in ${brand} - booked all` : undefined };
   }
 
-  const waitLoggedOut = async () => { await waitSel("#inCode", 20000); return "back on the login screen"; };
+  const waitLoggedOut = async () => {
+    const btn = await waitFor(() => one("#inCode") || one("#qaLogout"), 20000, "the login screen");
+    if (btn.id === "qaLogout") {
+      if (!screenText().includes("submitted successfully")) throw new StepFailed("no \"Booking has been submitted successfully\" screen");
+      btn.click(); await waitSel("#inCode", 20000); return "Booking has been submitted successfully → tapped Logout → login screen";
+    }
+    return "back on the login screen";
+  };
   async function logout() {
     guardDialogs();
     // like a careful user: send unsynced changes first (otherwise the app asks to discard them)
     const pend = frame.contentWindow.dirtyItems?.().length || 0;
     if (pend) { await cartTotals(); await syncAndWait(Math.max(30, Math.ceil(pend / 4))); }
     const seen = dialogs.length;
+    if (!all("[onclick='doLogout()']").some(visible)) { frame.contentWindow.go("home"); await sleep(300); }
     await click("[onclick='doLogout()']");
     try { await waitLoggedOut(); }
     catch (e) { if (dialogs.length > seen) throw new StepFailed(`the app asked: "${dialogs[dialogs.length - 1].slice(0, 140)}"`); throw e; }
@@ -277,7 +352,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: +m[4] }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
-    emptyCart, openBrand, brandName, bookOptions, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
+    emptyCart, openBrand, brandName, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
     load, waitSel, apiCalls, guardDialogs, dialogs };
 }
 
@@ -349,12 +424,16 @@ export const TESTS = {
     await step("Add to cart", () => d.addToCart());
     const before = await step("Cart shows 2 pcs", () => d.cartTotals());
     await step("Edit sizes in the cart (+2 on another size)", async () => {
-      await d.expandCartGroups();
-      await d.click("#screen [onclick^='openDetail(']");
-      await d.waitSel("[onclick='commitDraft()']");
-      const plus = d.all("[onclick^='bump('][onclick$=',1)']").filter(d.visible);
-      if (!plus[1]) throw new StepFailed("this product has only one size");
-      plus[1].click(); await d.sleep(80); plus[1].click();
+      await d.openCartLine();
+      const cur = d.all(".qa-size input").filter((x) => !x.disabled).map((x) => +x.value || 0);
+      if (cur.length) {
+        if (cur.length < 2) throw new StepFailed("this product has only one size");
+        cur[1] += 2; await d.fillSizes(cur);
+      } else {
+        const plus = d.all("[onclick^='bump('][onclick$=',1)']").filter(d.visible);
+        if (!plus[1]) throw new StepFailed("this product has only one size");
+        plus[1].click(); await d.sleep(80); plus[1].click();
+      }
       await d.addToCart();
     });
     await step("Cart shows the edited quantity", async () => {
@@ -375,7 +454,7 @@ export const TESTS = {
     await step("Add to cart", () => d.addToCart());
     await step("Sync cart to the server", async () => { await d.cartTotals(); return d.syncAndWait(); });
     await step("Remove the product from the cart", async () => {
-      await d.expandCartGroups(); await d.click("[onclick^='removeFromCart(']"); await d.sleep(800);
+      await d.removeFirstCartLine();
       const t = await d.cartTotals(); if (t.qty !== 0) throw new StepFailed(`cart still shows ${t.qty} pcs after removing`);
       return t;
     });
@@ -563,15 +642,15 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       const opt = optionOf(card);
       if (W().findCart?.(opt)) continue;              // already in the cart - keep the counts exact
       card.click();
-      await d.waitSel("[onclick='commitDraft()']", 8000);
-      const plus = d.all("[onclick^='bump('][onclick$=',1)']").filter(d.visible);
-      let clicks = 0;
-      for (let s = 0; s < Math.min(b.sizes, plus.length); s++) for (let k = 0; k < b.pcs; k++) { plus[s].click(); clicks++; await d.sleep(15); }
-      const month = d.all("[onclick^='bumpMonth('][onclick$=',1)']").find(d.visible);
-      if (month) for (let k = 0; k < b.sets; k++) { month.click(); await d.sleep(15); }
-      const shown = +(d.screenText().match(/Total:\s*(\d+)\s*pcs/) || [])[1] || 0;
-      const thisPcs = shown || clicks * (month ? b.sets : 1);
-      (await d.waitSel("[onclick='commitDraft()']", 5000)).click();
+      await d.waitSheet();
+      const { sizes } = await d.fillSizes(Array(b.sizes).fill(b.pcs));
+      const hasMonth = await d.setSets(b.sets);
+      const shown = d.sheetTotal();
+      const clicks = sizes.reduce((a, x) => a + x.ratio, 0);
+      const want = clicks * (hasMonth ? b.sets : 1);
+      if (shown && shown !== want) throw new StepFailed(`${opt}: booking page shows ${shown} pcs, expected ${want} (${sizes.length} size(s) x ${b.pcs} x ${b.sets} set(s))`);
+      const thisPcs = shown || want;
+      await d.addToCart();
       await d.waitSel("[onclick^='openDetail(']", 8000);
       if (W().findCart?.(opt)) { booked++; pcs += thisPcs; }
     }
