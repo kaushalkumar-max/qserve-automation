@@ -599,7 +599,7 @@
           '<div>Target: ' + (unit ? req.toFixed(0) : req.toFixed(2)) + '</div>' + (g != null && !isNaN(g) ? '<div>Growth target: ' + g.toFixed(2) + '%</div>' : "") +
           '<div style="color:' + (done ? "#4caf50" : "#000") + '">' + e(rem) + '</div></div></div>';
       }).join("");
-      return '<div class="qr-card qr-qps" data-qps="' + e(v.r.QPSCode) + '">' +
+      return '<div class="qr-card qr-qps' + (open ? " open" : "") + '" data-qps="' + e(v.r.QPSCode) + '">' +
         (img && !/\/$/.test(img) ? '<img class="qr-qimg" src="' + e(img) + '" alt="" onerror="this.remove()">' : "") +
         '<div class="qr-head" onclick="qrep.toggle(\'q' + i + '\')"><div style="flex:1"><div class="qr-qname">' + e(v.r.Name) + '</div>' +
         '<div style="color:' + scol + ';font-size:12px">' + status + '</div><div class="qr-dots">' + dots + '</div></div>' +
