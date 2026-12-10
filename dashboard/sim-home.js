@@ -225,8 +225,27 @@
     retailers: function () { return list().map(function (x) { return { code: x.session.RetailerCode, qty: qtyOf(x) }; }); }
   };
 
+  /* ---------------- login (login_page.dart, Retailer Code + Password only) ---------------- */
+  // keeps the simulator's ids (inCode, inPass, appVer) so doLogin() and the tests work unchanged
+  function vLoginPage() {
+    return '<div class="qh-login-page"><img class="qh-lbg" src="' + A + 'splash_bg.png" alt="">' +
+      '<div class="qh-lwrap"><img class="qh-logo" src="' + A + 'logo.png" alt="QArt">' +
+      '<div class="qh-lcard"><div class="qh-welcome">Welcome Back!</div>' +
+      '<div class="qh-llabel">Retailer Code</div><input id="inCode" class="qh-pill" placeholder="Retailer Code" autocomplete="off" onkeydown="if(event.key===\'Enter\')doLogin()">' +
+      '<div class="qh-llabel">Password</div><input id="inPass" class="qh-pill" type="password" placeholder="Password" autocomplete="off" onkeydown="if(event.key===\'Enter\')doLogin()">' +
+      '<input type="hidden" id="appVer" value="' + e(S.appVersion || "") + '">' +
+      '<button class="qh-lbtn" onclick="doLogin()"' + (S.busy ? " disabled" : "") + '>' + (S.busy ? '<span class="qa-spin w"></span>' : "Login") + '</button>' +
+      '</div></div></div>';
+  }
+
   var prevRender = render;
   window.render = function () {
+    if (S.screen === "login") {
+      var keep = { c: (document.getElementById("inCode") || {}).value || "", p: (document.getElementById("inPass") || {}).value || "" };
+      document.getElementById("screen").innerHTML = vLoginPage() + '<div id="toast"></div>';
+      document.getElementById("inCode").value = keep.c; document.getElementById("inPass").value = keep.p;
+      return;
+    }
     if (!S.session || !ours()) return prevRender.apply(this, arguments);
     var html = null;
     if (S.screen === "home") html = vHome();
@@ -242,6 +261,16 @@
 
   var css = document.createElement("style");
   css.textContent =
+    ".qh-login-page{position:relative;height:100%;overflow:hidden;background:" + SUBW + ";font-family:'Nunito Sans',sans-serif}" +
+    ".qh-lbg{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}" +
+    ".qh-lwrap{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center}" +
+    ".qh-logo{padding:10px;margin-bottom:35px;backdrop-filter:blur(10px);max-width:150px}" +
+    ".qh-lcard{width:100%;box-sizing:border-box;background:rgba(255,255,255,.92);border-radius:30px 30px 0 0;padding:28px 28px 60px;backdrop-filter:blur(6px)}" +
+    ".qh-welcome{text-align:center;color:" + PRIMARY + ";font:600 26px 'Nunito Sans';margin-bottom:26px}" +
+    ".qh-llabel{color:#444;font:400 15px 'Nunito Sans';margin:6px 0 8px}" +
+    ".qh-pill{width:100%;box-sizing:border-box;height:52px;border:1px solid #c7c7c7;border-radius:26px;padding:0 22px;font:15px 'Nunito Sans';margin-bottom:12px;background:#fff;box-shadow:0 2px 3px rgba(0,0,0,.12);outline:none}" +
+    ".qh-pill:focus{border-color:" + PRIMARY + "}" +
+    ".qh-lbtn{display:flex;align-items:center;justify-content:center;margin:28px auto 0;width:200px;height:50px;border:0;border-radius:8px;background:" + PRIMARY + ";color:#fff;font:600 19px 'Nunito Sans';box-shadow:0 2px 4px rgba(0,0,0,.3);cursor:pointer}" +
     ".qh-bar{background:" + PRIMARY + ";display:flex;align-items:flex-start;justify-content:space-between;padding:34px 10px 16px;flex-shrink:0}" +
     ".qh-name{text-align:center;color:#fff;font:600 20px 'Nunito Sans',sans-serif}.qh-name small{display:block;font-weight:400;font-size:16px}" +
     ".qh-body{padding:16px;background:#fff}.qh-search{height:50px;border:1px solid #EBEBED;border-radius:25px;display:flex;align-items:center;box-shadow:0 1px 3px rgba(0,0,0,.2);cursor:text;margin:4px}" +
@@ -275,5 +304,5 @@
     ".qh-lf input{width:100%;box-sizing:border-box;height:48px;border:1px solid #757575;border-radius:4px;padding:0 12px;font-size:16px}.qh-login .qa-add{width:100%;margin:6px 0 24px}";
   document.head.appendChild(css);
 
-  if (["home", "search", "summary", "retailers"].indexOf(S.screen) >= 0) render();
+  if (["login", "home", "search", "summary", "retailers"].indexOf(S.screen) >= 0) render();
 })();

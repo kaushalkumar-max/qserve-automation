@@ -172,7 +172,7 @@
       booking() ? ["add_retailer.svg", "Add Retailers", "qapp.drawer(false);go('retailers')"] : null,
       ["catalog_menu.png", "Catalogue", "qapp.drawer(false);go('catalogue')"],
       ["general_reports.png", "General Reports", "qapp.drawer(false);go('reports')"],
-      ["save_menu.svg", "Save", "qapp.drawer(false);saveAndSign()"],
+      ["save_menu.svg", "Save", "qapp.save()"],
       ["refresh.svg", "Refresh", "qapp.refresh()"]
     ].filter(Boolean);
     return '<div class="qa-scrim" style="z-index:20" onclick="qapp.drawer(false)"></div><div class="qa-drawer">' +
@@ -183,8 +183,7 @@
       '<div class="qa-dsw"><span>Beep on Scanning</span><button class="qa-sw' + (ls("qapp.beep") !== "0" ? " on" : "") + '" onclick="qapp.sw(\'beep\')"></button></div>' +
       '<div class="qa-dsw"><span>Prefill Ratio</span><button class="qa-sw' + (prefillOn() ? " on" : "") + '" id="qaPrefillSw" onclick="qapp.sw(\'prefill\')"></button></div>' +
       '<span style="flex:1"></span>' +
-      '<button class="qa-dlogout" onclick="qapp.drawer(false);doLogout()">Log out (simulator only - the app logs out after Submit)</button>' +
-      '<div class="qa-dver">⭳&nbsp;&nbsp;8.09.029 - 809029 - App Generic</div></div>';
+      '</div>';
   }
   function prefillOn() { return ls("qapp.prefill") !== "0"; }
 
@@ -299,6 +298,7 @@
         (B.dlg.body ? '<div class="qa-db">' + B.dlg.body + '</div>' : "") +
         '<div class="qa-da">' + B.dlg.actions.map(function (a, i) { return '<button data-i="' + i + '" onclick="qapp.act(' + i + ')">' + e(a[0]) + '</button>'; }).join("") + '</div></div>';
     }
+    if (B.loading) h += '<div class="qa-scrim" style="z-index:30"></div><div class="qa-loading"><span class="qa-spin"></span>' + e(B.loading) + '</div>';
     if (B.toast) h += '<div class="qa-toast">' + ICON.tick + '<div>' + e(B.toast) + '</div></div>';
     return h;
   }
@@ -380,11 +380,23 @@
     cartDel: function (opt) { removeFromCart(opt); },
     pg: function (n) { B.page += n; render(); },
     drawer: function (on) { B.drawer = !!on; render(); },
+    save: async function () {
+      B.drawer = false;
+      if (!activeCart().length) { dialog("", "Cart is empty", [["OK", null]]); return; }
+      B.loading = "Saving..."; render();
+      await saveAndSign(); B.loading = null; render();
+    },
     sw: function (k) { var key = "qapp." + k; ls(key, ls(key) === "0" ? "1" : "0"); render(); },
     notYet: function (what) { B.drawer = false; dialog("", e(what) + " is not in the simulator yet.", [["OK", null]]); },
-    refresh: function () {
-      B.drawer = false; S.busyMsg = "Saving Order..."; render();
-      syncCart("REFRESH").then(function () { return loadProducts(true); }).then(function () { go("home"); });
+    // Refresh: "Saving Order..." (syncData) -> "Fetching Products..." -> Home
+    refresh: async function () {
+      B.drawer = false; B.loading = "Saving Order..."; render();
+      var ok = await syncCart("REFRESH");
+      if (!ok && dirtyItems().length) { B.loading = null; dialog("", "Something went wrong", [["OK", null]]); return; }
+      B.loading = "Fetching Products..."; render();
+      var back = S.screen;
+      await loadProducts(true);
+      B.loading = null; go("home");
     },
     // scan button: no camera here, so type or paste the code the QR holds
     scan: function () {
@@ -408,7 +420,21 @@
         ["Do you want to bypass?", function () { doConfirm(); }],
         ["Book Must Buys", function () { if (window.qrep) qrep.open("mustBuy"); }]]);
     },
-    logout: function () { B.loggingOut = true; render(); setTimeout(function () { B.loggingOut = false; doLogout(true); }, 300); },
+    logout: async function () {
+      if (B.loggingOut) return;
+      B.loggingOut = true; render();
+      var t0 = performance.now(), code = S.session.RetailerCode;
+      try { await api("GET", "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), null, "LOGOUT"); }
+      catch (err) {   // show the server's answer and stay on this screen, so the tester sees it
+        B.loggingOut = false; render();
+        logInfo("Logout FAILED after " + Math.round(performance.now() - t0) + " ms: " + errMsg(err));
+        dialog("Alert", e(errMsg(err) || "Logout failed"), [["OK", null]]); return;
+      }
+      var on = S.online; S.online = false;          // the call is done - only the local clean-up is left
+      try { await doLogout(true); } finally { S.online = on; }
+      logInfo("Logout finished in " + Math.round(performance.now() - t0) + " ms");
+      B.loggingOut = false;
+    },
     feedback: function () { var u = cfg().FeedBackFormUrl; if (u) window.open(u, "_blank", "noopener"); },
     email: function () {
       var v = (document.getElementById("qaEmail") || {}).value || "";
@@ -480,6 +506,11 @@
     var i = h.lastIndexOf('<div class="navbar">');
     return (i >= 0 ? h.slice(0, i) : h) + appNav(nav) + drawerHtml() + overlays();
   };
+  var prevToast = toast;
+  window.toast = function (msg, bad) {
+    if (booking() && bad && S.screen === "sign") { dialog("Alert", e(msg), [["OK", null]]); return; }
+    return prevToast.apply(this, arguments);
+  };
   var prevSig = sigDataUrl;
   window.sigDataUrl = function () { return booking() && B.sig ? B.sig : prevSig(); };
   var prevGo = go;
@@ -545,7 +576,7 @@
     ".qa-hline{font-weight:600;font-size:14px;padding:20px}.qa-paged{margin:0 8px;border-radius:4px}.qa-dtbl td{font:400 12px 'Nunito Sans'}.qa-opt{display:flex;align-items:center;gap:10px}" +
     ".qa-thumb{width:30px;height:30px;border-radius:25px;object-fit:cover;background:#eee}.qa-link{color:" + LINK + ";font-size:14px}.qa-del{text-align:center}" +
     ".qa-pager{display:flex;justify-content:flex-end;align-items:center;gap:6px;padding:8px 12px;font:12px Roboto;color:#555;border-top:1px solid #e0e0e0}.qa-pager button{border:0;background:none;font-size:20px;width:32px;cursor:pointer}.qa-pager button:disabled{color:#bbb}" +
-    ".qa-drawer{position:absolute;left:0;top:0;bottom:0;width:75%;background:#fff;z-index:12;box-shadow:2px 0 8px rgba(0,0,0,.3);display:flex;flex-direction:column}" +
+    ".qa-drawer{position:absolute;left:0;top:0;bottom:0;width:75%;background:#fff;z-index:21;box-shadow:2px 0 8px rgba(0,0,0,.3);display:flex;flex-direction:column}" +
     ".qa-dhead{background:#224682;color:#fff;padding:44px 16px 16px;font-weight:700;font-size:18px;display:flex;flex-direction:column;gap:4px}.qa-dhead small{font-weight:400;font-size:13px;opacity:.85}" +
     ".qa-drawer>button{border:0;background:none;text-align:left;padding:14px 16px;font:600 16px 'Nunito Sans';color:" + PRIMARY + ";cursor:pointer;border-bottom:1px solid #eee}" +
     ".qa-signbody{flex:1;display:flex;flex-direction:column;padding:15px 20px 20px;min-height:0}.qa-pad{flex:1;border-radius:10px;overflow:hidden;min-height:0}.qa-pad canvas{width:100%;height:100%;display:block;touch-action:none}" +
