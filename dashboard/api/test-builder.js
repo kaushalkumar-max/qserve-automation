@@ -46,7 +46,11 @@ report {format, retailer, email}
 live_orders {retailer}     - read "Live Orders in Application" in the portal and show that retailer's quantity
                              (retailer "" = the current retailer). The run also shows Live Orders before/after by itself.
 portal_check               - check the portal's Live Orders quantity equals the app cart for the current retailer (syncs
-                             unsent lines first; after logout/confirm it uses the cart the app last had).`;
+                             unsent lines first; after logout/confirm it uses the cart the app last had).
+app_report {name}          - open a report in the app's Reports tab and check its numbers match the cart (needs login).
+                             name: Brand | Core Products | Target vs Booking | Booking vs Capping | SubCategory |
+                             Collection | Offer Month | Gender | Fit | Color | MRP | WSP | Size at Category | Size at Fit |
+                             Mood | Must Buys | Fabric | AdShoot | Recommended | QPS.`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -73,6 +77,11 @@ How QServe testers talk (map their words to blocks):
 - "download excel/xls/sheet" = report Excel; "download pdf" = report PDF; "mail/email the excel/pdf/booking data" = Email ….
 - "live order in application", "show the quantity in the portal" = live_orders.
 - "check/verify the portal matches", "make sure the server/portal has the same quantity", "cross-check" = portal_check.
+- "report"/"reports" means the APP's Reports tab (app_report) when they say app, reports tab, brand/size/fit/gender/
+  colour/MRP/WSP/target/QPS/must buys report or "check the report". It means the PORTAL report (report block) only when
+  they say download, excel, pdf, email or portal. "size wise report" = Size at Category; "size wise at fit" = Size at Fit;
+  "target report" / "target vs achievement" = Target vs Booking; "capping" = Booking vs Capping; "offer month report" =
+  Offer Month; "colour" = Color; "all reports" = one app_report per name, in the order listed.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 
@@ -83,7 +92,7 @@ ${GLOSSARY}
 Rules:
 - Follow the user's order of actions exactly. Do not add actions they did not ask for (never add sync or confirm on
   your own), except the safety steps below.
-- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter) need the app logged in:
+- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report) need the app logged in:
   put login before the first of them. A test made only of portal steps needs no login or logout.
 - Put empty_cart right after the FIRST login whenever the test books anything (not after a later re-login - the point of
   a re-login is to see what the server kept). After create_retailer the cart is already empty, so skip empty_cart then.
@@ -91,10 +100,10 @@ Rules:
 - Never invent retailer codes. If the user refers to "the new retailer", leave to/retailer as "" (the current retailer).
 - After booking or removing, add check_cart before the next sync/confirm/logout.
 - confirm already logs out, so never add logout after it. If the app is still logged in at the end, end with logout.
-- If the user asks for something these blocks cannot do (for example the app's own Reports screen, editing products,
+- If the user asks for something these blocks cannot do (for example editing products,
   OTP login, packing slips, stock checks, specific option codes, prices/discounts, deleting retailers), leave it out
   and say so in "reply".
-- If what the user mainly wants can't be done (e.g. only an unsupported brand or the app's Reports screen), ask ONE short question
+- If what the user mainly wants can't be done (e.g. only an unsupported brand), ask ONE short question
   instead of guessing a different test.
 - If the request is too unclear to build, ask ONE short question in "reply" and return the current draft steps unchanged.
 - If the user is changing an existing draft, start from the draft and change only what they asked.

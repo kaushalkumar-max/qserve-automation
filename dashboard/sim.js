@@ -419,6 +419,13 @@ const int = (min, max, def, label) => ({ type: "int", min, max, default: def, la
 const choice = (options, def, label) => ({ type: "choice", options, default: def, label });
 const txt = (label, hint = "") => ({ type: "text", default: "", label, hint });
 export const RETAILER_TYPES = ["Booking", "Rating", "RTB"];   // MF / MF Store / MF EBO are not tested
+// report name in tests -> report id in sim-reports.js
+export const APP_REPORTS = {
+  "Brand": "brand", "Core Products": "core", "Target vs Booking": "target", "Booking vs Capping": "bvc",
+  "SubCategory": "subCategory", "Collection": "collection", "Offer Month": "offerMonth", "Gender": "gender",
+  "Fit": "fit", "Color": "color", "MRP": "mrp", "WSP": "wsp", "Size at Category": "sizeCat", "Size at Fit": "sizeFit",
+  "Mood": "mood", "Must Buys": "mustBuy", "Fabric": "fabric", "AdShoot": "adShoot", "Recommended": "recommended", "QPS": "qps",
+};
 export const BLOCKS = {
   login: { label: "Log in", params: {} },
   empty_cart: { label: "Start from an empty cart", params: {} },
@@ -446,6 +453,8 @@ export const BLOCKS = {
     format: choice(["Excel", "PDF", "Email Excel", "Email PDF"], "Excel", "report"), retailer: txt("retailer", "this retailer"), email: txt("email to", "retailer's email") } },
   live_orders: { label: "Portal: check Live Orders", params: { retailer: txt("retailer", "this retailer") } },
   portal_check: { label: "Portal Live Orders match the app cart", params: {} },
+  // app Reports tab (sim-reports.js, rebuilt from the app source)
+  app_report: { label: "App: open a report and check it", params: { name: choice(Object.keys(APP_REPORTS), "Brand", "report") } },
 };
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
@@ -483,6 +492,7 @@ export function blockSteps(b) {
     case "report": return [`Portal: ${b.format.startsWith("Email") ? `email ${b.format.slice(6)} report` : `download ${b.format} report`} - ${b.retailer || "this retailer"}`];
     case "live_orders": return [`Portal: Live Orders for ${b.retailer || "this retailer"}`];
     case "portal_check": return ["Portal Live Orders match the app cart"];
+    case "app_report": return [`App: ${b.name} report matches the cart`];
     default: return [BLOCKS[b.type]?.label || b.type];
   }
 }
@@ -593,6 +603,65 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     return n;
   }
 
+  // Open a report in the app's Reports tab and check its numbers against the cart, worked out independently.
+  async function appReport(b) {
+    if (!st.loggedIn) throw new StepFailed("log in first - reports are worked out from the app cart");
+    const id = APP_REPORTS[b.name] || "brand";
+    let q = null;
+    for (let i = 0; i < 40 && !(q = W().qrep); i++) await d.sleep(250);
+    if (!q) throw new StepFailed("the Reports tab did not load in the simulator");
+    const names = q.list();
+    const shownAs = q.open(id);
+    if (!shownAs) throw new StepFailed(`"${b.name}" is not in this retailer's Reports list (client settings hide it). Reports shown: ${names.join(", ") || "none"}`);
+    await d.sleep(600);
+    const Sx = W().eval("S"), prod = (o) => Sx.prodByOption[o] || null;
+    const cart = (W().activeCart?.() || []).map((c) => {
+      const sum = (m) => Object.values(m || {}).reduce((a, v) => a + (+v || 0), 0);
+      return { option: c.option, p: prod(c.option), qty: W().itemQty(c), sets: sum(c.months), sizes: Object.values(c.ratios || {}).filter((v) => +v > 0).length };
+    }).filter((c) => c.p);
+    const nonCore = cart.filter((c) => c.p.IsCore !== true), core = cart.filter((c) => c.p.IsCore === true);
+    const tot = (list) => list.reduce((a, c) => a + c.qty, 0);
+    let note, out = { report: shownAs, shown: names.length };
+    if (id === "qps") {
+      for (let i = 0; i < 40 && /qr-spin/.test(d.D().querySelector("#screen")?.innerHTML || ""); i++) await d.sleep(250);
+      const n = d.all(".qr-qps").length;
+      note = `${shownAs}: ${n} scheme(s) from the server`; out.schemes = n;
+    } else if (["mustBuy", "recommended", "adShoot"].includes(id)) {
+      const rows = q.data() || [];
+      const pick = { mustBuy: (p) => (+p.MinQuantity || 0) > 0, recommended: (p) => p.Promoted === true, adShoot: (p) => p.AdShoot === true }[id];
+      const inCart = Object.fromEntries(cart.map((c) => [c.option, c.qty]));
+      const want = Sx.products.filter((p) => pick(p) && (id !== "adShoot" || inCart[p.Option] != null));
+      const bad = rows.filter((r) => (inCart[r.option] || 0) !== r.qty);
+      if (rows.length !== want.length) throw new StepFailed(`${shownAs} lists ${rows.length} options but ${want.length} products qualify`);
+      if (bad.length) throw new StepFailed(`${shownAs}: ${bad[0].option} shows ${bad[0].qty} pcs but the cart has ${inCart[bad[0].option] || 0}`);
+      note = `${shownAs}: ${rows.length} options, ${rows.reduce((a, r) => a + r.qty, 0)} pcs booked`; out.options = rows.length;
+    } else {
+      const data = q.data() || [];
+      const rows = data.flatMap((g) => g.rows);
+      const qty = rows.reduce((a, r) => a + r.qty, 0), opts = rows.reduce((a, r) => a + r.option, 0);
+      let wantQty, wantOpts, what;
+      if (id === "core") { wantQty = tot(core); wantOpts = core.length; what = "core lines in the cart"; }
+      else if (id === "offerMonth") { const l = nonCore.filter((c) => c.sets > 0); wantQty = tot(l); wantOpts = null; what = "non-core lines with offer months"; }
+      else if (id === "sizeCat" || id === "sizeFit") { const l = cart.filter((c) => c.sets > 0); wantQty = tot(l); wantOpts = l.reduce((a, c) => a + c.sizes, 0); what = "size lines in the cart"; }
+      else if (id === "target" || id === "bvc") {
+        for (const g of data) for (const r of g.rows) {
+          const l = nonCore.filter((c) => c.p.Brand === r.brand && c.p.Category === r.category);
+          const amt = l.reduce((a, c) => a + (+c.p.MRP || 0) * c.qty, 0);
+          if (r.qty !== tot(l) || Math.abs(r.amount - amt) > 0.01) throw new StepFailed(`${shownAs}: ${r.brand} / ${r.category} shows ${r.qty} pcs, ₹${r.amount} but the cart has ${tot(l)} pcs, ₹${amt}`);
+        }
+        wantQty = qty; wantOpts = opts; what = "lines with targets";
+      } else { wantQty = tot(nonCore); wantOpts = nonCore.length; what = "non-core lines in the cart"; }
+      if (qty !== wantQty) throw new StepFailed(`${shownAs} totals ${qty} pcs but the ${what} add up to ${wantQty} pcs`);
+      if (wantOpts != null && opts !== wantOpts) throw new StepFailed(`${shownAs} counts ${opts} options but the cart has ${wantOpts} ${what}`);
+      if (!data.length && wantQty) throw new StepFailed(`${shownAs} shows no data but the cart has ${wantQty} pcs`);
+      note = data.length ? `${shownAs}: ${data.length} card(s), ${qty} pcs, ${opts} options = cart` : `${shownAs}: no data (${id === "target" || id === "bvc" ? "no targets for the booked brands/categories" : "nothing booked"})`;
+      Object.assign(out, { cards: data.length, qty, options: opts });
+    }
+    const shot = d.D().querySelector("#screen")?.innerText?.slice(0, 1500) || "";
+    q.home(); W().go("home"); await d.sleep(300);
+    return { ...out, note, screen_text: shot };
+  }
+
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     switch (b.type) {
@@ -679,6 +748,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         if (q !== app) throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the ${how} has ${app} pcs`);
         return { retailer: who.code, app, portal: q, note: `${who.code}: ${how} ${app} pcs = Live Orders ${q} pcs` };
       }); break;
+      case "app_report": await step(name, () => appReport(b)); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
