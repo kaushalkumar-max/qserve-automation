@@ -228,8 +228,8 @@
       try {
         await withRetailer(code, async function () {
           S.cart.forEach(function (c) { c.dirty = true; });
-          if (!(await syncCart("SAVE-EXIT " + code))) throw { payload: "Unable to sync orders. Please try again." };
-          await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: S.session.SessionId, DeviceTime: Date.now(), Name: S.session.RetailerName || code, Signature: "", MustBuySkipReason: "" }, "SAVE-EXIT " + code);
+          if (!(await syncCart("SAVE-EXIT-" + code))) throw { payload: "Unable to sync orders. Please try again." };
+          await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: S.session.SessionId, DeviceTime: Date.now(), Name: S.session.RetailerName || code, Signature: "", MustBuySkipReason: "" }, "SAVE-EXIT-" + code);
           S.cart = []; saveCartLocal();
         });
         H.order = H.order.filter(function (k) { return k !== code; }); delete H.store[code];
@@ -250,7 +250,7 @@
       if (isCur) saveCartLocal(); else try { localStorage.setItem("sim.cart." + code, JSON.stringify(cart)); } catch (x) { }
     },
     // after_confirmation_page Logout: one Logout call per retailer
-    _logoutAll: async function () { var codes = H.order.slice(); for (var i = 0; i < codes.length; i++) await withRetailer(codes[i], function () { return api("GET", "/api/Login/Logout?retailerCode=" + encodeURIComponent(codes[i]), null, "LOGOUT " + codes[i]); }); }
+    _logoutAll: async function () { var codes = H.order.slice(); for (var i = 0; i < codes.length; i++) await withRetailer(codes[i], function () { return api("GET", "/api/Login/Logout?retailerCode=" + encodeURIComponent(codes[i]), null, "LOGOUT-" + codes[i]); }); }
   };
 
   /* ---------------- login (login_page.dart, Retailer Code + Password only) ---------------- */
@@ -319,8 +319,8 @@
         var code = codes[i];
         await withRetailer(code, async function () {
           S.cart.forEach(function (c) { c.dirty = true; });
-          if (!(await syncCart("FINAL-SAVE " + code))) throw { payload: "Unable to sync orders. Please try again." };
-          var res = await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: S.session.SessionId, DeviceTime: Date.now(), Name: S.session.RetailerName || code, Signature: sig, MustBuySkipReason: "" }, "CONFIRM " + code);
+          if (!(await syncCart("FINAL-SAVE-" + code))) throw { payload: "Unable to sync orders. Please try again." };
+          var res = await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: S.session.SessionId, DeviceTime: Date.now(), Name: S.session.RetailerName || code, Signature: sig, MustBuySkipReason: "" }, "CONFIRM-" + code);
           S.cart = []; saveCartLocal();   // OrderDatabase().removeRetailerOrders
           logInfo("ORDER CONFIRMED for " + code + " - " + ((res && res.Response) || "ok"));
         });

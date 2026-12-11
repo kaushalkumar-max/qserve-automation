@@ -6,7 +6,7 @@
 export class StepFailed extends Error {}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const APP_VERSION_API = 809023;
-const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z-]+)\s+(\d{3})/;
+const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3})\b/;   // tag may end in a retailer code (CONFIRM-77710)
 
 // ---------- QArt API (read what reached the server) ----------
 async function api(path, opts = {}) {
