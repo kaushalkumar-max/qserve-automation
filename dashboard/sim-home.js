@@ -67,7 +67,7 @@
   function vHome() {
     var hideMRP = cfg().HideMRPInApp === true;
     var cards = hideMRP ? ["quantity", "width"] : ["quantity", "value", "width"];
-    var multi = cfg().Enable_Multiple_Product_Scanning === true && !multi();
+    var showMulti = cfg().Enable_Multiple_Product_Scanning === true && !multi();
     var core = so().Core_Product_Summary === true;
     var coreQ = 0, coreOpt = 0, coreAll = S.products.filter(function (p) { return p.IsCore === true; }).length;
     activeCart().forEach(function (c) { var p = S.prodByOption[c.option]; if (p && p.IsCore === true) { coreQ += itemQty(c); coreOpt++; } });
@@ -78,7 +78,7 @@
       '<div class="qh-search" onclick="qhome.openSearch()"><img src="' + A + 'Search.svg" alt=""><span>Search by product code</span></div>' +
       '<div class="qh-pager" id="qhPager" onscroll="qhome.paged(this)">' + cards.map(card).join("") + '</div>' +
       '<div class="qh-dots">' + cards.map(function (c, i) { return '<span class="' + (i === H.page ? "on" : "") + '"></span>'; }).join("") + '</div>' +
-      (multi ? '<button class="qh-multi" onclick="qhome.multiScan()"><img src="' + A + 'multi_scan.svg" alt=""><span>Scan Multiple QR Code</span></button>' : "") +
+      (showMulti ? '<button class="qh-multi" onclick="qhome.multiScan()"><img src="' + A + 'multi_scan.svg" alt=""><span>Scan Multiple QR Code</span></button>' : "") +
       (core ? '<div class="qh-core"><div class="qh-corehead"><span class="c">C</span><span>Core Products</span></div><div class="qh-coreline"></div>' +
         '<div class="qh-corerow"><span>Total Quantity : <b>' + coreQ + '</b></span><span>Options : <b>' + coreOpt + ' / ' + coreAll + '</b></span></div></div>' : "") +
       '<div style="height:20px"></div></div>' + qapp._nav("home") + qapp._drawer() + qapp._overlays() + '</div>';
