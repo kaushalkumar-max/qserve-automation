@@ -170,9 +170,11 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
   // Tests name brands Men / Women / Collection; the debug catalogue may call them "Mens", "Womens" or something else.
   // Match exact, then by prefix (Men -> Mens), and for Collection fall back to the biggest other brand.
-  function brandName(want) {
+  // "Men" / "Women" / "Collection" -> this catalogue's real brand. cat = { products } when the app hasn't loaded one yet
+  function brandName(want, cat) {
     if (!want || want === "Any" || want === "All") return want;
     let S0 = null; try { S0 = frame.contentWindow.eval("S"); } catch { /* not loaded */ }
+    if (cat?.products) S0 = { products: cat.products, brands: [...new Set(cat.products.map((p) => p.Brand))] };
     const list = (S0?.brands || []).filter(Boolean);
     if (!list.length) return want;
     const w = String(want).toLowerCase();
@@ -830,9 +832,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   async function setLastYear(b) {
     const cat = String(b.category || "").trim();
     const numOr = (v, dflt) => { const n = parseFloat(String(v ?? "").replace(/[₹,\s]/g, "")); return isNaN(n) ? dflt : n; };
+    const products = await catalogueFor(who.code);
+    b = { ...b, brand: d.brandName(b.brand0 || b.brand, { products }) };   // before login the app has no catalogue to name brands from
     let mrp = null;
     if (isNaN(parseFloat(String(b.ly_value ?? "").replace(/[₹,\s]/g, "")))) {
-      const p = (await catalogueFor(who.code)).find((x) => x.Brand === b.brand && String(x.Category).trim() === cat && !x.IsCore);
+      const p = products.find((x) => x.Brand === b.brand && String(x.Category).trim() === cat && !x.IsCore);
       if (!p) throw new StepFailed(`${who.code} has no ${b.brand} / ${cat} products to price last year's sales with`);
       mrp = +p.MRP || 0;
     }
@@ -1211,7 +1215,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
 
   for (const b0 of steps) {
     const [name, second] = blockSteps(b0);
-    const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand: d.brandName(b0.brand) } : b0;
+    const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand0: b0.brand, brand: d.brandName(b0.brand) } : b0;
     switch (b.type) {
       case "login": await step(name, async () => {
         const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
