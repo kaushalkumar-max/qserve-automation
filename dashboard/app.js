@@ -513,7 +513,7 @@ async function runOne(c, batch, q, appVersion) {
   try {
     await d.load(); fitSim();
     if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
-      portalLive,
+      portalLive, caseName: c.name,
       upload: async (name, b64, type) => {
         const path = `reports/${id}/${Date.now()}_${String(name).replace(/[^\w.-]+/g, "_")}`;
         const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));

@@ -57,10 +57,19 @@ app_edit_size {report, size, options, value}
                              ratio > Save Changes; then checks the cart and the report. report: Size at Category | Size at Fit.
                              size: e.g. "M", "32" ("" = the first size shown). options: how many to tick (0 = all).
                              value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).
-QPS / Growth % / WSP reports (set up on debug for brand Collection = Mufti; retailers 1101 = WSP C1 40% of MRP,
-1102 = C2 42%, 1103 = C3 45%, 1105 = C5 50%; schemes QPS4 T-Shirt qty 10/40 +10%, QPS3 Jacket qty 20/60 +15%,
-QPS5 Shirt qty 30 +20%, QPS2 Bottoms value ₹20000 +10%; last year per retailer: T-Shirt 10 pcs ₹7990, Jacket 20 ₹59980,
-Shirt 20 ₹29980, Bottoms 8 ₹15992). book's "category" books only that category of the brand (e.g. T-Shirt).
+QPS / Growth % / WSP reports (debug, brand Collection = Mufti: MRP T-Shirt 799, Shirt 1499, Bottoms 1999, Jacket 2999;
+WSP slots C1-C5 = 40/42/45/48/50% of MRP; schemes QPS4 T-Shirt qty 10/40 +10%, QPS3 Jacket qty 20/60 +15%, QPS5 Shirt qty
+30 +20%, QPS2 Bottoms value ₹20000 +10%. Ready retailers: 1101 = C1, 1102 = C2, 1103 = C3, 1105 = C5, all with last year
+T-Shirt 10, Jacket 20, Shirt 20, Bottoms 8). book's "category" books only that category of the brand (e.g. T-Shirt).
+set_last_year {brand, category, ly_qty, ly_value, target_qty}
+                           - Portal target file: this retailer's last year's sales for one category (value defaults to
+                             qty × MRP, target to 1.5 × last year). Put BEFORE login (the app reads targets at login).
+                             A new retailer has none, so QPS growth and Growth % need these first.
+set_wsp_slot {slot}        - Portal retailer master: this retailer's Country = C1..C10 (its WSP column) or Default (WSP 0).
+                             Takes a few minutes (waits for InsertionComplete). Put BEFORE login.
+A new retailer (create_retailer) is named after the test automatically, e.g. "Claude QPS Report Test" - leave name empty
+unless the user gives one. "For retailer X" = use_retailer X first; "new retailer" = create_retailer, then set_last_year /
+set_wsp_slot as the report needs, then login.
 qps_check {scheme, levels}  - open the QPS report and check the scheme's card: levels reached (-1 = work it out from the
                              server's levels, the target file and the cart), current quantity/value.
 growth_check {brand, category, expect}

@@ -3,6 +3,10 @@
 //   find_retailer    - look a retailer up by code or name (gives its password so the app can log in with it)
 //   report           - the Reports icons on Manage Retailers: Excel / PDF download, or "Mail" them
 //   copy             - Dashboard > Copy Order: Venue, Venue With Category, or Copy Ratings
+//   set_targets      - Data Upload > Targets: upload rows (last year's sales, targets) for one retailer
+//   set_country      - Data Upload > Retailer: upload this retailer's one row with a new Country (= its WSP price slot C1-C10)
+//   upload_status    - the upload log on a Data Upload page (Prelim... / Insertion...) for a file we uploaded
+const zlib = require("zlib");
 const BASE = "https://debug.qartsolutions.com";
 const TYPES = { booking: 1, rating: 2, mf: 3, mfstore: 4, mfebo: 5, rtb: 6 };
 const TYPE_NAME = { 1: "Booking", 2: "Rating", 3: "MF", 4: "MFStore", 5: "MFEbo", 6: "RTB" };
@@ -70,6 +74,125 @@ function session() {
   };
 }
 
+
+// ---- a minimal .xlsx writer (one sheet "Sample Sheet", header row coloured like the portal's templates) ----
+const CRC = (() => { const t = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; } return t; })();
+const crc32 = (buf) => { let c = -1; for (const b of buf) c = CRC[(c ^ b) & 255] ^ (c >>> 8); return (c ^ -1) >>> 0; };
+function zip(files) {
+  const parts = [], central = []; let off = 0;
+  for (const [name, str] of files) {
+    const data = Buffer.from(str, "utf8"), comp = zlib.deflateRawSync(data), nm = Buffer.from(name), crc = crc32(data);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0, 6); h.writeUInt16LE(8, 8);
+    h.writeUInt32LE(0, 10); h.writeUInt32LE(crc, 14); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(nm.length, 26); h.writeUInt16LE(0, 28);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0, 8); c.writeUInt16LE(8, 10);
+    c.writeUInt32LE(0, 12); c.writeUInt32LE(crc, 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(data.length, 24); c.writeUInt16LE(nm.length, 28);
+    c.writeUInt32LE(off, 42);
+    parts.push(h, nm, comp); central.push(c, nm); off += 30 + nm.length + comp.length;
+  }
+  const cd = Buffer.concat(central), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...parts, cd, e]);
+}
+const xesc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const colName = (i) => { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+function xlsx(header, rows, mandatory) {
+  const cell = (v, r, c, st) => {
+    const ref = colName(c) + r, s = st ? ` s="${st}"` : "";
+    if (v === null || v === undefined || v === "") return st ? `<c r="${ref}"${s}/>` : "";
+    if (typeof v === "number" && isFinite(v)) return `<c r="${ref}"${s}><v>${v}</v></c>`;
+    return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+  };
+  const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+    `<row r="1">${header.map((h, c) => cell(h, 1, c, mandatory.includes(h) ? 1 : 2)).join("")}</row>` +
+    rows.map((row, i) => `<row r="${i + 2}">${row.map((v, c) => cell(v, i + 2, c)).join("")}</row>`).join("") + "</sheetData></worksheet>";
+  const fill = (rgb) => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
+  return zip([
+    ["[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
+    ["_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+    ["xl/workbook.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Sample Sheet" sheetId="1" r:id="rId1"/></sheets></workbook>'],
+    ["xl/_rels/workbook.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ["xl/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+      `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill("FF90EE90")}${fill("FFADD8E6")}</fills>` +
+      '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fillId="2" applyFill="1"/><xf fillId="3" applyFill="1"/></cellXfs></styleSheet>'],
+    ["xl/worksheets/sheet1.xml", sheet],
+  ]);
+}
+async function uploadFile(s, path, filename, buf) {
+  const fd = new FormData();
+  fd.append("file", new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename);
+  const r = await s.go(path, { method: "POST", body: fd });
+  const body = await r.text();
+  const msg = pageMessage(body);
+  if (r.status >= 400) throw new Error(`The portal refused ${filename} (${r.status}): ${msg.slice(0, 200)}`);
+  return msg;
+}
+// read every input / select / textarea value of the first form on a page
+function formValues(html) {
+  const f = (String(html).match(/<form[\s\S]*?<\/form>/i) || [""])[0], out = {};
+  for (const m of f.matchAll(/<input([^>]*)>/gi)) {
+    const n = attr(m[1], "name"); if (!n || n === "__RequestVerificationToken") continue;
+    const type = attr(m[1], "type").toLowerCase();
+    if ((type === "checkbox" || type === "radio") && !/\bchecked\b/i.test(m[1])) { if (!(n in out)) out[n] = type === "checkbox" ? "False" : ""; continue; }
+    if (type === "hidden" && n in out) continue;
+    out[n] = type === "checkbox" ? "True" : attr(m[1], "value");
+  }
+  for (const m of f.matchAll(/<select([^>]*)>([\s\S]*?)<\/select>/gi)) {
+    const n = attr(m[1], "name"); if (!n) continue;
+    const sel = [...m[2].matchAll(/<option([^>]*)>([\s\S]*?)<\/option>/gi)].find((o) => /\bselected\b/i.test(o[1]));
+    out[n] = sel ? (attr(sel[1], "value") || text(sel[2])) : "";
+  }
+  for (const m of f.matchAll(/<textarea([^>]*)>([\s\S]*?)<\/textarea>/gi)) out[attr(m[1], "name")] = decode(m[2]).trim();
+  return out;
+}
+
+const TARGET_HEAD = ["Retailer Code", "Brand", "Category", "LS Sales Qty", "LS Sales Val", "LTLS Sales Qty", "LTLS Sales Val", "Target Qty", "Target Val", "Growth Expectation", "ICM Percentage", "Capping"];
+async function setTargets(s, b) {
+  const r = await findRetailer(s, b.retailer);
+  if (!r) throw new Error(`Retailer ${b.retailer} not found in Manage Retailers`);
+  const rows = (b.rows || []).map((x) => {
+    if (!x.brand || !x.category) throw new Error("each target row needs a brand and a category");
+    if (!(+x.target_qty >= 0)) throw new Error("Target Qty is mandatory in the target file");
+    const n = (v) => (v === "" || v == null || isNaN(+v) ? "" : +v);
+    return [r.code, String(x.brand), String(x.category), n(x.ly_qty), n(x.ly_value), n(x.ltly_qty), n(x.ltly_value), +x.target_qty, n(x.target_value), "", "", ""];
+  });
+  if (!rows.length) throw new Error("no target rows to upload");
+  const file = `Targets_${r.code}_${Date.now().toString(36)}.xlsx`;
+  const msg = await uploadFile(s, "/DataUpload/Upload/UploadTarget", file, xlsx(TARGET_HEAD, rows, ["Retailer Code", "Brand", "Target Qty"]));
+  return { retailer: r.code, file, rows: rows.length, message: msg.slice(0, 200) };
+}
+
+const RETAILER_HEAD = ["Retailer Code", "Retailer Type", "Retailer Name", "Retailer Class", "Retailer Cluster", "CSA Code", "Channel Manager", "Region", "Channel", "Channel Head",
+  "Location", "State", "Country", "Address", "Email", "Email CC1", "Email CC2", "Area Code", "Distributor", "ASM Name", "ASM Email Id", "MSF Code", "Password", "Phone Number",
+  "Expected DOA", "BaseStock Volume", "BaseStock Option", "OTB Volume", "OTB Option", "Store Area", "Margin", "R1", "R2", "R3", "R4", "R5", "R6", "Currency"];
+async function setCountry(s, b) {
+  const r = await findRetailer(s, b.retailer);
+  if (!r) throw new Error(`Retailer ${b.retailer} not found in Manage Retailers`);
+  const country = /^c([1-9]|10)$/i.test(String(b.country || "").trim()) ? String(b.country).trim().toUpperCase() : "Default";
+  const page = await s.html(`/Manage/Retailer/Edit?retailerCode=${encodeURIComponent(r.code)}`);
+  const v = formValues(page.body);
+  if (!v.RetailerCode) throw new Error(`Couldn't open ${r.code} in Manage Retailers > Edit`);
+  // the retailer's current values (Edit page) so the upload changes only Country
+  const row = {
+    "Retailer Code": r.code, "Retailer Type": TYPE_NAME[+v.RetailerType] || r.type, "Retailer Name": v.RetailerName || r.name, "Retailer Class": v.RetailerClass,
+    "Retailer Cluster": v.RetailerCluster, "CSA Code": v.CSACode, "Region": v.Region, "Channel": v.Channel, "Channel Head": v.ChannelHead, "Location": v.Location,
+    "State": v.State, "Country": country, "Address": v.Address, "Email": v.Email, "Email CC1": v.EmailCC1, "Email CC2": v.EmailCC2, "Area Code": v.AreaCode,
+    "Distributor": v.Distributer, "ASM Email Id": v.ASMEmailId, "MSF Code": v.MSF, "Password": r.password, "Phone Number": v.PhoneNumber,
+    "BaseStock Volume": 0, "BaseStock Option": 0, "OTB Volume": 0, "OTB Option": 0, "Margin": 0, "R2": v.R2, "R4": v.R4, "Currency": "Default",
+  };
+  for (const k of ["Retailer Type", "Retailer Name", "CSA Code", "Region", "Channel", "Email", "ASM Email Id"]) if (!row[k]) throw new Error(`${r.code} has no ${k} - the retailer file needs it`);
+  const file = `Retailer_${r.code}_${country}_${Date.now().toString(36)}.xlsx`;
+  const msg = await uploadFile(s, "/DataUpload/Upload/UploadRetailer", file, xlsx(RETAILER_HEAD, [RETAILER_HEAD.map((h) => row[h] ?? "")],
+    ["Retailer Code", "Retailer Type", "Retailer Name", "CSA Code", "Region", "Channel", "Email", "ASM Email Id"]));
+  if (!/Checks Passed/i.test(msg)) throw new Error(`The portal did not accept ${file}: ${msg.slice(0, 200)}`);
+  return { retailer: r.code, country, file, message: msg.slice(0, 200) };
+}
+async function uploadStatus(s, b) {
+  const page = { retailer: "/DataUpload/Upload/Retailer", product: "/DataUpload/Upload/Product" }[norm(b.kind)] || "/DataUpload/Upload/Retailer";
+  const h = await s.html(page);
+  const row = [...h.body.matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((m) => [...m[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => text(c[1]))).find((c) => c.some((x) => x === b.file));
+  return { file: b.file, status: row ? row[2] : "not in the log yet", at: row ? row[4] : null };
+}
+
 async function findRetailer(s, q) {
   q = String(q || "").trim(); if (!q) return null;
   const d = await s.json(`/Manage/Retailer/GetRetailersData?pageNumber=1&pageSize=20&searchTerm=${encodeURIComponent(q)}`);
@@ -95,15 +218,19 @@ async function createRetailer(s, b) {
     return (o.find((x) => norm(x.value) === norm(prefer) || norm(x.label) === norm(prefer)) || o[0] || { value: prefer || "" }).value;
   };
   const tag = Date.now().toString(36).slice(-5);
-  const name = String(b.name || "").replace(/[^\w .-]/g, "").trim().slice(0, 40) || `Test ${tag}`;
+  const name = String(b.name || "").replace(/[^\w .-]/g, "").trim().slice(0, 40) || `Claude Test Retailer ${tag}`;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.|\.$/g, "").slice(0, 30) || "test";
   const res = await s.post("/Manage/Retailer/Create_New", [
     ["__RequestVerificationToken", token], ["RetailerCode", ""], ["RetailerType", type.value], ["RetailerName", name],
     ["CSACode", pick("CSACode", "1234")], ["Channel", pick("Channel", "Test")], ["ASMEmailId", pick("ASMEmailId", "asm@test.com")],
     ["MSF", ""], ["Address", ""], ["AreaCode", ""], ["Location", ""], ["State", ""], ["Region", pick("Region", b.region || "North")],
-    ["Email", `test.${tag}@test.com`], ["PhoneNumber", ""], ["Distributer", pick("Distributer", "")],
+    ["Email", `${slug}.${tag}@test.com`], ["PhoneNumber", ""], ["Distributer", pick("Distributer", "")],
   ]);
   if (res.status !== 302) throw new Error("The portal did not create the retailer: " + pageMessage(res.body).slice(0, 200));
-  const r = await findRetailer(s, name);
+  // names can repeat (e.g. two runs of the same test): pick the one with the email we just used
+  const d = await s.json(`/Manage/Retailer/GetRetailersData?pageNumber=1&pageSize=50&searchTerm=${encodeURIComponent(`${slug}.${tag}@test.com`)}`).catch(() => null);
+  const hit = (d?.Retailers || []).find((x) => String(x.Email || "").toLowerCase() === `${slug}.${tag}@test.com`);
+  const r = hit ? await findRetailer(s, String(hit.RetailerCode)) : await findRetailer(s, name);
   if (!r) throw new Error(`Created "${name}" but couldn't find it in Manage Retailers`);
   return r;
 }
@@ -197,6 +324,9 @@ module.exports = async (req, res) => {
       if (!out) throw new Error(`No retailer "${b.query}" in Manage Retailers`);
     } else if (b.action === "report") out = await report(s, b);
     else if (b.action === "copy") out = await copy(s, b);
+    else if (b.action === "set_targets") out = await setTargets(s, b);
+    else if (b.action === "set_country") out = await setCountry(s, b);
+    else if (b.action === "upload_status") out = await uploadStatus(s, b);
     else throw new Error("Unknown action");
     s.logout();
     if (out && "type_id" in out) delete out.type_id;

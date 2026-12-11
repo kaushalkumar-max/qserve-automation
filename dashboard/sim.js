@@ -570,6 +570,10 @@ export const BLOCKS = {
   // app Reports tab (sim-reports.js, rebuilt from the app source)
   app_report: { label: "App: open a report and check it", params: { name: choice(Object.keys(APP_REPORTS), "Brand", "report") } },
   // QPS / Growth % / WSP reports (portal: Manage QPS + product master QPS Code & C1-C10 + target file + retailer Country)
+  set_last_year: { label: "Portal: set last year's sales for a category (target file)", params: {
+    brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "T-Shirt"), ly_qty: int(0, 100000, 10, "last year qty"),
+    ly_value: txt("last year value", "qty × MRP"), target_qty: txt("target qty", "1.5 × last year") } },
+  set_wsp_slot: { label: "Portal: set the retailer's WSP price slot (Country)", params: { slot: choice(["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "Default"], "C1", "slot") } },
   qps_check: { label: "App: QPS report shows the right level", params: { scheme: txt("scheme code", "QPS4"), levels: int(-1, 10, -1, "levels reached (-1 = work it out)") } },
   growth_check: { label: "App: Growth % in Target vs Booking is right", params: {
     brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "T-Shirt"), expect: txt("growth % expected", "work it out") } },
@@ -608,6 +612,8 @@ const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 export function blockSteps(b) {
   switch (b.type) {
     case "book": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category ? ` ${b.category}` : ""} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
+    case "set_last_year": return [`Portal: last year ${b.brand} ${b.category} = ${b.ly_qty} pcs${b.ly_value && !/mrp/i.test(b.ly_value) ? `, ₹${b.ly_value}` : ""}`];
+    case "set_wsp_slot": return [`Portal: set this retailer's WSP slot to ${b.slot}`];
     case "qps_check": return [`App: QPS report - ${b.scheme || "QPS"} ${b.levels >= 0 ? `shows ${pl(b.levels, "level")} reached` : "shows the right level"}`];
     case "growth_check": return [`App: Growth % for ${b.brand} ${b.category} is right${b.expect !== "" && b.expect != null ? ` (${b.expect}%)` : ""}`];
     case "wsp_check": return [`App: WSP report matches the retailer's WSP${b.pct ? ` (${b.pct}% of MRP)` : ""}`];
@@ -639,6 +645,14 @@ export function blockSteps(b) {
 export const stepNames = (steps) => normalizeSteps(steps).flatMap(blockSteps);
 
 // The portal steps call /api/portal-admin (create retailer, copy order, reports) as the debug admin.
+// "QPS report · prize levels..." -> "Claude QPS Report Test" (a readable name for a retailer a test creates)
+export function retailerName(caseName, extra = "") {
+  const base = String(caseName || "").replace(/^draft:\s*/i, "").split(/[·:(]/)[0].replace(/[^\w -]/g, " ").replace(/\s+/g, " ").trim();
+  const words = base.split(" ").filter(Boolean).map((w) => (w === w.toUpperCase() && /[A-Z]/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase()));
+  const core = words.length ? words.join(" ") : "Retailer";
+  const tail = `${/test$/i.test(core) ? "" : " Test"}${extra ? " " + extra : ""}`;
+  return `Claude ${core.slice(0, 40 - 7 - tail.length).trim()}${tail}`;
+}
 async function portalAdmin(action, body) {
   const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
   const j = await r.json().catch(() => ({}));
@@ -806,6 +820,46 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const shot = d.D().querySelector("#screen")?.innerText?.slice(0, 1500) || "";
     q.home(); W().go("home"); await d.sleep(300);
     return { ...out, note, screen_text: shot };
+  }
+
+  // ---- portal setup for the report tests: target file rows and the retailer's WSP slot ----
+  async function catalogueFor(c) {
+    const j = await (await W().fetch(`/api/Product/GetProductsWithSizes?retailerCode=${encodeURIComponent(c)}`)).json();
+    return j.Products || [];
+  }
+  async function setLastYear(b) {
+    const cat = String(b.category || "").trim();
+    const numOr = (v, dflt) => { const n = parseFloat(String(v ?? "").replace(/[₹,\s]/g, "")); return isNaN(n) ? dflt : n; };
+    let mrp = null;
+    if (isNaN(parseFloat(String(b.ly_value ?? "").replace(/[₹,\s]/g, "")))) {
+      const p = (await catalogueFor(who.code)).find((x) => x.Brand === b.brand && String(x.Category).trim() === cat && !x.IsCore);
+      if (!p) throw new StepFailed(`${who.code} has no ${b.brand} / ${cat} products to price last year's sales with`);
+      mrp = +p.MRP || 0;
+    }
+    const lyQty = +b.ly_qty || 0, lyVal = numOr(b.ly_value, lyQty * mrp), tq = Math.round(numOr(b.target_qty, lyQty * 1.5));
+    const unit = lyQty ? lyVal / lyQty : mrp || 0, ltly = Math.round(lyQty * 0.8);
+    const r = await portalAdmin("set_targets", { retailer: who.code, rows: [{ brand: b.brand, category: cat, ly_qty: lyQty, ly_value: lyVal,
+      ltly_qty: ltly, ltly_value: Math.round(ltly * unit * 100) / 100, target_qty: tq, target_value: Math.round(tq * unit * 100) / 100 }] });
+    const later = st.loggedIn ? " (the app reads targets at login - log in again to see it)" : "";
+    return { retailer: who.code, file: r.file, brand: b.brand, category: cat, ly_qty: lyQty, ly_value: lyVal, target_qty: tq,
+      note: `Target file: ${who.code} ${b.brand} / ${cat} - last year ${lyQty} pcs ₹${lyVal}${mrp ? ` (${lyQty} × MRP ${mrp})` : ""}, target ${tq} pcs${later}` };
+  }
+  async function setWspSlot(b) {
+    const r = await portalAdmin("set_country", { retailer: who.code, country: b.slot });
+    const t0 = Date.now(); let st2 = null;
+    while (Date.now() - t0 < 8 * 60 * 1000) {        // the portal inserts retailer uploads in the background (Prelim... -> Insertion...)
+      await d.sleep(8000);
+      st2 = await portalAdmin("upload_status", { kind: "retailer", file: r.file });
+      if (/InsertionComplete/i.test(st2.status)) break;
+      if (/fail/i.test(st2.status)) throw new StepFailed(`the retailer upload ${r.file} ended "${st2.status}" on the portal`);
+    }
+    if (!/InsertionComplete/i.test(st2?.status || "")) throw new StepFailed(`the retailer upload ${r.file} is still "${st2?.status}" after 8 minutes`);
+    const sample = (await catalogueFor(who.code)).find((p) => (+p.MRP || 0) > 0 && (+p.WSP || 0) > 0);
+    if (r.country !== "Default" && !sample) throw new StepFailed(`${who.code} is on ${r.country} but no product has a WSP for it (that C column is empty in the product master)`);
+    const later = st.loggedIn ? " (the app loads prices at login - log in again to see it)" : "";
+    return { retailer: who.code, slot: r.country, file: r.file, seconds: Math.round((Date.now() - t0) / 1000),
+      note: `${who.code} Country = ${r.country} (Data Upload > Retailer, ${r.file} → InsertionComplete in ${Math.round((Date.now() - t0) / 1000)}s)` +
+        (sample ? ` · e.g. ${sample.Brand} ${sample.Category} MRP ${sample.MRP} → WSP ${sample.WSP}` : " · WSP 0 for every product") + later };
   }
 
   // ---- QPS / Growth % / WSP: read the numbers off the report screen, work out what they should be
@@ -1022,7 +1076,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     if (!st.loggedIn) throw new StepFailed("log in first - Add Retailers is in the app's menu");
     const n0 = retailerList().length;
     if (n0 >= 6) throw new StepFailed("6 retailers are already logged in - the app allows no more");
-    const r = await portalAdmin("create_retailer", { type: "Booking", name: b.name });
+    const r = await portalAdmin("create_retailer", { type: "Booking", name: b.name || retailerName(env.caseName, String(n0 + 1)) });
     W().go("retailers"); await d.sleep(300);
     await d.click("#qhAddRetailer"); await d.sleep(200);
     d.fill("#qhCode", r.code); d.fill("#qhPass", r.password);
@@ -1192,7 +1246,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "filter": await step(name, () => filter(b)); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
       case "create_retailer": await step(name, async () => {
-        const r = await portalAdmin("create_retailer", { type: b.rtype, name: b.name, region: b.region });
+        const r = await portalAdmin("create_retailer", { type: b.rtype, name: b.name || retailerName(env.caseName), region: b.region });
         switchTo(r); st.kept = null; st.lastQty = 0;
         // a brand-new retailer has nothing in Live Orders yet - that is the "before"
         facts.portal_before = { listed: false, quantity: 0, retailer: r.code, created: true };
@@ -1247,6 +1301,8 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "app_report": await step(name, () => appReport(b)); break;
       case "qps_check": await step(name, () => qpsCheck(b)); break;
+      case "set_last_year": await step(name, () => setLastYear(b)); break;
+      case "set_wsp_slot": await step(name, () => setWspSlot(b)); break;
       case "growth_check": await step(name, () => growthCheck(b)); break;
       case "wsp_check": await step(name, () => wspCheck(b)); break;
       case "app_edit_size": await step(name, () => editSize(b)); break;
