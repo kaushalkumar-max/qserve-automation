@@ -295,11 +295,11 @@
   window.api = async function (method, path) {
     try { return await prevApi.apply(this, arguments); }
     catch (x) {
-      if (!/GetProductsWithSizes/.test(path) || (x && x.payload != null)) throw x;
-      logInfo("Catalog download failed (" + (x && x.message || x) + ") - retrying once");
+      var st = x && x.status; if (!/GetProductsWithSizes/.test(path) || !(st == null || st === 0 || st >= 500)) throw x;   // retry network drops, timeouts, 5xx
+      logInfo("Catalog download failed (" + errMsg(x) + ") - retrying once");
       await new Promise(function (r) { setTimeout(r, 1500); });
       try { return await prevApi.apply(this, arguments); }
-      catch (y) { if (y && y.payload == null) throw { payload: "Catalog download failed: " + (y && y.message || "network error") + ". Use Refresh in the menu to try again." }; throw y; }
+      catch (y) { throw { payload: "Catalog download failed: " + errMsg(y) + ". Use Refresh in the menu to try again.", status: y && y.status }; }
     }
   };
 
