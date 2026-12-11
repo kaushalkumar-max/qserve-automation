@@ -544,7 +544,7 @@ export const BLOCKS = {
   login: { label: "Log in", params: {} },
   empty_cart: { label: "Start from an empty cart", params: {} },
   book: { label: "Book options", params: {
-    brand: { type: "brand", default: "Men", label: "brand" },
+    brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"),
     options: int(1, 300, 1, "options"), sizes: int(1, 6, 1, "sizes each"),
     pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   check_cart: { label: "Cart totals match what was booked", params: {} },
@@ -569,6 +569,11 @@ export const BLOCKS = {
   portal_check: { label: "Portal Live Orders match the app cart", params: {} },
   // app Reports tab (sim-reports.js, rebuilt from the app source)
   app_report: { label: "App: open a report and check it", params: { name: choice(Object.keys(APP_REPORTS), "Brand", "report") } },
+  // QPS / Growth % / WSP reports (portal: Manage QPS + product master QPS Code & C1-C10 + target file + retailer Country)
+  qps_check: { label: "App: QPS report shows the right level", params: { scheme: txt("scheme code", "QPS4"), levels: int(-1, 10, -1, "levels reached (-1 = work it out)") } },
+  growth_check: { label: "App: Growth % in Target vs Booking is right", params: {
+    brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "T-Shirt"), expect: txt("growth % expected", "work it out") } },
+  wsp_check: { label: "App: WSP report matches the retailer's WSP", params: { pct: int(0, 100, 0, "WSP as % of MRP (0 = don't check)") } },
   // several retailers in one app session (Add Retailers, multi_booking_size_modal.dart)
   add_retailer: { label: "App: add a new Booking retailer (Add Retailers)", params: { name: txt("name", "auto") } },
   multi_book: { label: "Book options for all retailers together", params: {
@@ -602,7 +607,10 @@ const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 // The step names one block shows in the run (confirm shows two: confirm + the app logging out).
 export function blockSteps(b) {
   switch (b.type) {
-    case "book": return [`Book ${pl(b.options, "option")} - ${b.brand} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
+    case "book": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category ? ` ${b.category}` : ""} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
+    case "qps_check": return [`App: QPS report - ${b.scheme || "QPS"} ${b.levels >= 0 ? `shows ${pl(b.levels, "level")} reached` : "shows the right level"}`];
+    case "growth_check": return [`App: Growth % for ${b.brand} ${b.category} is right${b.expect !== "" && b.expect != null ? ` (${b.expect}%)` : ""}`];
+    case "wsp_check": return [`App: WSP report matches the retailer's WSP${b.pct ? ` (${b.pct}% of MRP)` : ""}`];
     case "remove": {
       const what = b.brand === "Any" ? "" : `${b.brand} `;
       return [b.count ? `Remove ${b.count} ${what}option${b.count === 1 ? "" : "s"} from the cart` : `Remove all ${what}options from the cart`];
@@ -659,8 +667,12 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
 
   async function book(b) {
     await d.openBrand(b.brand);
-    const available = (W().visibleProducts?.() || []).filter((p) => p.Brand === b.brand).length;
-    let i = st.cursor[b.brand] || 0, booked = 0, pcs = 0, exhausted = false;
+    const cat = b.category && !/^all$/i.test(b.category) ? b.category.trim() : null;
+    const prodOf = (o) => { try { return W().eval("S").prodByOption[o] || null; } catch { return null; } };
+    const available = (W().visibleProducts?.() || []).filter((p) => p.Brand === b.brand && (!cat || String(p.Category).trim() === cat)).length;
+    if (cat && !available) throw new StepFailed(`${b.brand} has no "${cat}" products in this retailer's catalogue`);
+    const ck = b.brand + (cat ? "|" + cat : "");
+    let i = st.cursor[ck] || 0, booked = 0, pcs = 0, exhausted = false;
     while (booked < b.options) {
       let list = cards();
       while (list.length <= i) {
@@ -671,6 +683,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       const card = list[i++];
       if (!card) { exhausted = true; break; }
       const opt = optionOf(card);
+      if (cat && String(prodOf(opt)?.Category || "").trim() !== cat) continue;   // another category of this brand
       if (W().findCart?.(opt)) continue;              // already in the cart - keep the counts exact
       card.click();
       await d.waitSheet();
@@ -685,9 +698,10 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       await d.waitSel("[onclick^='openDetail(']", 8000);
       if (W().findCart?.(opt)) { booked++; pcs += thisPcs; }
     }
-    st.cursor[b.brand] = i; st.expected += pcs; st.lines += booked;
-    if (booked < b.options && !(exhausted && booked > 0)) throw new StepFailed(`booked only ${booked} of ${b.options} ${b.brand} options`);
-    return { brand: b.brand, booked, pcs, ...(booked < b.options ? { note: `only ${booked} more ${b.brand} options available - booked all` } : {}), available };
+    st.cursor[ck] = i; st.expected += pcs; st.lines += booked;
+    const what = b.brand + (cat ? " " + cat : "");
+    if (booked < b.options && !(exhausted && booked > 0)) throw new StepFailed(`booked only ${booked} of ${b.options} ${what} options`);
+    return { brand: b.brand, ...(cat ? { category: cat } : {}), booked, pcs, ...(booked < b.options ? { note: `only ${booked} more ${what} options available - booked all` } : {}), available };
   }
 
   async function remove(b) {
@@ -792,6 +806,145 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const shot = d.D().querySelector("#screen")?.innerText?.slice(0, 1500) || "";
     q.home(); W().go("home"); await d.sleep(300);
     return { ...out, note, screen_text: shot };
+  }
+
+  // ---- QPS / Growth % / WSP: read the numbers off the report screen, work out what they should be
+  // from the server's data (QPS schemes, target file, product master) and the cart, and compare ----
+  const num = (x) => { const v = parseFloat(String(x ?? "").replace(/[₹,\s]/g, "")); return isNaN(v) ? null : v; };
+  const simS = () => W().eval("S");
+  function cartLines() {
+    const Sx = simS();
+    return (W().activeCart?.() || []).map((c) => ({ option: c.option, p: Sx.prodByOption[c.option] || null, qty: W().itemQty(c) })).filter((c) => c.p && c.p.IsCore !== true);
+  }
+  async function openAppReport(id, label) {
+    if (!st.loggedIn) throw new StepFailed("log in first - reports are worked out from the app cart");
+    let q = null;
+    for (let i = 0; i < 40 && !(q = W().qrep); i++) await d.sleep(250);
+    if (!q) throw new StepFailed("the Reports tab did not load in the simulator");
+    const names = q.list(), shown = q.open(id);
+    if (!shown) throw new StepFailed(`"${label}" is not in this retailer's Reports list (client settings hide it). Reports shown: ${names.join(", ") || "none"}`);
+    await d.sleep(600);
+    return { q, shown };
+  }
+  function readReportCards() {
+    return d.all(".qr-card[data-key]").map((c) => {
+      const t = c.querySelector("table.qr-table");
+      const head = t ? [...t.querySelectorAll("thead th")].map((x) => x.innerText.replace(/[▲▼↑↓⇅]/g, "").trim()) : [];
+      const rows = t ? [...t.querySelectorAll("tbody tr")].map((tr) => ({ total: tr.classList.contains("qr-total"), cells: [...tr.children].map((x) => x.innerText.trim()) })) : [];
+      return { key: c.getAttribute("data-key"), head, rows };
+    });
+  }
+  const leave = async (q) => { q.home(); W().go("home"); await d.sleep(300); };
+  const targetFor = (brand, cat) => (simS().session?.Targets || []).find((t) => String(t.Brand).trim().toLowerCase() === String(brand).trim().toLowerCase() && String(t.Category).trim().toLowerCase() === String(cat).trim().toLowerCase()) || null;
+
+  async function qpsCheck(b) {
+    const code = String(b.scheme || "").trim();
+    const { q, shown } = await openAppReport("qps", "QPS");
+    for (let i = 0; i < 60 && /qr-spin/.test(d.D().querySelector("#screen")?.innerHTML || ""); i++) await d.sleep(250);
+    const err = d.one(".qr-err"); if (err) throw new StepFailed(`QPS report: ${err.innerText.trim()}`);
+    const card = d.one(`.qr-qps[data-qps="${code}"]`);
+    if (!card) throw new StepFailed(`QPS report has no "${code}" card. Shown: ${d.all(".qr-qps").map((x) => x.getAttribute("data-qps")).join(", ") || "none"}`);
+    const name = card.querySelector(".qr-qname")?.innerText.trim() || code;
+    const status = (card.querySelector(".qr-head")?.innerText || "").split("\n").map((x) => x.trim()).find((x) => /completed|unlocked/i.test(x)) || "";
+    const total = card.querySelectorAll(".qr-dots .qr-dot").length;
+    const shownLevels = /Scheme completed/i.test(status) ? total : /not unlocked/i.test(status) ? 0 : +(status.match(/(\d+)\s+milestone/)?.[1] ?? NaN);
+    card.querySelector(".qr-head").click(); await d.sleep(300);          // open the card to see "Current Quantity / Value"
+    const body = d.one(`.qr-qps[data-qps="${code}"] .qr-qbody`)?.innerText || "";
+    const shownCur = num(body.match(/Current (?:Quantity|Value):\s*([\d.,]+)/)?.[1]);
+    // what it should be, from the server's QPS schemes, the target file and the cart (QpsRepository + QpsBloc rules)
+    const res = await W().api("GET", "/api/product/getqps", null, "TEST-QPS");
+    const sch = (res?.Response || []).find((r) => String(r.QPSCode) === code);
+    if (!sch) throw new StepFailed(`the server has no QPS scheme "${code}"`);
+    const Sx = simS(), inCart = {}; cartLines().forEach((c) => { inCart[c.option] = c.qty; });
+    let qty = 0, val = 0, bq = 0, bv = 0; const seen = new Set();
+    for (const p of Sx.products) {
+      if (p.IsCore === true || !String(p.QPSCode || "").includes(code)) continue;
+      const n = inCart[p.Option] || 0; qty += n; val += n * (+p.MRP || 0);
+      const k = `${String(p.Brand).trim()}|${String(p.Category).trim()}`; if (seen.has(k)) continue; seen.add(k);
+      const t = targetFor(p.Brand, p.Category) || {};
+      bq += (+t.LYSalesQuantity || 0) > 0 ? +t.LYSalesQuantity : +t.TargetQuantity || 0;
+      bv += (+t.LYSalesValue || 0) > 0 ? +t.LYSalesValue : +t.TargetValue || 0;
+    }
+    const byQty = sch.Constraint === 1, cur = byQty ? qty : val, base = byQty ? bq : bv;
+    const slabs = (sch.Slabs || []).slice().sort((a, c) => (+a.ConstraintValue || 0) - (+c.ConstraintValue || 0));
+    let want = 0;
+    for (const s of slabs) {
+      const req = +s.ConstraintValue || 0, g = s.Growth != null && s.Growth !== "" ? parseFloat(s.Growth) : null;
+      const ok = g == null || isNaN(g) || base <= 0 ? cur >= req : ((cur - base) / base) * 100 >= g && cur >= req;
+      if (ok) want++; else break;
+    }
+    const next = slabs[want];
+    const need = next ? Math.max(+next.ConstraintValue || 0, base > 0 && next.Growth != null ? base * (1 + parseFloat(next.Growth) / 100) : 0) : null;
+    const curTxt = byQty ? `${cur} units` : `₹${cur.toFixed(2)}`;
+    await leave(q);
+    if (total !== slabs.length) throw new StepFailed(`${code} card shows ${total} levels, the server has ${slabs.length}`);
+    if (shownCur != null && Math.abs(shownCur - cur) > 0.01) throw new StepFailed(`${code}: the report shows current ${byQty ? "quantity" : "value"} ${shownCur}, the cart has ${curTxt} in this scheme`);
+    if (shownLevels !== want) throw new StepFailed(`${code}: the report says "${status}" but with ${curTxt} booked (last year ${byQty ? bq : "₹" + bv}) ${pl(want, "level")} should be reached`);
+    if (b.levels >= 0 && want !== b.levels) throw new StepFailed(`${code}: ${pl(want, "level")} reached with ${curTxt} booked, the test expected ${b.levels}`);
+    return { scheme: code, name, report: shown, constraint: byQty ? "Quantity" : "Value", current: cur, base, levels: want, of: slabs.length, status,
+      note: `${code} "${name}": ${curTxt} booked (last year ${byQty ? bq : "₹" + bv}) → "${status}" = ${want} of ${slabs.length} level(s)` + (need != null ? ` · next level needs ${byQty ? Math.ceil(need) : "₹" + need.toFixed(2)}` : "") };
+  }
+
+  async function growthCheck(b) {
+    const brand = b.brand, cat = String(b.category || "").trim();
+    const { q, shown } = await openAppReport("target", "Target vs Booking");
+    const cards = readReportCards();
+    const card = cards.find((c) => c.key === brand) || cards.find((c) => c.rows.some((r) => !r.total && r.cells[0] === cat));
+    const t = targetFor(brand, cat);
+    if (!t) { await leave(q); throw new StepFailed(`the target file has no ${brand} / ${cat} row for this retailer - Growth % needs last year's sales there`); }
+    const row = card?.rows.find((r) => !r.total && r.cells[0] === cat);
+    if (!row) { await leave(q); throw new StepFailed(`${shown} has no ${brand} / ${cat} row (rows only show for categories with a target)`); }
+    const col = (name) => card.head.findIndex((h) => h.toLowerCase().startsWith(name.toLowerCase()));
+    const gi = col("Growth"), ai = col("Amount"), qi = col("Qty"), li = col("LY Value");
+    const shownGrowth = gi >= 0 ? row.cells[gi] : null;
+    const lines = cartLines().filter((c) => c.p.Brand === brand && String(c.p.Category).trim() === cat);
+    const qty = lines.reduce((a, c) => a + c.qty, 0), amt = lines.reduce((a, c) => a + c.qty * (+c.p.MRP || 0), 0);
+    const ly = +t.LYSalesValue || 0;
+    const want = ly ? (((amt - ly) / ly) * 100).toFixed(2) : "-";
+    await leave(q);
+    if (gi < 0) throw new StepFailed(`${shown} has no Growth % column (it only shows when last year's sales value isn't 0)`);
+    if (qi >= 0 && num(row.cells[qi]) !== qty) throw new StepFailed(`${brand} / ${cat}: the report shows ${row.cells[qi]} pcs, the cart has ${qty}`);
+    if (ai >= 0 && Math.abs((num(row.cells[ai]) ?? -1) - amt) > 0.5) throw new StepFailed(`${brand} / ${cat}: the report shows amount ${row.cells[ai]}, the cart is worth ₹${amt} at MRP`);
+    if (li >= 0 && Math.abs((num(row.cells[li]) ?? -1) - ly) > 0.5) throw new StepFailed(`${brand} / ${cat}: the report shows last year ${row.cells[li]}, the target file has ₹${ly}`);
+    if (String(shownGrowth) !== want && Math.abs((num(shownGrowth) ?? 1e9) - (num(want) ?? -1e9)) > 0.005) throw new StepFailed(`${brand} / ${cat}: Growth % shows ${shownGrowth}, should be ${want} ((₹${amt} − ₹${ly}) ÷ ₹${ly} × 100)`);
+    const exp = String(b.expect ?? "").trim();
+    if (exp && !/work/i.test(exp) && Math.abs((num(shownGrowth) ?? 1e9) - (num(exp) ?? -1e9)) > 0.005) throw new StepFailed(`${brand} / ${cat}: Growth % shows ${shownGrowth}, the test expected ${exp}`);
+    return { report: shown, brand, category: cat, qty, amount: amt, last_year: ly, growth: shownGrowth,
+      note: `${brand} / ${cat}: ${qty} pcs = ₹${amt} at MRP vs last year ₹${ly} → Growth ${shownGrowth}% = (${amt} − ${ly}) ÷ ${ly} × 100` };
+  }
+
+  async function wspCheck(b) {
+    const { q, shown } = await openAppReport("wsp", "WSP");
+    const cards = readReportCards(), lines = cartLines();
+    if (!lines.length) { await leave(q); throw new StepFailed("nothing booked - the WSP report needs a cart"); }
+    const groups = {};   // brand | category | MRP -> qty, WSP
+    for (const c of lines) {
+      const k = `${String(c.p.Brand).trim()}|${String(c.p.Category).trim()}|${Math.trunc(+c.p.MRP || 0)}`;
+      (groups[k] ||= { qty: 0, wsp: c.p.WSP, mrp: +c.p.MRP || 0 }).qty += c.qty;
+    }
+    const bad = [], seen = [];
+    let totalWant = 0, totalShown = 0;
+    for (const card of cards) {
+      const ci = card.head.findIndex((h) => /^category/i.test(h)), mi = card.head.findIndex((h) => /^mrp/i.test(h)), wi = card.head.findIndex((h) => /^wsp/i.test(h)), qi = card.head.findIndex((h) => /^qty/i.test(h));
+      for (const r of card.rows) {
+        if (r.total) { if (wi >= 0) totalShown += num(r.cells[wi + (r.cells.length - card.head.length)]) || 0; continue; }
+        const k = `${card.key}|${r.cells[ci]}|${Math.trunc(num(r.cells[mi]) || 0)}`, g = groups[k];
+        const w = num(r.cells[wi]), n = num(r.cells[qi]);
+        if (!g) { if (n) bad.push(`${k.replace(/\|/g, " / ")} shows ${n} pcs but nothing like it is in the cart`); continue; }
+        seen.push(k);
+        if (n !== g.qty) bad.push(`${k.replace(/\|/g, " / ")}: ${n} pcs shown, cart has ${g.qty}`);
+        if (Math.abs((w ?? -1) - (+g.wsp || 0)) > 0.005) bad.push(`${k.replace(/\|/g, " / ")}: WSP ${r.cells[wi]} shown, the server's price for this retailer is ${g.wsp}`);
+        if (b.pct > 0 && Math.abs((w ?? -1) - g.mrp * b.pct / 100) > 0.011) bad.push(`${k.replace(/\|/g, " / ")}: WSP ${w} is ${(w / g.mrp * 100).toFixed(1)}% of MRP ${g.mrp}, the test expected ${b.pct}%`);
+        totalWant += g.qty * (+g.wsp || 0);
+      }
+    }
+    const missing = Object.keys(groups).filter((k) => !seen.includes(k));
+    await leave(q);
+    if (missing.length) bad.push(`not in the report: ${missing.map((k) => k.replace(/\|/g, " / ")).join(", ")}`);
+    if (b.pct > 0 && Object.values(groups).some((g) => !(+g.wsp > 0))) bad.push("WSP is 0 - this retailer's Country has no C1-C10 price in the product master");
+    if (bad.length) throw new StepFailed(bad.slice(0, 3).join("; "));
+    const ex = Object.entries(groups).slice(0, 3).map(([k, g]) => `${k.split("|").slice(0, 2).join(" / ")} MRP ${g.mrp} → WSP ${g.wsp} (${(g.wsp / g.mrp * 100).toFixed(1)}%) × ${g.qty}`);
+    return { report: shown, rows: seen.length, wsp_value: Math.round(totalWant * 100) / 100, note: `${ex.join(" · ")} · total WSP value ₹${totalWant.toFixed(2)}` };
   }
 
   // Reports > Size Wise > tap a size > tick options > Edit Size > (Double/Triple Digit) > type > Save Changes,
@@ -1093,6 +1246,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         return { retailer: who.code, app, portal: q, note: `${who.code}: ${how} ${app} pcs = Live Orders ${q} pcs` };
       }); break;
       case "app_report": await step(name, () => appReport(b)); break;
+      case "qps_check": await step(name, () => qpsCheck(b)); break;
+      case "growth_check": await step(name, () => growthCheck(b)); break;
+      case "wsp_check": await step(name, () => wspCheck(b)); break;
       case "app_edit_size": await step(name, () => editSize(b)); break;
       case "add_retailer": await step(name, () => addRetailer(b)); break;
       case "multi_book": await step(name, () => multiBook(b)); break;

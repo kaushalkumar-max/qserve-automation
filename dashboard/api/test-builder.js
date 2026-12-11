@@ -7,7 +7,7 @@ const BLOCKS = `
 login                      - log in with the retailer from the login QR. Can be used again later in the test
                              (e.g. after confirm or logout) - the cart then shows what the server kept.
 empty_cart                 - remove everything already in the cart (use right after login before booking)
-book {brand, options, sizes, pcs, sets}
+book {brand, category, options, sizes, pcs, sets}
                            - open a brand and book options one by one. brand: Men | Women | Collection.
                              options 1-300 (how many different products), sizes 1-6 (how many sizes to fill on each;
                              use 6 for "all sizes" - only the sizes a product really has get filled),
@@ -57,6 +57,17 @@ app_edit_size {report, size, options, value}
                              ratio > Save Changes; then checks the cart and the report. report: Size at Category | Size at Fit.
                              size: e.g. "M", "32" ("" = the first size shown). options: how many to tick (0 = all).
                              value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).
+QPS / Growth % / WSP reports (set up on debug for brand Collection = Mufti; retailers 1101 = WSP C1 40% of MRP,
+1102 = C2 42%, 1103 = C3 45%, 1105 = C5 50%; schemes QPS4 T-Shirt qty 10/40 +10%, QPS3 Jacket qty 20/60 +15%,
+QPS5 Shirt qty 30 +20%, QPS2 Bottoms value ₹20000 +10%; last year per retailer: T-Shirt 10 pcs ₹7990, Jacket 20 ₹59980,
+Shirt 20 ₹29980, Bottoms 8 ₹15992). book's "category" books only that category of the brand (e.g. T-Shirt).
+qps_check {scheme, levels}  - open the QPS report and check the scheme's card: levels reached (-1 = work it out from the
+                             server's levels, the target file and the cart), current quantity/value.
+growth_check {brand, category, expect}
+                           - Target vs Booking report: Growth % for that brand/category = (booked qty × MRP − last year's
+                             value) ÷ last year's value × 100; expect = a fixed % to check too, or "work it out".
+wsp_check {pct}            - WSP report: every row's WSP is this retailer's price (its Country's C column), qty matches the
+                             cart; pct = WSP as % of MRP to check too (0 = don't).
 Multi-retailer (several Booking retailers logged in together in one app session, max 6):
 add_retailer {name}        - create a new Booking retailer in the portal and add it in the app (menu > Add Retailers >
                              + Add Retailer). Needs login first. One add_retailer per extra retailer (6 in total = login + 5).
