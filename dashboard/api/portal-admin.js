@@ -121,6 +121,11 @@ async function uploadFile(s, path, filename, buf) {
   const fd = new FormData();
   fd.append("file", new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename);
   const r = await s.go(path, { method: "POST", body: fd });
+  if (r.status === 302 || r.status === 301) {   // accepted: the portal redirects back to the upload page, which shows the message
+    const loc = r.headers.get("location") || "";
+    const back = await s.html(loc.startsWith("http") ? new URL(loc).pathname + new URL(loc).search : loc || path.replace(/\/Upload([A-Z]\w+)$/, "/$1"));
+    return pageMessage(back.body) || "accepted";
+  }
   const body = await r.text();
   const msg = pageMessage(body);
   if (r.status >= 400) throw new Error(`The portal refused ${filename} (${r.status}): ${msg.slice(0, 200)}`);
@@ -183,7 +188,8 @@ async function setCountry(s, b) {
   const file = `Retailer_${r.code}_${country}_${Date.now().toString(36)}.xlsx`;
   const msg = await uploadFile(s, "/DataUpload/Upload/UploadRetailer", file, xlsx(RETAILER_HEAD, [RETAILER_HEAD.map((h) => row[h] ?? "")],
     ["Retailer Code", "Retailer Type", "Retailer Name", "CSA Code", "Region", "Channel", "Email", "ASM Email Id"]));
-  if (!/Checks Passed/i.test(msg)) throw new Error(`The portal did not accept ${file}: ${msg.slice(0, 200)}`);
+  // the log on the upload page is the real answer (Prelim... / Insertion...): the test polls it with upload_status
+  if (/error|invalid|missing|mandatory|failed/i.test(msg) && !/Checks Passed/i.test(msg)) throw new Error(`The portal did not accept ${file}: ${msg.slice(0, 200)}`);
   return { retailer: r.code, country, file, message: msg.slice(0, 200) };
 }
 async function uploadStatus(s, b) {
