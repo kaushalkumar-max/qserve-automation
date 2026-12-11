@@ -344,7 +344,7 @@ function renderLive() {
 function renderResult(r) {
   const b = r.qty_before, a = r.qty_after;
   const warn = (r.notes || []).map((n) => `<div class="warn">⚠ <span>${esc(n)}</span></div>`).join("");
-  const calls = (r.api_calls || []).map((c) => `<span class="call ${c.status >= 400 ? "bad" : "ok"}" ${c.fixed ? 'title="Sent as POST by the dashboard - the simulator page itself sends GET"' : ""}>${esc(c.method)} ${esc(c.path.replace("/api/", ""))} ${c.status}${c.ms != null ? ` · ${c.ms >= 1000 ? (c.ms / 1000).toFixed(1) + "s" : c.ms + "ms"}` : ""}${/-\d+$/.test(c.result || "") ? ` · ${esc(c.result.match(/(\d+)$/)[1])}` : ""}${c.fixed ? " ✱" : ""}</span>`).join("");
+  const calls = (r.api_calls || []).map((c) => `<span class="call ${c.pending ? "wait" : c.error || c.status >= 400 ? "bad" : "ok"}" ${c.pending ? 'title="Still waiting for the server when the test ended"' : ""} ${c.fixed ? 'title="Sent as POST by the dashboard - the simulator page itself sends GET"' : ""}>${esc(c.method)} ${esc(c.path.replace("/api/", ""))} ${c.pending ? "no answer" : c.error ? "ERR" : c.status}${c.ms != null ? ` · ${c.ms >= 1000 ? (c.ms / 1000).toFixed(1) + "s" : c.ms + "ms"}` : ""}${/-\d+$/.test(c.result || "") ? ` · ${esc(c.result.match(/(\d+)$/)[1])}` : ""}${c.fixed ? " ✱" : ""}</span>`).join("");
   return `<div class="result">
     <div class="res-h"><span class="msg">${dur(r.duration_seconds)} · ${new Date(r.created_at).toLocaleString()} · retailer ${esc(r.retailer_code || "")}</span></div>
     ${renderPortal(r)}

@@ -6,7 +6,7 @@
 export class StepFailed extends Error {}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const APP_VERSION_API = 809023;
-const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3})\b(?:\s+(\d+)\s*ms)?/;   // tag may end in a retailer code (CONFIRM-77710); then status, time
+const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3}\b|ERR|…)(?:\s+(\d+)\s*ms)?/;   // tag may end in a retailer code (CONFIRM-77710); status (ERR = network error, … = no answer yet); time
 
 // ---------- QArt API (read what reached the server) ----------
 async function api(path, opts = {}) {
@@ -130,16 +130,22 @@ export function driver(frame, { appVersion = "" } = {}) {
       }
     }
   }
-  async function syncAndWait(s = 30) {
+  // Sync now, then wait until the server has every line. A background auto-sync that was already running can finish
+  // first and log "saved N line(s)" for only the lines it took - that must not count as this sync being done.
+  async function syncAndWait(s = 60) {
+    const W = frame.contentWindow;
+    const dirty = () => (typeof W.dirtyItems === "function" ? W.dirtyItems().length : 0);
     const before = log().filter((l) => l.includes("line(s), token")).length;
     await click("[onclick^='syncCart(']");
     const end = Date.now() + s * 1000;
     while (Date.now() < end) {
-      const n = log().filter((l) => l.includes("line(s), token"));
-      if (n.length > before) return n[0].split("·").slice(1).join("·").trim();
+      if (dirty() === 0) {
+        const n = log().filter((l) => l.includes("line(s), token"));
+        return n.length > before ? n[0].split("·").slice(1).join("·").trim() : "nothing left to send";
+      }
       await sleep(500);
     }
-    throw new StepFailed("no save confirmation in the API log after Sync now");
+    throw new StepFailed(`${dirty()} line(s) still not saved on the server ${s}s after Sync now`);
   }
   async function emptyCart() {
     if ((await cartTotals()).qty === 0) return "cart already empty";
@@ -342,7 +348,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     guardDialogs();
     // like a careful user: send unsynced changes first (otherwise the app asks to discard them)
     const pend = frame.contentWindow.dirtyItems?.().length || 0;
-    if (pend) { await cartTotals(); await syncAndWait(Math.max(30, Math.ceil(pend / 4))); }
+    if (pend) { await cartTotals(); await syncAndWait(Math.max(60, Math.ceil(pend / 4))); }
     const seen = dialogs.length;
     // the app has no Logout button outside the "submitted" screen; the simulator's own logout does the same clean-up
     if (all("[onclick='doLogout()']").some(visible)) await click("[onclick='doLogout()']");
@@ -354,7 +360,7 @@ export function driver(frame, { appVersion = "" } = {}) {
 
   function apiCalls() {
     return log().slice().reverse().map((l) => l.replace(/\s+/g, " ").match(API_LINE))
-      .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: +m[4], ...(m[5] ? { ms: +m[5] } : {}) }));
+      .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: /^\d/.test(m[4]) ? +m[4] : 0, ...(m[4] === "…" ? { pending: true } : m[4] === "ERR" ? { error: true } : {}), ...(m[5] ? { ms: +m[5] } : {}) }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
     emptyCart, openBrand, brandName, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
