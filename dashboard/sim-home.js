@@ -266,8 +266,11 @@
       '</div></div></div>';
   }
 
+  // a failed catalogue download leaves no product list: show the screens empty instead of crashing on the loading screen
   var prevRender = render;
   window.render = function () {
+    if (S.session && !Array.isArray(S.products)) S.products = [];
+    if (S.session && !S.prodByOption) S.prodByOption = {};
     if (S.screen === "login") {
       var keep = { c: (document.getElementById("inCode") || {}).value || "", p: (document.getElementById("inPass") || {}).value || "" };
       document.getElementById("screen").innerHTML = vLoginPage() + '<div id="toast"></div>';
@@ -284,6 +287,22 @@
     document.getElementById("screen").innerHTML = html + '<div id="toast"></div>';
     var pg = document.getElementById("qhPager"); if (pg && H.page) pg.scrollLeft = H.page * pg.clientWidth;
   };
+  // errors without a server message (network drop, timeout) showed as "Unknown error": show what actually failed
+  var prevErr = errMsg;
+  window.errMsg = function (x) { var m = prevErr(x); return m === "Unknown error" && x && x.message ? x.message : m; };
+  // the catalogue is ~7 MB: on a network-level failure try once more before giving up
+  var prevApi = api;
+  window.api = async function (method, path) {
+    try { return await prevApi.apply(this, arguments); }
+    catch (x) {
+      if (!/GetProductsWithSizes/.test(path) || (x && x.payload != null)) throw x;
+      logInfo("Catalog download failed (" + (x && x.message || x) + ") - retrying once");
+      await new Promise(function (r) { setTimeout(r, 1500); });
+      try { return await prevApi.apply(this, arguments); }
+      catch (y) { if (y && y.payload == null) throw { payload: "Catalog download failed: " + (y && y.message || "network error") + ". Use Refresh in the menu to try again." }; throw y; }
+    }
+  };
+
   var prevLogout = doLogout;
   window.doLogout = function () { H.order = []; H.store = {}; return prevLogout.apply(this, arguments); };
 
