@@ -6,7 +6,7 @@
 export class StepFailed extends Error {}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const APP_VERSION_API = 809023;
-const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3})\b/;   // tag may end in a retailer code (CONFIRM-77710)
+const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3})\b(?:\s+(\d+)\s*ms)?/;   // tag may end in a retailer code (CONFIRM-77710); then status, time
 
 // ---------- QArt API (read what reached the server) ----------
 async function api(path, opts = {}) {
@@ -354,7 +354,7 @@ export function driver(frame, { appVersion = "" } = {}) {
 
   function apiCalls() {
     return log().slice().reverse().map((l) => l.replace(/\s+/g, " ").match(API_LINE))
-      .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: +m[4] }));
+      .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: +m[4], ...(m[5] ? { ms: +m[5] } : {}) }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
     emptyCart, openBrand, brandName, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
