@@ -541,6 +541,8 @@ async function runOne(c, batch, q, appVersion) {
     duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null, retailer_code: who.code,
     qty_after: after, portal_after: portalAfter, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
   });
+  // pass or fail, leave the simulator on the login screen for the next run (a failed run would leave it on the cart)
+  try { await d.load(); fitSim(); } catch { /* the next run loads it anyway */ }
   await loadRuns(); renderRuns(); await refreshRun(true);
 }
 

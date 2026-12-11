@@ -6,7 +6,7 @@ let cachedModel = process.env.GEMINI_MODEL || null;
 const BLOCKS = `
 login                      - log in with the retailer from the login QR. Can be used again later in the test
                              (e.g. after confirm or logout) - the cart then shows what the server kept.
-empty_cart                 - remove everything already in the cart and sync (use right after login before booking)
+empty_cart                 - remove everything already in the cart (use right after login before booking)
 book {brand, options, sizes, pcs, sets}
                            - open a brand and book options one by one. brand: Men | Women | Collection.
                              options 1-300 (how many different products), sizes 1-6 (how many sizes to fill on each;
@@ -14,14 +14,15 @@ book {brand, options, sizes, pcs, sets}
                              pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
                              Brand sizes: Men has 1645 options, Women 643, Collection 199.
 check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far.
-                             Right after a re-login that followed logout, it checks the server gave back exactly the cart
-                             the app had when it logged out ("check the server kept it", "cart should still have X").
+                             Right after a re-login it checks the cart the server gave back.
 remove {count, brand}      - remove (delete) options from the cart. count 1-300, or 0 = all of them.
                              brand: Men | Women | Collection | Any (Any = whichever are on top of the cart).
                              "delete the men options" -> brand Men; "delete everything" -> count 0, brand Any.
-sync                       - send the cart to the server ("Sync now")
-confirm                    - save, sign and confirm the order (the app then logs out by itself)
-logout                     - log out
+sync                       - only when the user asks: wait for the app's own auto-sync to send the cart (nothing is tapped)
+confirm                    - like a real user: cart SAVE > sign > Submit, wait however long the app takes, then the
+                             "submitted" screen's Logout. Any error pop-up while saving or logging out fails the test.
+logout                     - the app's only Logout is after Submit, so this is the same as confirm when the cart has
+                             something; with an empty cart the app is just closed. Never add sync before it.
 search {brand}             - search the brand's products by option code and check only matches show, then clear
 filter {brand}             - check the brand filter shows only that brand's products
 wait {seconds}             - wait (1-600 seconds)

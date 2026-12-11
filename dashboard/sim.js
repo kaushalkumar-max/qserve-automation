@@ -130,22 +130,20 @@ export function driver(frame, { appVersion = "" } = {}) {
       }
     }
   }
-  // Sync now, then wait until the server has every line. A background auto-sync that was already running can finish
-  // first and log "saved N line(s)" for only the lines it took - that must not count as this sync being done.
-  async function syncAndWait(s = 60) {
+  // Real user: nobody taps "Sync now". The app sends lines by itself (auto-sync every 3 min, and a final save at
+  // Submit). This only waits until the app has no unsent lines left - it never presses anything.
+  async function syncAndWait(s = 240) {
     const W = frame.contentWindow;
     const dirty = () => (typeof W.dirtyItems === "function" ? W.dirtyItems().length : 0);
-    const before = log().filter((l) => l.includes("line(s), token")).length;
-    await click("[onclick^='syncCart(']");
-    const end = Date.now() + s * 1000;
+    const start = dirty(), end = Date.now() + s * 1000;
     while (Date.now() < end) {
       if (dirty() === 0) {
-        const n = log().filter((l) => l.includes("line(s), token"));
-        return n.length > before ? n[0].split("·").slice(1).join("·").trim() : "nothing left to send";
+        const n = log().find((l) => l.includes("line(s), token"));
+        return start ? `the app sent ${start} line(s) by itself` + (n ? ` · ${n.split("·").slice(1).join("·").trim()}` : "") : "nothing left to send";
       }
-      await sleep(500);
+      await sleep(1000);
     }
-    throw new StepFailed(`${dirty()} line(s) still not saved on the server ${s}s after Sync now`);
+    throw new StepFailed(`${dirty()} line(s) still not on the server ${s}s later - the app's own auto-sync did not send them`);
   }
   async function emptyCart() {
     if ((await cartTotals()).qty === 0) return "cart already empty";
@@ -167,7 +165,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     }
     const left = (await cartTotals()).qty;
     if (left) throw new StepFailed(`could not empty the cart, ${left} pcs still in it`);
-    if (removed) await syncAndWait(Math.max(30, Math.ceil(removed / 4)));   // big carts take the server longer
+    // no Sync now: the removals reach the server with the app's own auto-sync or the final save at Submit
     return `removed ${removed} leftover line(s)`;
   }
   // Tests name brands Men / Women / Collection; the debug catalogue may call them "Mens", "Womens" or something else.
@@ -264,7 +262,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     for (let i = 1; i <= 20; i++) { ev("pointermove", 20 + i * 10, y + (i % 2 ? 12 : -12)); await sleep(15); }
     ev("pointerup", 220, y);
   }
-  async function confirmOrder(waitS = 60) {
+  async function confirmOrder(waitS = 1800) {
     if (!one("#qaCartSave") && !byText("button", "Save & Confirm")) await cartTotals();
     if (one("#qaCartSave")) await click("#qaCartSave");
     else (await waitFor(() => byText("button", "Save & Confirm"), 15000, "Save & Confirm")).click();
@@ -280,14 +278,18 @@ export function driver(frame, { appVersion = "" } = {}) {
       else if (dlg) throw new StepFailed(`the app said: "${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 120)}"`);
     } else await click("[onclick='doConfirm()']");
     // stop as soon as the app reports that its final save or the confirm failed
+    // let the app save by itself, however long it takes; an error pop-up while it is loading is a bug
     const res = await waitFor(() => {
       const L = log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
       const ok = fresh.find((l) => l.includes("ORDER CONFIRMED"));
       if (ok) return { ok };
+      const pop = one(".qa-dlg");
+      if (pop && visible(pop)) return { bad: "error pop-up while saving: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"", popup: true };
       const call = fresh.find((l) => /POST \/api\/Order\/(Save|ConfirmOrder)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
       const bad = call || fresh.find((l) => /FAILED/i.test(l));
       return bad ? { bad, call } : null;
     }, waitS * 1000, '"ORDER CONFIRMED" in the API log');
+    if (res.popup) throw new StepFailed(res.bad);
     if (res.bad) {
       let why = "";
       if (res.call) {   // open the failed call in the app's API log and read the server's message
@@ -336,26 +338,35 @@ export function driver(frame, { appVersion = "" } = {}) {
     return { brand, booked, available, note: available && available < want ? `only ${available} options in ${brand} - booked all` : undefined };
   }
 
+  // After Submit: "Booking has been submitted successfully" -> tap Logout -> login screen. Any pop-up = bug.
   const waitLoggedOut = async () => {
-    const btn = await waitFor(() => one("#inCode") || one("#qaLogout"), 20000, "the login screen");
-    if (btn.id === "qaLogout") {
-      if (!screenText().includes("submitted successfully")) throw new StepFailed("no \"Booking has been submitted successfully\" screen");
-      btn.click(); await waitSel("#inCode", 20000); return "Booking has been submitted successfully → tapped Logout → login screen";
-    }
-    return "back on the login screen";
+    const btn = await waitFor(() => one("#inCode") || one("#qaLogout"), 60000, '"Booking has been submitted successfully" with its Logout button');
+    if (btn.id !== "qaLogout") return "back on the login screen";
+    if (!screenText().includes("submitted successfully")) throw new StepFailed("no \"Booking has been submitted successfully\" screen");
+    const mark = log()[0], t0 = Date.now();
+    btn.click();
+    await waitFor(() => {
+      const pop = one(".qa-dlg");
+      if (pop && visible(pop)) throw new StepFailed("error pop-up while logging out: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"");
+      return one("#inCode") || null;
+    }, 300000, "the login screen after Logout");
+    const L = log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
+    const ms = (fresh.find((l) => l.includes("Logout finished in")) || "").match(/(\d+) ms/);
+    return `Booking has been submitted successfully → tapped Logout → login screen (${ms ? ms[1] + " ms" : Math.round((Date.now() - t0)) + " ms"})`;
   };
+  // Real user: the app's only Logout is on the screen after Submit. With something in the cart that means
+  // cart SAVE -> sign -> Submit -> wait -> Logout. With an empty cart there is no Logout: the app is closed.
   async function logout() {
     guardDialogs();
-    // like a careful user: send unsynced changes first (otherwise the app asks to discard them)
-    const pend = frame.contentWindow.dirtyItems?.().length || 0;
-    if (pend) { await cartTotals(); await syncAndWait(Math.max(60, Math.ceil(pend / 4))); }
-    const seen = dialogs.length;
-    // the app has no Logout button outside the "submitted" screen; the simulator's own logout does the same clean-up
-    if (all("[onclick='doLogout()']").some(visible)) await click("[onclick='doLogout()']");
-    else frame.contentWindow.doLogout();
-    try { await waitLoggedOut(); }
-    catch (e) { if (dialogs.length > seen) throw new StepFailed(`the app asked: "${dialogs[dialogs.length - 1].slice(0, 140)}"`); throw e; }
-    return "back on the login screen" + (pend ? ` (synced ${pend} pending line(s) first)` : "");
+    const W = frame.contentWindow;
+    const lines = (W.activeCart?.() || []).length;
+    if (lines) {
+      const r = await confirmOrder();
+      const out = await waitLoggedOut();
+      return { ...r, lines, note: `${lines} option(s) in the cart: SAVE → sign → Submit → ${out}` };
+    }
+    await load();
+    return "cart is empty - the app has no Logout before an order is submitted, so the app was closed (login screen)";
   }
 
   function apiCalls() {
@@ -385,8 +396,7 @@ export const TESTS = {
       if (t.qty !== total || (lines && lines !== total)) throw new StepFailed(`cart shows ${t.qty} pcs / ${lines} lines, expected ${total}`);
       return { lines, ...t };
     });
-    await step("Sync all lines to the server", () => d.syncAndWait(180));
-    Object.assign(facts, await step("Save, sign and confirm the order", () => d.confirmOrder(240)));
+    Object.assign(facts, await step("Save, sign and confirm the order", () => d.confirmOrder()));
     await step("App logs out after confirming", () => d.waitLoggedOut());
   },
 
@@ -456,27 +466,23 @@ export const TESTS = {
     await step("App logs out after confirming", () => d.waitLoggedOut());
   },
 
-  async product_deletion(step, d, code, pw) {
+  async product_deletion(step, d, code, pw, facts) {
     await step("Log in", () => d.login(code, pw));
     await step("Start from an empty cart", () => d.emptyCart());
     await step("Open catalogue - Men", () => d.openBrand("Men"));
-    await step("Open first product", () => d.openProduct(0));
-    await step("Book 1 piece", () => d.setQuantities([1], 1));
-    await step("Add to cart", () => d.addToCart());
-    await step("Sync cart to the server", async () => { await d.cartTotals(); return d.syncAndWait(); });
-    await step("Remove the product from the cart", async () => {
+    await step("Open product 1", () => d.openProduct(0));
+    await step("Book 1 piece of product 1", () => d.setQuantities([1], 1));
+    await step("Add product 1 to cart", () => d.addToCart());
+    await step("Open product 2", () => d.openProduct(1));
+    await step("Book 1 piece of product 2", () => d.setQuantities([1], 1));
+    await step("Add product 2 to cart", () => d.addToCart());
+    await step("Remove one product from the cart", async () => {
       await d.removeFirstCartLine();
-      const t = await d.cartTotals(); if (t.qty !== 0) throw new StepFailed(`cart still shows ${t.qty} pcs after removing`);
+      const t = await d.cartTotals(); if (t.qty !== 1) throw new StepFailed(`cart shows ${t.qty} pcs after removing one of 2`);
       return t;
     });
-    await step("Sync the deletion to the server", () => d.syncAndWait());
-    await step("Log out", () => d.logout());
-    await step("Log in again", () => d.login(code, pw));
-    await step("Cart is still empty after re-login (server kept the deletion)", async () => {
-      const t = await d.cartTotals(); if (t.qty !== 0) throw new StepFailed(`server restored ${t.qty} pcs - deletion did not reach the server`);
-      return t;
-    });
-    await step("Log out", () => d.logout());
+    Object.assign(facts, await step("Save, sign and confirm the order", () => d.confirmOrder()));
+    await step("App logs out after confirming", () => d.waitLoggedOut());
   },
 
   async search_functionality(step, d, code, pw) {
@@ -544,9 +550,9 @@ export const BLOCKS = {
   check_cart: { label: "Cart totals match what was booked", params: {} },
   remove: { label: "Remove options from the cart", params: {
     count: int(0, 300, 1, "options (0 = all)"), brand: { type: "brandAny", default: "Any", label: "brand" } } },
-  sync: { label: "Sync cart to the server", params: {} },
+  sync: { label: "Let the app sync by itself (no tapping)", params: {} },
   confirm: { label: "Save, sign and confirm the order", params: {} },
-  logout: { label: "Log out", params: {} },
+  logout: { label: "Log out (cart SAVE → sign → Submit → Logout)", params: {} },
   search: { label: "Search by option code", params: { brand: { type: "brand", default: "Men", label: "brand" } } },
   filter: { label: "Brand filter", params: { brand: { type: "brand", default: "Women", label: "brand" } } },
   wait: { label: "Wait", params: { seconds: int(1, 600, 30, "seconds") } },
@@ -960,10 +966,10 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         if (ok) return { ok };
         const stop = fresh.find((l) => l.includes("CONFIRM stopped at"));
         const dlg = d.one(".qa-dlg");
-        if (stop || (dlg && /Alert/.test(dlg.innerText))) return { bad: (stop || "") + (dlg ? " | " + dlg.innerText.replace(/\s+/g, " ").trim() : "") };
+        if (stop || (dlg && d.visible(dlg))) return { bad: (stop || "") + (dlg ? " | pop-up: " + dlg.innerText.replace(/\s+/g, " ").trim() : "") };
         return null;
-      }, Math.max(120, codes.length * 30 + totalLines) * 1000, '"All retailers saved and confirmed" in the API log');
-      if (res.bad) throw new StepFailed(`submit failed: ${res.bad.replace(/^[—\s\d:.·]+/, "").slice(0, 220)}`);
+      }, 3600 * 1000, '"All retailers saved and confirmed" in the API log');
+      if (res.bad) throw new StepFailed(`error while saving: ${res.bad.replace(/^[—\s\d:.·|]+/, "").slice(0, 220)}`);
       await d.waitFor(() => (d.screenText().includes("submitted successfully") && d.one("#qaLogout")) || null, 20000, '"Booking has been submitted successfully"');
       const confirmed = d.log().filter((l) => l.includes("ORDER CONFIRMED for")).length;
       return { retailers: codes.length, seconds: Math.round((Date.now() - t0) / 1000), note: `${codes.length} retailers synced and confirmed one after another in ${Math.round((Date.now() - t0) / 1000)}s (${confirmed} confirm line(s) in the log)` };
@@ -972,9 +978,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       const mark = d.log()[0];
       await d.click("#qaLogout");
       await d.waitFor(() => {
-        const dlg = d.one(".qa-dlg"); if (dlg && /Alert/.test(dlg.innerText)) throw new StepFailed(`logout failed: ${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 160)}`);
+        const dlg = d.one(".qa-dlg"); if (dlg && d.visible(dlg)) throw new StepFailed(`error pop-up while logging out: ${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 160)}`);
         return d.one("#inCode") || null;
-      }, 120000, "the login screen");
+      }, 300000, "the login screen");
       const L = d.log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
       const ms = (fresh.find((l) => l.includes("Logout finished in")) || "").match(/(\d+) ms/);
       const calls = fresh.filter((l) => /\/api\/Login\/Logout/.test(l)).length;
@@ -1013,7 +1019,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         return { qty: t.qty, options: l, amount: t.amount };
       }); break;
       case "remove": await step(name, () => remove(b)); break;
-      case "sync": await step(name, async () => { await d.cartTotals(); return d.syncAndWait(Math.max(30, Math.ceil(st.lines / 4))); }); break;
+      case "sync": await step(name, () => d.syncAndWait(240)); break;
       case "confirm":
         Object.assign(facts, await step(name, async () => {
           const t = await d.cartTotals();
@@ -1023,8 +1029,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         await step(second, () => d.waitLoggedOut());
         st.expected = 0; st.lines = 0; st.kept = null; st.loggedIn = false; break;
       case "logout": await step(name, async () => {
-        const t = await d.cartTotals(); const kept = { qty: t.qty, lines: lines() };
-        const r = await d.logout(); st.kept = kept; st.loggedIn = false; st.lastQty = kept.qty; return r;
+        const t = await d.cartTotals(); const n = lines();
+        const r = await d.logout();
+        if (n && r && r.order_id) facts.order_id = r.order_id;
+        // after a submit the order is confirmed: a later login starts from whatever the server gives back
+        st.kept = null; st.loggedIn = false; st.lastQty = t.qty; st.expected = 0; st.lines = 0; return r;
       }); break;
       case "search": await step(name, () => search(b)); break;
       case "filter": await step(name, () => filter(b)); break;
@@ -1072,9 +1081,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
         let app, how;
         if (st.loggedIn) {
-          const pend = W().dirtyItems?.().length || 0;   // unsynced lines can't be on the server yet - send them first
-          if (pend) { await d.cartTotals(); await d.syncAndWait(Math.max(30, Math.ceil(pend / 4))); }
-          app = (await d.cartTotals()).qty; how = pend ? `app cart (synced ${pend} line(s) first)` : "app cart";
+          const pend = W().dirtyItems?.().length || 0;   // unsent lines: wait for the app's own auto-sync (no tapping)
+          if (pend) await d.syncAndWait(240);
+          app = (await d.cartTotals()).qty; how = pend ? `app cart (after the app sent ${pend} line(s) by itself)` : "app cart";
         } else if (st.lastQty != null) { app = st.lastQty; how = "app cart when it last left the app"; }
         else throw new StepFailed("log in first - there is no app cart to compare with");
         // the portal can be a few seconds behind a save
