@@ -12,7 +12,7 @@
   var A = "/app-assets/";
   var PRIMARY = "#435972", SUB = "#E6E6FD", SUBW = "#F5F5FE", LINK = "#154CFF";
   var COLORS = ["#2A4671", "#1abc9c", "#f39c12", "#9b59b6", "#e74c3c"];
-  var H = { page: 0, search: "", summary: null, others: [], current: null, login: false, busy: "" };
+  var H = { page: 0, search: "", summary: null, order: [], store: {}, login: false, busy: "" };
 
   function cfg() { return (S.session && S.session.Config) || {}; }
   function so() { return cfg().AppSummaryOptions || {}; }
@@ -67,7 +67,7 @@
   function vHome() {
     var hideMRP = cfg().HideMRPInApp === true;
     var cards = hideMRP ? ["quantity", "width"] : ["quantity", "value", "width"];
-    var multi = cfg().Enable_Multiple_Product_Scanning === true && H.others.length === 0;
+    var multi = cfg().Enable_Multiple_Product_Scanning === true && !multi();
     var core = so().Core_Product_Summary === true;
     var coreQ = 0, coreOpt = 0, coreAll = S.products.filter(function (p) { return p.IsCore === true; }).length;
     activeCart().forEach(function (c) { var p = S.prodByOption[c.option]; if (p && p.IsCore === true) { coreQ += itemQty(c); coreOpt++; } });
@@ -129,19 +129,32 @@
         '</tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="qr-nodata"><img src="' + A + 'no_data.png" alt=""></div>') + '</div></div>';
   }
 
-  /* ---------------- Add Retailers (add_retailer.dart) ---------------- */
-  // every retailer keeps its own session + cart + catalogue; the one in S is the current one
-  function snap() { return { session: S.session, cart: S.cart, products: S.products, brands: S.brands, prodByOption: S.prodByOption }; }
-  function apply(x) { S.session = x.session; S.cart = x.cart; S.products = x.products; S.brands = x.brands; S.prodByOption = x.prodByOption; }
-  function list() { var cur = snap(); return [cur].concat(H.others); }
+  /* ---------------- Add Retailers (add_retailer.dart, multi_booking_bloc.dart, auth_bloc.dart) ---------------- */
+  // H.order: retailer codes in login order (the app's RetailerDatabase); H.store[code]: the ones not loaded in S.
+  // The current retailer always lives in S; tapping a card swaps it in without changing the order.
+  function snap() { return { session: S.session, cart: S.cart, products: S.products, brands: S.brands, prodByOption: S.prodByOption, syncToken: S.syncToken }; }
+  function apply(x) { S.session = x.session; S.cart = x.cart; S.products = x.products; S.brands = x.brands; S.prodByOption = x.prodByOption; S.syncToken = x.syncToken; }
+  function cur() { return S.session.RetailerCode; }
+  function multi() { return H.order.length > 1; }
+  function list() { if (!H.order.length) return [snap()]; var c = cur(); return H.order.map(function (k) { return k === c ? snap() : H.store[k]; }); }
+  function pill() { var p = document.getElementById("pillSession"); if (p) p.innerHTML = "Session: <b>#" + S.session.SessionId + " · " + esc(cur()) + "</b>"; }
+  // run fn with another retailer loaded in S (sync/confirm use S), then put the current one back
+  async function withRetailer(code, fn) {
+    var c = cur();
+    if (code === c) return fn();
+    H.store[c] = snap(); apply(H.store[code]);
+    try { return await fn(); }
+    finally { H.store[code] = snap(); apply(H.store[c]); delete H.store[c]; }
+  }
   function qtyOf(x) { return (x.cart || []).filter(function (c) { return !c.deleted; }).reduce(function (a, c) { return a + itemQty(c); }, 0); }
   function vRetailers() {
-    var cards = list().map(function (x, i) {
-      var cur = i === 0, code = x.session.RetailerCode, name = x.session.RetailerName || code;
-      return '<div class="qh-rcard' + (cur ? " cur" : "") + '" data-retailer="' + e(code) + '" onclick="qhome.switchTo(\'' + q(code) + '\')">' +
+    var c0 = cur();
+    var cards = list().map(function (x) {
+      var code = x.session.RetailerCode, isCur = code === c0, name = x.session.RetailerName || code;
+      return '<div class="qh-rcard' + (isCur ? " cur" : "") + '" data-retailer="' + e(code) + '" onclick="qhome.switchTo(\'' + q(code) + '\')">' +
         '<div class="qh-rtop"><span class="av">' + e(String(name).charAt(0)) + '</span><div><div class="n">' + e(name) + '</div><div class="c">' + e(code) + '</div>' +
         '<div class="t">Total Quantity: ' + qtyOf(x) + '</div></div></div>' +
-        (cur ? "" : '<div class="qh-rbot"><button onclick="event.stopPropagation();qhome.saveExit(\'' + q(code) + '\')"><img src="' + A + 'saveNExit.svg" alt=""><span>Save and Exit</span></button></div>') + '</div>';
+        (isCur ? "" : '<div class="qh-rbot"><button onclick="event.stopPropagation();qhome.saveExit(\'' + q(code) + '\')"><img src="' + A + 'saveNExit.svg" alt=""><span>Save and Exit</span></button></div>') + '</div>';
     }).join("");
     return '<div class="qa-page"><div class="qa-bar qh-rbar"><button class="qa-iconbtn" onclick="go(\'home\')">' +
       '<svg viewBox="0 0 24 24" width="24" height="24"><path fill="#fff" d="M17.51 3.87 15.73 2.1 5.84 12l9.9 9.9 1.77-1.77L9.38 12z"/></svg></button>' +
@@ -180,49 +193,64 @@
     multiScan: function () { qapp._dialog("", "Scan Multiple QR Code needs the phone camera. Use the scan button and type a code instead.", [["OK", null]]); },
     addOpen: function () { H.login = true; render(); var c = document.getElementById("qhCode"); if (c) c.focus(); },
     addClose: function () { H.login = false; render(); },
-    // LoginPage(addNewRetailer: true): log the second retailer in and keep both
+    // LoginPage(addNewRetailer: true) -> AuthBloc.performLogin(addRetailer: true)
     addLogin: async function () {
       var code = (document.getElementById("qhCode").value || "").trim(), pw = document.getElementById("qhPass").value || "";
       if (!code || !pw) { qapp._dialog("", "Enter retailer code and password", [["OK", null]]); return; }
-      if (list().some(function (x) { return x.session.RetailerCode === code; })) { qapp._dialog("", "Retailer already added", [["OK", null]]); return; }
+      if (rt() !== 1) { qapp._dialog("", "Another user is already logged in. Please logout first.", [["OK", null]]); return; }
+      if (list().some(function (x) { return x.session.RetailerCode === code; })) { qapp._dialog("", "Already logged in!", [["OK", null]]); return; }
+      if (list().length >= 6) { qapp._dialog("", "Maximum retailer logged in", [["OK", null]]); return; }
       H.login = false; H.busy = "Logging in..."; render();
       try {
         var res = await api("POST", "/api/Login/Login", { RetailerCode: code, Password: pw, DeviceTime: Date.now(), DeviceId: S.deviceId, AppVersion: S.appVersion }, "ADD-RETAILER");
         if (!res.RetailerCode) res.RetailerCode = code;
-        if (+res.RetailerType !== +S.session.RetailerType) throw { payload: "Only " + (rt() === 1 ? "Booking" : "the same type of") + " retailers can be added together" };
+        if (+res.RetailerType !== 1) throw { payload: "Only Booking retailer type allow for multi-retailer login." };
         var cat = await api("GET", "/api/Product/GetProductsWithSizes?retailerCode=" + encodeURIComponent(code), null, "ADD-RETAILER-CATALOG");
         var byOpt = {}; (cat.Products || []).forEach(function (p) { byOpt[p.Option] = p; });
-        H.others.push({ session: res, cart: pastToCart(res.PastOrders), products: cat.Products || [], brands: (cat.Brands || []).map(function (b) { return b.Name; }).filter(Boolean), prodByOption: byOpt });
-        logInfo("Add Retailer: " + code + " logged in (" + (res.PastOrders || []).length + " past line(s)) - tap its card to book for it");
-      } catch (err) { H.busy = ""; render(); qapp._dialog("", errMsg(err) || "Login failed", [["OK", null]]); return; }
+        if (!H.order.length) H.order = [cur()];
+        H.order.push(code);
+        H.store[code] = { session: res, cart: pastToCart(res.PastOrders), products: cat.Products || [], brands: (cat.Brands || []).map(function (b) { return b.Name; }).filter(Boolean), prodByOption: byOpt, syncToken: null };
+        logInfo("Add Retailer: " + code + " logged in (" + (res.PastOrders || []).length + " past line(s)) - " + H.order.length + " retailers, booking sheet now books for all");
+      } catch (err) { H.busy = ""; render(); qapp._dialog("", e(errMsg(err) || "Login failed"), [["OK", null]]); return; }
       H.busy = ""; render();
     },
-    // tap a card: it becomes the current retailer (booking, cart and Save go to it)
+    // tap a card: it becomes the current retailer (cart, reports, Remark go to it); the list order stays
     switchTo: function (code) {
-      if (S.session.RetailerCode === code) return;
-      var i = H.others.findIndex(function (x) { return x.session.RetailerCode === code; }); if (i < 0) return;
-      var next = H.others.splice(i, 1)[0];
-      H.others.unshift(snap()); apply(next);
-      document.getElementById("pillSession").innerHTML = "Session: <b>#" + S.session.SessionId + " · " + esc(code) + "</b>";
-      logInfo("Current retailer: " + code);
-      render();
+      if (cur() === code || !H.store[code]) return;
+      H.store[cur()] = snap(); apply(H.store[code]); delete H.store[code];
+      pill(); logInfo("Current retailer: " + code); render();
     },
-    // Save and Exit: send that retailer's lines, confirm its order (no signature), drop it from the list
+    // Save and Exit: confirmOrderMultiRetailer(retailer, "") - sync its lines, confirm with no signature, drop it from the list
     saveExit: async function (code) {
-      var i = H.others.findIndex(function (x) { return x.session.RetailerCode === code; }); if (i < 0) return;
+      if (!H.store[code]) return;
       if (!S.online) { qapp._dialog("No Internet Connection", "Please check your connection and try again.", [["OK", null]]); return; }
-      var cur = snap(), tgt = H.others[i];
       H.busy = "Saving..."; render();
       try {
-        apply(tgt);
-        tgt.cart.forEach(function (c) { c.dirty = true; });
-        var ok = await syncCart("SAVE-EXIT");
-        if (!ok) throw { payload: "Could not save " + code + "'s lines" };
-        await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: tgt.session.SessionId, DeviceTime: Date.now(), Name: tgt.session.RetailerName || code, Signature: "", MustBuySkipReason: "" }, "SAVE-EXIT");
-        apply(cur); H.others.splice(i, 1); H.busy = ""; render(); qapp.toast("Order Saved Successfully");
-      } catch (err) { apply(cur); H.busy = ""; render(); qapp._dialog("", errMsg(err) || "Failed", [["OK", null]]); }
+        await withRetailer(code, async function () {
+          S.cart.forEach(function (c) { c.dirty = true; });
+          if (!(await syncCart("SAVE-EXIT " + code))) throw { payload: "Unable to sync orders. Please try again." };
+          await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: S.session.SessionId, DeviceTime: Date.now(), Name: S.session.RetailerName || code, Signature: "", MustBuySkipReason: "" }, "SAVE-EXIT " + code);
+          S.cart = []; saveCartLocal();
+        });
+        H.order = H.order.filter(function (k) { return k !== code; }); delete H.store[code];
+        if (H.order.length < 2) H.order = [];
+        H.busy = ""; render(); qapp.toast("Order Saved Successfully");
+      } catch (err) { H.busy = ""; render(); qapp._dialog("", e(errMsg(err) || "Failed"), [["OK", null]]); }
     },
-    retailers: function () { return list().map(function (x) { return { code: x.session.RetailerCode, qty: qtyOf(x) }; }); }
+    retailers: function () { return list().map(function (x) { return { code: x.session.RetailerCode, qty: qtyOf(x) }; }); },
+    count: function () { return list().length; },
+    // for the multi-retailer booking sheet (sim-booking.js)
+    _all: function () { return list().map(function (x) { return { code: x.session.RetailerCode, name: x.session.RetailerName || x.session.RetailerCode, cart: x.cart }; }); },
+    _putLine: function (code, option, d, deleted) {
+      var isCur = code === cur(), st = isCur ? null : H.store[code]; if (!isCur && !st) return;
+      var cart = isCur ? S.cart : st.cart;
+      var c = cart.filter(function (x) { return x.option === option && !x.deleted; })[0];
+      if (c) { c.ratios = d.ratios; c.months = d.months; c.remark = d.remark; c.dirty = true; if (deleted) c.deleted = true; }
+      else if (!deleted) cart.push({ guid: uuid(), option: option, ratios: d.ratios, months: d.months, rating: "", remark: d.remark, deleted: false, dirty: true });
+      if (isCur) saveCartLocal(); else try { localStorage.setItem("sim.cart." + code, JSON.stringify(cart)); } catch (x) { }
+    },
+    // after_confirmation_page Logout: one Logout call per retailer
+    _logoutAll: async function () { var codes = H.order.slice(); for (var i = 0; i < codes.length; i++) await withRetailer(codes[i], function () { return api("GET", "/api/Login/Logout?retailerCode=" + encodeURIComponent(codes[i]), null, "LOGOUT " + codes[i]); }); }
   };
 
   /* ---------------- login (login_page.dart, Retailer Code + Password only) ---------------- */
@@ -257,7 +285,38 @@
     var pg = document.getElementById("qhPager"); if (pg && H.page) pg.scrollLeft = H.page * pg.clientWidth;
   };
   var prevLogout = doLogout;
-  window.doLogout = function () { H.others = []; return prevLogout.apply(this, arguments); };
+  window.doLogout = function () { H.order = []; H.store = {}; return prevLogout.apply(this, arguments); };
+
+  // OrderBloc.confirmOrder with several retailers: for each one in order, sync its lines then ConfirmOrder with the
+  // same signature; stop at the first error (retailers already confirmed keep an empty cart); all done -> submitted screen
+  var prevConfirm = doConfirm;
+  window.doConfirm = async function () {
+    if (!multi() || rt() !== 1) return prevConfirm.apply(this, arguments);
+    if (!S.online) { toast("No Internet Connection", true); return; }
+    var sig = sigDataUrl() || null, codes = H.order.slice(), t0 = performance.now(), done = 0;
+    setBusy(true);
+    try {
+      for (var i = 0; i < codes.length; i++) {
+        var code = codes[i];
+        await withRetailer(code, async function () {
+          S.cart.forEach(function (c) { c.dirty = true; });
+          if (!(await syncCart("FINAL-SAVE " + code))) throw { payload: "Unable to sync orders. Please try again." };
+          var res = await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: code, SessionId: S.session.SessionId, DeviceTime: Date.now(), Name: S.session.RetailerName || code, Signature: sig, MustBuySkipReason: "" }, "CONFIRM " + code);
+          S.cart = []; saveCartLocal();   // OrderDatabase().removeRetailerOrders
+          logInfo("ORDER CONFIRMED for " + code + " - " + ((res && res.Response) || "ok"));
+        });
+        done++;
+      }
+    } catch (err) {
+      setBusy(false);
+      logInfo("CONFIRM stopped at " + codes[done] + " after " + done + "/" + codes.length + " retailer(s): " + errMsg(err));
+      toast(codes[done] + ": " + (errMsg(err) || "Confirm failed"), true); return;
+    }
+    setBusy(false);
+    logInfo("All " + codes.length + " retailers saved and confirmed in " + Math.round(performance.now() - t0) + " ms");
+    S.confirmedMsg = "Order confirmed for " + codes.length + " retailers";
+    S.screen = "done"; render();
+  };
 
   var css = document.createElement("style");
   css.textContent =

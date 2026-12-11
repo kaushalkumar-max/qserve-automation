@@ -20,7 +20,7 @@
   window.__qapp = true;
 
   var A = "/app-assets/";
-  var PRIMARY = "#435972", SUB = "#E6E6FD", LINK = "#154CFF", GREY = "#6F6B6B", BG = "#FAFAFA";
+  var PRIMARY = "#435972", SUB = "#E6E6FD", LINK = "#154CFF", GREY = "#6F6B6B", BG = "#FAFAFA", SUBW = "#F5F5FE";
   var B = { sheet: false, vals: {}, months: {}, remark: "", tab: 0, dlg: null, toast: null, cartDet: null, page: 0, drawer: false, collapsed: {} };
   function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
   B.dbl = ls("qapp.doubleDigit") === "1"; B.tri = ls("qapp.tripleDigit") === "1";
@@ -113,7 +113,7 @@
       (p.Description ? '<div class="qa-card qa-desc"><div class="g">Product Description</div><div class="v">' + e(p.Description) + '</div></div>' : "") +
       '<div style="height:90px"></div></div>' +
       '<button class="qa-fab" onclick="qapp.home()" aria-label="Home">' + ICON.home + '</button>' +
-      (B.sheet ? vSheet(p) : "") + overlays() + '</div>';
+      (B.sheet ? (B.mr ? vMultiSheet(p) : vSheet(p)) : "") + overlays() + '</div>';
     return html;
   }
 
@@ -153,6 +153,69 @@
       '<div class="qa-addrow"><div class="qa-tot"><span>Total:</span><b id="qaTotal">' + lq + '</b></div>' +
       '<button class="qa-add" id="qaAdd" onclick="qapp.add()">' + '<img src="' + A + 'add_to_cart.svg" alt="">' + '<span>Add to cart</span></button></div>' +
       '<div style="height:20px"></div></div></div>';
+  }
+
+
+  /* ---------------- multi-retailer size sheet (multi_booking_size_modal.dart, multi_booking_bloc.dart) ---------------- */
+  // shown when more than one retailer is logged in: one column of sizes and one set of month pills per retailer
+  function multiOn() { return booking() && window.qhome && qhome.count() > 1; }
+  function prefKeyFor(code, p, size) { return "qapp.ratio." + code + "." + p.Brand + "-" + p.Category + "-" + size; }
+  function mQty(r) { var t = 0; for (var k in r.vals) t += ratioOf(r.vals[k]); return t * sum(r.months); }
+  function loadMulti() {
+    var p = prod(); if (!p) return;
+    B.mr = qhome._all().map(function (x) {
+      var c = (x.cart || []).filter(function (l) { return l.option === p.Option && !l.deleted; })[0];
+      var r = { code: x.code, name: x.name, vals: {}, months: {}, remark: c ? c.remark || "" : "" };
+      sizesOf(p).forEach(function (s) { var v = c ? +c.ratios[s.size] || 0 : 0; r.vals[s.size] = v ? String(v) : ""; });
+      monthsOf(p).forEach(function (m) { r.months[m] = c ? +c.months[m] || 0 : 0; });
+      return r;
+    });
+    // prefillRatios(): per retailer, only when that retailer has nothing booked for this option
+    if (prefillOn() && p.Deactivated !== true) B.mr.forEach(function (r) {
+      if (mQty(r) !== 0) return;
+      sizesOf(p).forEach(function (s) { var v = ls(prefKeyFor(r.code, p, s.size)); if (v != null && v !== "null" && v !== "0" && v !== "" && !s.dis) r.vals[s.size] = v; });
+    });
+  }
+  function vMultiSheet(p) {
+    var sz = sizesOf(p), dead = p.Deactivated === true;
+    var head = '<tr><th class="h">Size</th>' + B.mr.map(function (r) { return '<th><div>' + e(r.code) + '</div><small>' + e(r.name) + '</small></th>'; }).join("") + '</tr>';
+    var rows = sz.map(function (s, i) {
+      var dis = dead || s.dis;
+      return '<tr><td class="h">' + e(s.size) + '</td>' + B.mr.map(function (r, ri) {
+        return '<td' + (dis ? ' class="dis"' : "") + '><input class="qa-mi" data-r="' + ri + '" data-i="' + i + '" data-size="' + e(s.size) + '" inputmode="numeric" maxlength="' + mode() + '"' +
+          ' value="' + e(r.vals[s.size] || "") + '"' + (dis ? " disabled" : "") + ' onfocus="this.select()" oninput="qapp.mTyped(this)"></td>';
+      }).join("") + '</tr>';
+    }).join("");
+    var tot = '<tr><td class="h p">Total</td>' + B.mr.map(function (r, ri) { return '<td class="qa-mtot" data-r="' + ri + '">' + mQty(r) + '</td>'; }).join("") + '</tr>';
+    var months = monthsOf(p).map(function (m) {
+      return '<div class="qa-mmrow"><span class="qa-mchip">' + e(m) + '</span>' + B.mr.map(function (r, ri) {
+        return '<div class="qa-mbox" data-r="' + ri + '" data-month="' + e(m) + '"><button class="qa-mplus" data-r="' + ri + '" data-month="' + e(m) + '" onclick="qapp.mMonth(' + ri + ',\'' + q(m) + '\',1)">' + ICON.plus + '</button>' +
+          '<b class="qa-sets">' + (r.months[m] || 0) + '</b><button class="qa-mminus" data-r="' + ri + '" data-month="' + e(m) + '" onclick="qapp.mMonth(' + ri + ',\'' + q(m) + '\',-1)">' + ICON.minus + '</button></div>';
+      }).join("") + '</div>';
+    }).join("");
+    return '<div class="qa-scrim" id="qaSheetScrim" onclick="qapp.closeSheet()"></div>' +
+      '<div class="qa-sheet qa-msheet" id="qaSheet" data-multi="' + B.mr.length + '"><div class="qa-handle"></div><div class="qa-sheet-in">' +
+      '<div class="qa-mtop"><button id="qaDouble" class="' + (B.dbl ? "on" : "") + '" onclick="qapp.digit(2)">Double Digit</button>' +
+      '<button id="qaTriple" class="' + (B.tri ? "on" : "") + '" onclick="qapp.digit(3)">Triple Digit</button>' +
+      (p.IsCore ? '<span class="qa-mcore">C</span>' : "") +
+      '<button class="qa-mrem" id="qaRemark" onclick="qapp.mRemark()" title="Remark"><img src="' + A + 'add_remark.svg" alt=""></button></div>' +
+      '<table class="qa-mt">' + head + rows + tot + '</table>' +
+      '<div class="qa-mmonths">' + months + '</div><div class="qa-line"></div>' +
+      '<button class="qa-madd" id="qaAdd" onclick="qapp.mAdd()"><img src="' + A + 'add_to_cart.svg" alt=""><span>Add to cart</span></button>' +
+      '<div style="height:20px"></div></div></div>';
+  }
+  // MultiRetailerBookingBloc.saveOrder: write every retailer's column (qty 0 or forced -> line deleted), remember ratios, go Home
+  function writeMulti(force) {
+    var p = prod(); if (!p || !B.mr) return;
+    B.mr.forEach(function (r) {
+      var ratios = {}, months = {};
+      Object.keys(r.vals).forEach(function (k) { ratios[k] = ratioOf(r.vals[k]); });
+      Object.keys(r.months).forEach(function (k) { months[k] = r.months[k] || 0; });
+      var del = force || mQty(r) === 0;
+      qhome._putLine(r.code, p.Option, { ratios: ratios, months: months, remark: r.remark }, del);
+      if (!del) sizesOf(p).forEach(function (s) { ls(prefKeyFor(r.code, p, s.size), String(ratioOf(r.vals[s.size]))); });
+    });
+    logInfo("Multi-retailer booking: " + p.Option + " -> " + B.mr.map(function (r) { return r.code + " " + (force ? 0 : mQty(r)) + " pcs"; }).join(", "));
   }
 
   /* ---------------- bottom nav + drawer (bottom_navigation_bar.dart, app_drawer.dart) ---------------- */
@@ -306,7 +369,7 @@
 
   /* ---------------- actions ---------------- */
   var qapp = window.qapp = {
-    openSheet: function () { loadSheet(); B.sheet = true; render(); var f = document.querySelector(".qa-size input:not([disabled])"); if (f) setTimeout(function () { f.focus(); }, 30); },
+    openSheet: function () { if (multiOn()) loadMulti(); else { B.mr = null; loadSheet(); } B.sheet = true; render(); var f = document.querySelector(".qa-size input:not([disabled])"); if (f) setTimeout(function () { f.focus(); }, 30); },
     closeSheet: function () { B.sheet = false; render(); },
     back: function () {
       if (B.cartDet) { B.cartDet = null; B.page = 0; S.screen = "cart"; render(); return; }
@@ -424,7 +487,10 @@
       if (B.loggingOut) return;
       B.loggingOut = true; render();
       var t0 = performance.now(), code = S.session.RetailerCode;
-      try { await api("GET", "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), null, "LOGOUT"); }
+      try {
+        if (window.qhome && qhome.count() > 1) await qhome._logoutAll();   // several retailers: one Logout call each
+        else await api("GET", "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), null, "LOGOUT");
+      }
       catch (err) {   // show the server's answer and stay on this screen, so the tester sees it
         B.loggingOut = false; render();
         logInfo("Logout FAILED after " + Math.round(performance.now() - t0) + " ms: " + errMsg(err));
@@ -443,10 +509,44 @@
         .then(function () { dialog("Success", "Email Sent!", [["OK", null]]); })
         .catch(function () { dialog("Error", "Email Request Failed!", [["OK", null]]); });
     },
+    // multi-retailer sheet actions
+    mTyped: function (el) {
+      var v = el.value.replace(/\D/g, "").slice(0, mode()); if (v !== el.value) el.value = v;
+      var ri = +el.getAttribute("data-r"), r = B.mr[ri], p = prod(); r.vals[el.getAttribute("data-size")] = v;
+      if (p) ls(prefKeyFor(r.code, p, el.getAttribute("data-size")), v);   // the app saves the ratio per retailer as it is typed
+      var t = document.querySelector('.qa-mtot[data-r="' + ri + '"]'); if (t) t.textContent = mQty(r);
+      if (v.length === mode()) {   // full: next size in this column, after the last size the next retailer's first size
+        var all = [].slice.call(document.querySelectorAll(".qa-mi")).filter(function (x) { return !x.disabled; });
+        all.sort(function (a, b) { return (+a.getAttribute("data-r") - +b.getAttribute("data-r")) || (+a.getAttribute("data-i") - +b.getAttribute("data-i")); });
+        var next = all[all.indexOf(el) + 1];
+        if (next) { next.focus(); next.select(); } else el.blur();
+      }
+    },
+    mMonth: function (ri, m, d) {
+      var r = B.mr && B.mr[ri], p = prod(); if (!r) return;
+      if (d > 0 && p && p.Deactivated === true) return;
+      if (d < 0 && !(r.months[m] > 0)) return;
+      r.months[m] = (r.months[m] || 0) + d; render();
+    },
+    // multi sheet Remark: only the current retailer's remark, and "Ok" only keeps it (saved with Add to cart)
+    mRemark: function () {
+      var r = B.mr.filter(function (x) { return x.code === S.session.RetailerCode; })[0] || B.mr[0];
+      dialog("Remark", '<input id="qaRemarkIn" class="qa-input" placeholder="Remark" value="' + e(r.remark) + '">', [["Ok", function () {
+        r.remark = (document.getElementById("qaRemarkIn") || {}).value || "";
+      }]]);
+    },
+    mAdd: function () {
+      if (B.mr.every(function (r) { return mQty(r) === 0; })) {
+        dialog("No order booked. Please make sure to increase the Sets value to > 0.", "Do you still want to continue?", [
+          ["Yes", function () { writeMulti(true); B.sheet = false; B.mr = null; go("home"); }], ["No", null]]);
+        return;
+      }
+      writeMulti(false); B.sheet = false; B.mr = null; go("home");
+    },
     // shared with sim-home.js
     _nav: function (a) { return appNav(a); }, _drawer: function () { return drawerHtml(); }, _overlays: function () { return overlays(); },
     _dialog: function (t, b, a) { dialog(t, b, a); }, _tint: function (f, c, z) { return tint(f, c, z); },
-    state: function () { return { screen: S.screen, sheet: B.sheet, vals: B.vals, months: B.months, prefilled: B.prefilled || [], dialog: B.dlg && B.dlg.title, mode: mode() }; }
+    state: function () { return { screen: S.screen, sheet: B.sheet, multi: B.mr ? B.mr.map(function (r) { return { code: r.code, vals: r.vals, months: r.months, qty: mQty(r) }; }) : null, vals: B.vals, months: B.months, prefilled: B.prefilled || [], dialog: B.dlg && B.dlg.title, mode: mode() }; }
   };
 
   // OrderBloc.updateOrder: write the sheet into the cart line (qty 0 -> line deleted)
@@ -599,7 +699,19 @@
     ".qa-sw:after{content:'';position:absolute;top:2px;left:2px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}.qa-sw.on:after{left:18px}" +
     ".qa-drawer>button.qa-dlogout{font:400 11px Roboto!important;color:#9fb3d1!important;padding:6px 0!important;gap:0}.qa-dver{color:#ddd;font:13px Roboto;padding-top:6px}" +
     ".qa-fill td{height:48px;cursor:default}.qa-fab{border-radius:50%!important}" +
-    ".qa-email input{height:44px;border:1px solid #757575;border-radius:4px;padding:0 10px}.qa-email button{height:44px;border:0;border-radius:8px;background:" + PRIMARY + ";color:#fff;font:600 15px 'Nunito Sans'}";
+    ".qa-email input{height:44px;border:1px solid #757575;border-radius:4px;padding:0 10px}.qa-email button{height:44px;border:0;border-radius:8px;background:" + PRIMARY + ";color:#fff;font:600 15px 'Nunito Sans'}" +
+    ".qa-msheet .qa-sheet-in{padding:0 15px}.qa-mtop{display:flex;justify-content:space-around;align-items:center;margin:4px 0 20px}" +
+    ".qa-mtop button#qaDouble,.qa-mtop button#qaTriple{border:0;border-radius:5px;padding:5px 10px;background:" + BG + ";color:" + PRIMARY + ";font:400 16px 'Nunito Sans';box-shadow:0 1px 3px rgba(0,0,0,.3);cursor:pointer}.qa-mtop button.on{background:" + SUB + "}" +
+    ".qa-mcore{background:" + PRIMARY + ";color:#fff;padding:5px 10px;border-radius:0 10px 0 10px;font:500 14px 'Nunito Sans'}" +
+    ".qa-mrem{width:40px;height:40px;border-radius:20px;border:0;background:" + SUB + ";box-shadow:0 2px 4px rgba(0,0,0,.3);padding:10px;cursor:pointer}.qa-mrem img{width:100%;height:100%}" +
+    ".qa-mt{width:100%;border-collapse:collapse;table-layout:fixed}.qa-mt td,.qa-mt th{border:1px solid #e0e0e0;height:40px;text-align:center;padding:0}" +
+    ".qa-mt th{font:400 12px 'Nunito Sans';color:#000}.qa-mt th small{display:block;font-size:8px}.qa-mt .h{background:#EBEBEB;font:700 12px 'Open Sans',sans-serif;color:#565656;width:20%}.qa-mt .h.p{color:" + PRIMARY + "}" +
+    ".qa-mt td.dis{background:#9e9e9e}.qa-mi{width:100%;height:40px;border:0;background:transparent;text-align:center;font-size:16px;outline:none;padding:0}.qa-mi:focus{background:#f1f1fd}" +
+    ".qa-mtot{font:600 16px 'Nunito Sans'}.qa-mmonths{margin-top:10px}.qa-mmrow{display:flex;align-items:center;gap:4px;margin-bottom:6px}" +
+    ".qa-mchip{width:40px;flex:none;padding:8px 2px;box-sizing:border-box;text-align:center;border-radius:15px;background:" + SUBW + ";font:700 12px 'Open Sans',sans-serif;color:#565656;box-shadow:0 1px 3px rgba(0,0,0,.25)}" +
+    ".qa-mbox{flex:1;display:flex;flex-direction:column;align-items:center;border-radius:25px;background:" + SUB + ";box-shadow:0 1px 3px rgba(0,0,0,.25);min-width:0}" +
+    ".qa-mbox button{border:0;background:none;padding:8px;cursor:pointer}.qa-mbox b{font:600 18px 'Nunito Sans'}" +
+    ".qa-madd{display:flex;align-items:center;justify-content:center;gap:12px;width:70%;height:50px;margin:0 auto;border:0;border-radius:8px;background:" + PRIMARY + ";color:#fff;font:600 20px 'Nunito Sans';box-shadow:0 2px 4px rgba(0,0,0,.3);cursor:pointer}.qa-madd img{height:30px}";
   document.head.appendChild(css);
 
   if (["detail", "cart", "sign", "done"].indexOf(S.screen) >= 0) render();
