@@ -55,7 +55,17 @@ app_edit_size {report, size, options, value}
                            - in the app: Reports > Size Wise report > tap a size > tick options > Edit Size > type the new
                              ratio > Save Changes; then checks the cart and the report. report: Size at Category | Size at Fit.
                              size: e.g. "M", "32" ("" = the first size shown). options: how many to tick (0 = all).
-                             value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).`;
+                             value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).
+Multi-retailer (several Booking retailers logged in together in one app session, max 6):
+add_retailer {name}        - create a new Booking retailer in the portal and add it in the app (menu > Add Retailers >
+                             + Add Retailer). Needs login first. One add_retailer per extra retailer (6 in total = login + 5).
+multi_book {brand, options, sizes, pcs, sets}
+                           - book options once for ALL logged-in retailers in the shared booking sheet (one column and
+                             one sets box per retailer), Add to cart saves every retailer. Same fields as book.
+multi_check                - each retailer's Total Quantity on the Add Retailers page equals what multi_book booked.
+multi_confirm              - cart SAVE > sign > Submit: the app syncs and confirms every retailer one after another,
+                             then taps Logout on "Booking has been submitted successfully" and times the logout.
+multi_portal_check         - Live Orders in the portal equals the booked quantity for every retailer.`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -100,6 +110,9 @@ ${GLOSSARY}
 Rules:
 - Follow the user's order of actions exactly. Do not add actions they did not ask for (never add sync or confirm on
   your own), except the safety steps below.
+- "multi retailer", "add N retailers", "book for all retailers together": login, then add_retailer (N-1 times), then
+  multi_book (not book), multi_check, multi_confirm (this ends with logout - no separate logout), multi_portal_check.
+  "make new ones"/"new retailers": start with create_retailer (Booking) before the login.
 - App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report, app_edit_size) need the app logged in:
   put login before the first of them. A test made only of portal steps needs no login or logout.
 - Put empty_cart right after the FIRST login whenever the test books anything (not after a later re-login - the point of

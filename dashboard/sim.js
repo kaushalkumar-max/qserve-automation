@@ -358,7 +358,7 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
     emptyCart, openBrand, brandName, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
-    load, waitSel, apiCalls, guardDialogs, dialogs };
+    load, waitSel, waitFor, sign, apiCalls, guardDialogs, dialogs };
 }
 
 // ---------- test cases (step order must match test_cases.step_names) ----------
@@ -557,6 +557,15 @@ export const BLOCKS = {
   portal_check: { label: "Portal Live Orders match the app cart", params: {} },
   // app Reports tab (sim-reports.js, rebuilt from the app source)
   app_report: { label: "App: open a report and check it", params: { name: choice(Object.keys(APP_REPORTS), "Brand", "report") } },
+  // several retailers in one app session (Add Retailers, multi_booking_size_modal.dart)
+  add_retailer: { label: "App: add a new Booking retailer (Add Retailers)", params: { name: txt("name", "auto") } },
+  multi_book: { label: "Book options for all retailers together", params: {
+    brand: { type: "brand", default: "Men", label: "brand" },
+    options: int(1, 300, 10, "options"), sizes: int(1, 6, 2, "sizes each"),
+    pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
+  multi_check: { label: "Every retailer's cart matches what was booked", params: {} },
+  multi_confirm: { label: "Submit for all retailers, then Logout", params: {} },
+  multi_portal_check: { label: "Portal Live Orders match for every retailer", params: {} },
   app_edit_size: { label: "App: edit a size from the Size Wise report", params: {
     report: choice(["Size at Category", "Size at Fit"], "Size at Category", "report"), size: txt("size", "first size"),
     options: int(0, 300, 0, "options (0 = all)"), value: int(0, 999, 1, "new ratio") } },
@@ -598,6 +607,11 @@ export function blockSteps(b) {
     case "live_orders": return [`Portal: Live Orders for ${b.retailer || "this retailer"}`];
     case "portal_check": return ["Portal Live Orders match the app cart"];
     case "app_report": return [`App: ${b.name} report matches the cart`];
+    case "add_retailer": return ["App: add a new Booking retailer (Add Retailers)"];
+    case "multi_book": return [`Book ${pl(b.options, "option")} - ${b.brand} for all retailers (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")} each)`];
+    case "multi_check": return ["Every retailer's cart matches what was booked"];
+    case "multi_confirm": return ["Save, sign and submit for all retailers", "Logout (all retailers), timed"];
+    case "multi_portal_check": return ["Portal Live Orders match for every retailer"];
     case "app_edit_size": return [`App: ${b.report} report - set size ${b.size || "(first)"} to ${b.value} for ${b.options ? pl(b.options, "option") : "all options"}`];
     default: return [BLOCKS[b.type]?.label || b.type];
   }
@@ -835,6 +849,147 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       note: `${card.split("|").join(" / ")} size ${size} → ${b.value} on ${picked.length} option(s): size row ${shown} pcs, cart ${qtyBefore} → ${t.qty} pcs`, screen_text: shot };
   }
 
+  // ---- several retailers logged in together ----
+  const multi = { exp: {}, lines: {}, cursor: {} };   // per retailer: pcs and options booked through the shared sheet
+  const Q = () => W().qhome;
+  const retailerList = () => Q()?.retailers?.() || [];
+  async function addRetailer(b) {
+    if (!st.loggedIn) throw new StepFailed("log in first - Add Retailers is in the app's menu");
+    const n0 = retailerList().length;
+    if (n0 >= 6) throw new StepFailed("6 retailers are already logged in - the app allows no more");
+    const r = await portalAdmin("create_retailer", { type: "Booking", name: b.name });
+    W().go("retailers"); await d.sleep(300);
+    await d.click("#qhAddRetailer"); await d.sleep(200);
+    d.fill("#qhCode", r.code); d.fill("#qhPass", r.password);
+    await d.click("#qhLogin");
+    const end = Date.now() + 90000;
+    while (Date.now() < end) {
+      const dlg = d.one(".qa-dlg");
+      if (dlg) { const t = dlg.innerText.replace(/\s+/g, " ").trim(); d.one(".qa-dlg button")?.click(); throw new StepFailed(`adding ${r.code}: the app said "${t.slice(0, 140)}"`); }
+      if (retailerList().length > n0 && !d.one(".qa-loading")) break;
+      await d.sleep(400);
+    }
+    if (retailerList().length <= n0) throw new StepFailed(`${r.code} did not appear in Add Retailers within 90s`);
+    const card = d.all(".qh-rcard").find((c) => c.getAttribute("data-retailer") === r.code);
+    if (!card) throw new StepFailed(`${r.code} logged in but has no card on the Add Retailers page`);
+    multi.exp[r.code] = 0; multi.lines[r.code] = 0;
+    (facts.retailers ||= []).push({ code: r.code, name: r.name });
+    W().go("home"); await d.sleep(300);
+    return { retailer: r.code, name: r.name, retailers: retailerList().length, note: `Created ${r.code} · ${r.name} in the portal and added it in the app - ${retailerList().length} retailers logged in` };
+  }
+  async function multiBook(b) {
+    const codes = retailerList().map((x) => x.code);
+    if (codes.length < 2) throw new StepFailed("only one retailer is logged in - add retailers first");
+    codes.forEach((c) => { multi.exp[c] ||= 0; multi.lines[c] ||= 0; });
+    const has = (code, opt) => (Q()._all().find((x) => x.code === code)?.cart || []).some((l) => l.option === opt && !l.deleted);
+    let i = multi.cursor[b.brand] || 0, booked = 0, pcs = 0, exhausted = false, t0 = Date.now();
+    await d.openBrand(b.brand);
+    while (booked < b.options) {
+      if (!cards().length) await d.openBrand(b.brand);            // Add to cart goes back to Home
+      let list = cards();
+      while (list.length <= i) { const more = d.one(".loadmore"); if (!more || !d.visible(more)) break; more.click(); await d.sleep(150); list = cards(); }
+      const card = list[i++];
+      if (!card) { exhausted = true; break; }
+      const opt = optionOf(card);
+      if (codes.some((c) => has(c, opt))) continue;               // already booked for someone - keep the counts exact
+      card.click();
+      await d.waitSel("#qaSheet[data-multi]", 15000);
+      const cols = +d.one("#qaSheet").getAttribute("data-multi");
+      if (cols !== codes.length) throw new StepFailed(`${opt}: the booking sheet has ${cols} retailer columns, ${codes.length} retailers are logged in`);
+      const per = [];
+      for (let r = 0; r < cols; r++) {
+        const boxes = d.all(`.qa-mi[data-r="${r}"]`).filter((x) => !x.disabled);
+        if (boxes.length < b.sizes) throw new StepFailed(`${opt}: only ${boxes.length} sizes can be booked, the step asks for ${b.sizes}`);
+        boxes.forEach((box, k) => { const v = k < b.sizes ? String(b.pcs) : ""; if (box.value !== v) d.fill(`.qa-mi[data-r="${r}"][data-i="${box.getAttribute("data-i")}"]`, v); });
+        const plus = d.all(`.qa-mplus[data-r="${r}"]`)[0];
+        if (!plus) throw new StepFailed(`${opt} has no offer month to add sets to`);
+        const cur = +(plus.parentElement.querySelector(".qa-sets")?.textContent || 0);
+        for (let k = cur; k < b.sets; k++) { d.all(`.qa-mplus[data-r="${r}"]`)[0].click(); await d.sleep(15); }
+        const shown = +(d.one(`.qa-mtot[data-r="${r}"]`)?.textContent || 0), want = b.sizes * b.pcs * b.sets;
+        if (shown !== want) throw new StepFailed(`${opt}, ${codes[r]}: the sheet shows ${shown} pcs, expected ${want}`);
+        per.push(shown);
+      }
+      await d.click("#qaAdd"); await d.sleep(250);
+      const dlg = d.one(".qa-dlg");
+      if (dlg) throw new StepFailed(`${opt}: the app said "${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 140)}"`);
+      const missing = codes.filter((c) => !has(c, opt));
+      if (missing.length) throw new StepFailed(`${opt} was not added to the cart of ${missing.join(", ")}`);
+      codes.forEach((c, r) => { multi.exp[c] += per[r]; multi.lines[c]++; });
+      booked++; pcs += per.reduce((a, x) => a + x, 0);
+    }
+    multi.cursor[b.brand] = i;
+    if (booked < b.options && !(exhausted && booked > 0)) throw new StepFailed(`booked only ${booked} of ${b.options} ${b.brand} options`);
+    W().go("home"); await d.sleep(300);
+    return { brand: b.brand, booked, retailers: codes.length, pcs, seconds: Math.round((Date.now() - t0) / 1000),
+      note: `${booked} option(s) × ${codes.length} retailers in one sheet each = ${pcs} pcs` + (booked < b.options ? ` (only ${booked} ${b.brand} options left)` : "") };
+  }
+  async function multiCheck() {
+    W().go("retailers"); await d.sleep(500);
+    const shown = Object.fromEntries(d.all(".qh-rcard").map((c) => [c.getAttribute("data-retailer"), +((c.innerText.match(/Total Quantity:\s*(\d+)/) || [])[1] || 0)]));
+    const bad = [], out = [];
+    for (const x of Q()._all()) {
+      const lines = (x.cart || []).filter((l) => !l.deleted).length;
+      const exp = multi.exp[x.code] ?? 0, expL = multi.lines[x.code] ?? 0;
+      out.push(`${x.code}: ${shown[x.code]} pcs / ${lines} options`);
+      if (shown[x.code] !== exp || lines !== expL) bad.push(`${x.code} shows ${shown[x.code]} pcs / ${lines} options, expected ${exp} pcs / ${expL} options`);
+    }
+    W().go("home"); await d.sleep(300);
+    if (bad.length) throw new StepFailed(bad.join("; "));
+    return { retailers: out.length, note: out.join(" · ") };
+  }
+  async function multiConfirm(name, second) {
+    const codes = retailerList().map((x) => x.code), totalLines = Object.values(multi.lines).reduce((a, x) => a + x, 0);
+    Object.assign(facts, await step(name, async () => {
+      await d.cartTotals();
+      await d.click("#qaCartSave");
+      await d.waitSel("#sig", 30000); await d.sleep(300);
+      await d.sign();
+      const mark = d.log()[0], t0 = Date.now();
+      await d.click("#qaSubmit"); await d.sleep(300);
+      const must = d.one(".qa-dlg");
+      if (must && /MustBuy/.test(must.innerText)) d.all(".qa-dlg button").find((x) => /bypass/i.test(x.innerText))?.click();
+      const res = await d.waitFor(() => {
+        const L = d.log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
+        const ok = fresh.find((l) => /All \d+ retailers saved and confirmed/.test(l));
+        if (ok) return { ok };
+        const stop = fresh.find((l) => l.includes("CONFIRM stopped at"));
+        const dlg = d.one(".qa-dlg");
+        if (stop || (dlg && /Alert/.test(dlg.innerText))) return { bad: (stop || "") + (dlg ? " | " + dlg.innerText.replace(/\s+/g, " ").trim() : "") };
+        return null;
+      }, Math.max(120, codes.length * 30 + totalLines) * 1000, '"All retailers saved and confirmed" in the API log');
+      if (res.bad) throw new StepFailed(`submit failed: ${res.bad.replace(/^[—\s\d:.·]+/, "").slice(0, 220)}`);
+      await d.waitFor(() => (d.screenText().includes("submitted successfully") && d.one("#qaLogout")) || null, 20000, '"Booking has been submitted successfully"');
+      const confirmed = d.log().filter((l) => l.includes("ORDER CONFIRMED for")).length;
+      return { retailers: codes.length, seconds: Math.round((Date.now() - t0) / 1000), note: `${codes.length} retailers synced and confirmed one after another in ${Math.round((Date.now() - t0) / 1000)}s (${confirmed} confirm line(s) in the log)` };
+    }));
+    await step(second, async () => {
+      const mark = d.log()[0];
+      await d.click("#qaLogout");
+      await d.waitFor(() => {
+        const dlg = d.one(".qa-dlg"); if (dlg && /Alert/.test(dlg.innerText)) throw new StepFailed(`logout failed: ${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 160)}`);
+        return d.one("#inCode") || null;
+      }, 120000, "the login screen");
+      const L = d.log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
+      const ms = (fresh.find((l) => l.includes("Logout finished in")) || "").match(/(\d+) ms/);
+      const calls = fresh.filter((l) => /\/api\/Login\/Logout/.test(l)).length;
+      return { logout_ms: ms ? +ms[1] : null, calls, note: `Logout for ${codes.length} retailers took ${ms ? ms[1] + " ms" : "?"} (${calls} logout call(s)) → login screen` };
+    });
+    st.loggedIn = false; st.expected = 0; st.lines = 0; st.kept = null;
+    multi.confirmed = { ...multi.exp };
+  }
+  async function multiPortal() {
+    if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
+    const want = multi.confirmed || multi.exp, bad = [], out = [];
+    for (const [code, exp] of Object.entries(want)) {
+      let q = null;
+      for (let i = 0; i < 5; i++) { q = liveQty(await env.portalLive(code).catch(() => null)); if (q === exp) break; await d.sleep(3000); }
+      out.push(`${code}: ${q} pcs`);
+      if (q !== exp) bad.push(`${code}: Live Orders ${q} pcs, the app booked ${exp} pcs`);
+    }
+    if (bad.length) throw new StepFailed(bad.join("; "));
+    return { retailers: out.length, note: "Live Orders = app booking for every retailer · " + out.join(" · ") };
+  }
+
   for (const b0 of steps) {
     const [name, second] = blockSteps(b0);
     const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand: d.brandName(b0.brand) } : b0;
@@ -924,6 +1079,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "app_report": await step(name, () => appReport(b)); break;
       case "app_edit_size": await step(name, () => editSize(b)); break;
+      case "add_retailer": await step(name, () => addRetailer(b)); break;
+      case "multi_book": await step(name, () => multiBook(b)); break;
+      case "multi_check": await step(name, () => multiCheck()); break;
+      case "multi_confirm": await multiConfirm(name, second); break;
+      case "multi_portal_check": await step(name, () => multiPortal()); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
