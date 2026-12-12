@@ -178,8 +178,10 @@ function renderCards() {
       <select id="casePick" class="select">
         ${(() => {
           const opt = (c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`;
-          const own = S.cases.filter((c) => c.custom), std = S.cases.filter((c) => !c.custom);
-          return std.map(opt).join("") + (own.length ? `<optgroup label="Made in the test builder">${own.map(opt).join("")}</optgroup>` : "");
+          const isOp = (c) => /^t_op_/.test(c.key);
+          const own = S.cases.filter((c) => c.custom), std = S.cases.filter((c) => !c.custom && !isOp(c)), op = S.cases.filter((c) => !c.custom && isOp(c));
+          return std.map(opt).join("") + (op.length ? `<optgroup label="Open Portal (post-venue booking)">${op.map(opt).join("")}</optgroup>` : "")
+            + (own.length ? `<optgroup label="Made in the test builder">${own.map(opt).join("")}</optgroup>` : "");
         })()}
         <option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${S.cases.length})</option>
         <option value="__new">${S.bld.keepDraft ? "✎ Continue the draft test case…" : "＋ Create a new test case…"}</option>

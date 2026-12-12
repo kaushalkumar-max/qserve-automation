@@ -1,0 +1,149 @@
+/* Open Portal (post-venue booking) for the simulator - loaded last, after sim-reports / sim-booking / sim-home.
+ *
+ * Nothing changes for a normal retailer. This file only acts when the normal login is refused with
+ * "Your order has been locked" - the same message the real app (auth_bloc.dart) catches to switch to the
+ * Open Portal app (new_post_qvenue_lib). From then on, for that session only, the server calls are swapped:
+ *
+ *   normal app                         Open Portal
+ *   POST /api/Login/Login        ->    POST /api/Login/Login_2                         (tag OP-LOGIN)
+ *   POST /api/Order/Save         ->    POST /api/Order/UpdateWithRemarks               (tag OP-SYNC / OP-FINAL-SAVE)
+ *   POST /api/Order/ConfirmOrder ->    POST /api/Qstream/ConfirmConfirmation?retailerCode=   (tag OP-SUBMIT, empty body)
+ *   Logout                             unchanged
+ *
+ * The screens stay the simulator's (booking page, cart, sign, submitted): the Open Portal app's own screens are not in
+ * the APK source we have. A badge at the top shows the session is Open Portal.
+ */
+(function () {
+  if (window.__qop) return;
+  window.__qop = true;
+
+  var LOCKED = /order has been locked/i;
+  var KEY = "sim.op";
+  S.op = null;
+
+  function errText(x) {
+    if (!x) return "";
+    var p = x.payload;
+    return (typeof p === "string" ? p : p ? JSON.stringify(p) : "") + " " + (x.message || "");
+  }
+  function remember() { try { if (S.op) localStorage.setItem(KEY, JSON.stringify(S.op)); else localStorage.removeItem(KEY); } catch (e) { } }
+  // a reload with a saved session keeps the Open Portal mode of that retailer
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+    if (saved && S.session && S.session.RetailerCode === saved.code) S.op = saved; else localStorage.removeItem(KEY);
+  } catch (e) { }
+
+  // Open Portal calls carry the BearerToken that Login_2 returns (the Open Portal app sends it on every call)
+  var prevFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    if (S.op && S.op.token && typeof url === "string" && url.indexOf("/api/") >= 0 && url.indexOf("Login_2") < 0) {
+      opts = Object.assign({}, opts || {});
+      opts.headers = Object.assign({}, opts.headers || {}, { Authorization: "Bearer " + S.op.token });
+    }
+    return prevFetch.call(this, url, opts);
+  };
+
+  // main-app order lines (toOrderItem) -> UpdateWithRemarks body: exact quantity per size and offer month + the same lines
+  function opBody(lines) {
+    var products = [];
+    lines.forEach(function (o) {
+      var ratios = o.SizeWiseRatios || [], months = (o.OfferMonthWiseSets || []).filter(function (m) { return +m.Sets > 0; });
+      if (!months.length) months = [{ OfferMonth: "", Sets: 1 }];
+      months.forEach(function (m) {
+        var q = {}, plants = {};
+        ratios.forEach(function (r) { q[r.Size] = o.Deleted ? 0 : (+r.Ratio || 0) * (+m.Sets || 0); plants[r.Size] = ""; });
+        products.push({ OfferMonth: m.OfferMonth, Option: o.Option, SizeWiseQuantities: q, SizeWisePlants: plants });
+      });
+    });
+    return { products: products, orders: lines.map(function (o) { return Object.assign({}, o, { Deleted: o.Deleted ? 1 : 0 }); }) };
+  }
+
+  var prevApi = window.api;
+  window.api = async function (method, path, body, tag) {
+    // 1. the app's own login: an Open Portal retailer is refused with "order locked" -> log in the Open Portal way
+    if (tag === "LOGIN" && /\/api\/Login\/Login$/.test(path)) {
+      S.op = null; remember();
+      try { return await prevApi.apply(this, arguments); }
+      catch (x) {
+        if (!LOCKED.test(errText(x))) throw x;
+        logInfo("Order is locked (confirmed at the venue and opened for post-venue booking) - Open Portal retailer: logging in with Login_2");
+        var res = await prevApi.call(this, "POST", "/api/Login/Login_2", body, "OP-LOGIN");
+        S.op = { code: res.RetailerCode || body.RetailerCode, token: res.BearerToken || "", since: Date.now() };
+        remember();
+        logInfo("OPEN PORTAL session " + res.SessionId + " for " + S.op.code + " - saves go to UpdateWithRemarks, Submit to ConfirmConfirmation");
+        return res;
+      }
+    }
+    if (S.op) {
+      // 2. saving: the app's auto-sync and the final save before Submit
+      if (path === "/api/Order/Save") {
+        var b = opBody(body || []);
+        var r = await prevApi.call(this, "POST", "/api/Order/UpdateWithRemarks", b, "OP-" + (tag || "SYNC"));
+        logInfo("OP save: " + b.orders.length + " line(s), " + b.products.length + " size row(s) - saved " + (r && r.SavedCount != null ? r.SavedCount : "?"));
+        return r;
+      }
+      // 3. the venue-order read-back has no meaning after the venue: Open Portal has no draft to compare with
+      if (/\/api\/Login\/GetPastOrders/.test(path) && tag === "VERIFY") return { PastOrders: [] };
+    }
+    return prevApi.apply(this, arguments);
+  };
+
+  // Submit: final save of the whole cart, then ConfirmConfirmation (the server takes everything from the retailer code)
+  var prevConfirm = window.doConfirm;
+  window.doConfirm = async function () {
+    if (!S.op) return prevConfirm.apply(this, arguments);
+    if (!activeCart().length) { toast("Cart is empty", true); return; }
+    if (!S.online) { toast("No Internet Connection", true); return; }
+    setBusy(true);
+    var t0 = performance.now();
+    try {
+      S.cart.forEach(function (c) { c.dirty = true; });
+      if (!(await syncCart("FINAL-SAVE"))) { toast("Final save failed - order not submitted", true); logInfo("OP SUBMIT FAILED - final save did not go through"); return; }
+      var code = S.session.RetailerCode;
+      var booked = {}; activeCart().forEach(function (c) { booked[c.option] = itemQty(c); });
+      var res = await api("POST", "/api/Qstream/ConfirmConfirmation?retailerCode=" + encodeURIComponent(code), null, "OP-SUBMIT");
+      var n = Array.isArray(res) ? res.length : 0;
+      var pcs = Array.isArray(res) ? res.reduce(function (a, x) { return a + (+x.CartQty || 0); }, 0) : 0;
+      var inc = Array.isArray(res) && res[0] ? res[0].IncrementalConfirmOrderId : null;
+      window.__opSubmit = { code: code, at: Date.now(), booked: booked, rows: Array.isArray(res) ? res : [] };   // read by the test's op_check step
+      S.cart = []; saveCartLocal();
+      S.confirmedMsg = "Post-venue order submitted";
+      logInfo("ORDER CONFIRMED (Open Portal) - Order Id is " + (Array.isArray(res) && res[0] ? res[0].ConfirmedOrderId : "?") +
+        " · " + n + " line(s), " + pcs + " pcs" + (inc != null ? " · post-venue submit #" + inc : "") + " · " + Math.round(performance.now() - t0) + " ms");
+      S.screen = "done"; render();
+    } catch (x) {
+      logInfo("OP SUBMIT FAILED - " + errMsg(x));
+      toast(errMsg(x) || "Submit failed", true);
+    } finally { setBusy(false); }
+  };
+
+  var prevLogout = window.doLogout;
+  window.doLogout = function () { S.op = null; remember(); return prevLogout.apply(this, arguments); };
+
+  // Add Retailers is part of the venue app (multi-retailer booking), not of the Open Portal app
+  if (window.qhome && qhome.addOpen) {
+    var prevAdd = qhome.addOpen;
+    qhome.addOpen = function () {
+      if (S.op) { qapp._dialog("", "Add Retailers is not available for an Open Portal (post-venue) order.", [["OK", null]]); return; }
+      return prevAdd.apply(this, arguments);
+    };
+  }
+
+  // badge at the top of every screen of an Open Portal session
+  var prevRender = window.render;
+  window.render = function () {
+    var out = prevRender.apply(this, arguments);
+    var sc = document.getElementById("screen");
+    if (sc && S.op && S.session && S.screen !== "login" && !document.getElementById("qopBadge")) {
+      var bd = document.createElement("div");
+      bd.id = "qopBadge"; bd.className = "qop-badge"; bd.textContent = "OPEN PORTAL · post-venue booking";
+      sc.appendChild(bd);
+    }
+    return out;
+  };
+  var css = document.createElement("style");
+  css.textContent = "#screen{position:relative}.qop-badge{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:50;pointer-events:none;" +
+    "background:#FDA769;color:#3a1d00;font:700 10px Roboto,sans-serif;letter-spacing:.4px;padding:3px 10px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.25);white-space:nowrap}";
+  document.head.appendChild(css);
+  if (S.op) render();
+})();

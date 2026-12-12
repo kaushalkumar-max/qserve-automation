@@ -287,7 +287,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       if (ok) return { ok };
       const pop = one(".qa-dlg");
       if (pop && visible(pop)) return { bad: "error pop-up while saving: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"", popup: true };
-      const call = fresh.find((l) => /POST \/api\/Order\/(Save|ConfirmOrder)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
+      const call = fresh.find((l) => /POST \/api\/(Order\/(Save|ConfirmOrder|UpdateWithRemarks)|Qstream\/ConfirmConfirmation)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
       const bad = call || fresh.find((l) => /FAILED/i.test(l));
       return bad ? { bad, call } : null;
     }, waitS * 1000, '"ORDER CONFIRMED" in the API log');
@@ -592,6 +592,10 @@ export const BLOCKS = {
   app_edit_size: { label: "App: edit a size from the Size Wise report", params: {
     report: choice(["Size at Category", "Size at Fit"], "Size at Category", "report"), size: txt("size", "first size"),
     options: int(0, 300, 0, "options (0 = all)"), value: int(0, 999, 1, "new ratio") } },
+  // Open Portal (post-venue booking): after the order is confirmed at the venue, the ASM opens it again.
+  // The next login is refused "order locked" and the app switches to the Open Portal calls (sim-openportal.js).
+  open_portal: { label: "Portal: make the retailer Open Portal (ASM page → OPEN PORTAL → Agree)", params: {} },
+  op_check: { label: "Open Portal: check the order status", params: { expect: choice(["Open", "Submitted"], "Open", "expected") } },
 };
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
@@ -641,6 +645,9 @@ export function blockSteps(b) {
     case "multi_confirm": return ["Save, sign and submit for all retailers", "Logout (all retailers), timed"];
     case "multi_portal_check": return ["Portal Live Orders match for every retailer"];
     case "app_edit_size": return [`App: ${b.report} report - set size ${b.size || "(first)"} to ${b.value} for ${b.options ? pl(b.options, "option") : "all options"}`];
+    case "open_portal": return ["Portal: make the retailer Open Portal (ASM page → OPEN PORTAL → Agree)"];
+    case "op_check": return [b.expect === "Submitted" ? "Open Portal: order submitted post venue - status and quantities"
+      : "Open Portal: order is Open for Post Venue Booking"];
     default: return [BLOCKS[b.type]?.label || b.type];
   }
 }
@@ -676,7 +683,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   // give exactly that back, so check_cart right after a re-login checks the server kept the cart. Unknown after confirm.
   // loggedIn / lastQty: what the app cart should be on the server when the app is not logged in
   // (the cart at logout, the order at confirm, 0 for a brand-new retailer) - used by portal_check
-  const st = { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null };
+  const st = { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null, op: false };
   const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
   const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
   const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
@@ -1220,7 +1227,10 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "login": await step(name, async () => {
         const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
         if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
-        return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}`, ...(kept ? { expected_from_server: kept.qty } : {}) };
+        const op = (() => { try { return !!W().eval("S").op; } catch { return false; } })();
+        st.op = op;
+        return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}${op ? " · Open Portal (order locked → Login_2)" : ""}`,
+          ...(op ? { open_portal: true } : {}), ...(kept ? { expected_from_server: kept.qty } : {}) };
       }); break;
       case "empty_cart": await step(name, async () => { const r = await d.emptyCart(); st.expected = 0; st.lines = 0; return r; }); break;
       case "book": await step(name, () => book(b)); break;
@@ -1315,6 +1325,38 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "multi_check": await step(name, () => multiCheck()); break;
       case "multi_confirm": await multiConfirm(name, second); break;
       case "multi_portal_check": await step(name, () => multiPortal()); break;
+      case "open_portal": await step(name, async () => {
+        if (st.loggedIn) throw new StepFailed("log out first - the ASM opens the order after the retailer has submitted at the venue");
+        const r = await portalAdmin("open_portal", { retailer: who.code });
+        st.lastQty = null;
+        facts.open_portal = { retailer: r.retailer, order_id: r.order_id, venue_qty: r.venue_qty };
+        return { retailer: r.retailer, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty,
+          note: `${r.message} · ${r.retailer} order #${r.order_id} (ASM ${r.asm}) · venue ${r.venue_qty} pcs` };
+      }); break;
+      case "op_check": await step(name, async () => {
+        const submitted = b.expect === "Submitted";
+        let r = null;
+        for (let i = 0; i < 5; i++) { r = await portalAdmin("order_status", { retailer: who.code }); if (r.status === (submitted ? 3 : 2)) break; await d.sleep(3000); }
+        const want = submitted ? 3 : 2;
+        if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "${submitted ? "Confirmed by Retailer Post Venue" : "Open for Post Venue Booking"}"`);
+        if (!submitted) {
+          if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app logged in the normal way (no Open Portal session)");
+          return { retailer: who.code, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty,
+            note: `${who.code} order #${r.order_id}: ${r.status_name} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` };
+        }
+        // what the app submitted (sim-openportal.js keeps the cart and ConfirmConfirmation's answer) - every option the
+        // retailer booked must come back with the same pieces (the answer has one row per option × size × offer month)
+        const sub = (() => { try { return W().__opSubmit || null; } catch { return null; } })();
+        if (!sub || sub.code !== who.code) throw new StepFailed("no Open Portal submit in this session to check (log in, book and Log out first)");
+        const got = {};
+        for (const x of sub.rows) got[x.Option] = (got[x.Option] || 0) + (+x.CartQty || 0);
+        const bad = Object.entries(sub.booked).filter(([o, q]) => got[o] !== q).map(([o, q]) => `${o}: booked ${q} pcs, submitted ${got[o] ?? 0}`);
+        if (bad.length) throw new StepFailed(`submitted quantities differ for ${bad.length} option(s): ${bad.slice(0, 3).join("; ")}`);
+        const pcs = Object.values(sub.booked).reduce((a, q) => a + q, 0), total = sub.rows.reduce((a, x) => a + (+x.CartQty || 0), 0);
+        return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: Object.keys(sub.booked).length, pcs_booked: pcs,
+          rows_submitted: sub.rows.length, pcs_submitted: total, incremental: sub.rows[0]?.IncrementalConfirmOrderId ?? null,
+          note: `${who.code} order #${r.order_id}: ${r.status_name} · ${Object.keys(sub.booked).length} option(s), ${pcs} pcs booked post venue = submitted · ${sub.rows.length} row(s), ${total} pcs in the submit` };
+      }); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");

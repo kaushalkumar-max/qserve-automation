@@ -6,6 +6,8 @@
 //   set_targets      - Data Upload > Targets: upload rows (last year's sales, targets) for one retailer
 //   set_country      - Data Upload > Retailer: upload this retailer's one row with a new Country (= its WSP price slot C1-C10)
 //   upload_status    - the upload log on a Data Upload page (Prelim... / Insertion...) for a file we uploaded
+//   order_status     - the retailer's order on its ASM's Retailer Status page (1 venue / 2 open portal / 3 post venue)
+//   open_portal      - OPEN PORTAL on that page: the venue order becomes "Open for Post Venue Booking"
 const zlib = require("zlib");
 const BASE = "https://debug.qartsolutions.com";
 const TYPES = { booking: 1, rating: 2, mf: 3, mfstore: 4, mfebo: 5, rtb: 6 };
@@ -211,6 +213,37 @@ async function findRetailer(s, q) {
     type_id: r.RetailerType, password: r.Password, email: r.Email, asm: r.ASMEmailId, region: r.Region };
 }
 
+// ---- Open Portal (the ASM page: Manage Retailers > ASM e-mail > Retailer Status) ----
+const STATUS = { 1: "Confirmed by Retailer at Venue", 2: "Open for Post Venue Booking", 3: "Confirmed by Retailer Post Venue" };
+async function orderStatus(s, b) {
+  const q = String(b.retailer || "").trim();
+  if (!q) throw new Error("Which retailer?");
+  const d = await s.json(`/Manage/Retailer/GetRetailersData?pageNumber=1&pageSize=20&searchTerm=${encodeURIComponent(q)}`);
+  const r = (d?.Retailers || []).find((x) => String(x.RetailerCode).toLowerCase() === q.toLowerCase());
+  if (!r) throw new Error(`Retailer ${q} not found in Manage Retailers`);
+  const asmId = (d.MapperASM || {})[r.ASMEmailId];
+  if (!asmId) throw new Error(`Retailer ${q} has no ASM page (ASM e-mail ${r.ASMEmailId || "empty"})`);
+  const p = new URLSearchParams({ asmId, status: "", pageNumber: "1", pageSize: "15", retailerCode: String(r.RetailerCode) });
+  const st = await s.json(`/Reports/BookingPortalSummary/GetRetailerData?${p}`);
+  const row = (st?.RetailerStatus || []).find((x) => String(x.RetailerCode).toLowerCase() === q.toLowerCase());
+  return { retailer: String(r.RetailerCode), asm: r.ASMEmailId, asm_id: asmId,
+    order_id: row?.OrderId || null, status: row ? row.Status : null, status_name: row ? (STATUS[row.Status] || `status ${row.Status}`) : "no confirmed order",
+    venue_qty: row?.VenueBookedQuantity ?? null, current_qty: row?.CurrentQuantity ?? null };
+}
+// OPEN PORTAL on the ASM page (after "I hereby confirm ... AGREE"): the portal calls OpenOrder_3
+async function openPortal(s, b) {
+  const before = await orderStatus(s, b);
+  if (!before.order_id) throw new Error(`${before.retailer} has no confirmed order yet, so there is nothing to open (book and Submit in the app first)`);
+  if (before.status === 2) return { ...before, message: "Already open for post venue booking" };
+  if (before.status !== 1) throw new Error(`${before.retailer}'s order is "${before.status_name}"; OPEN PORTAL is only shown for orders confirmed at the venue`);
+  const p = new URLSearchParams({ coid: String(before.order_id), asmId: before.asm_id, retailerCode: before.retailer });
+  const res = await s.html(`/Reports/BookingPortalSummary/OpenOrder_3?${p}`, { headers: { "X-Requested-With": "XMLHttpRequest" } });
+  const msg = text(res.body).replace(/^"|"$/g, "").slice(0, 160);
+  const after = await orderStatus(s, b);
+  if (after.status !== 2) throw new Error(`The portal answered "${msg || res.status}" but the order is still "${after.status_name}"`);
+  return { ...after, message: msg || "Changed status to: OpenForPostVenueBooking" };
+}
+
 async function createRetailer(s, b) {
   const page = await s.html("/Manage/Retailer/Create_New");
   const token = input(page.body, "__RequestVerificationToken");
@@ -333,6 +366,8 @@ module.exports = async (req, res) => {
     else if (b.action === "set_targets") out = await setTargets(s, b);
     else if (b.action === "set_country") out = await setCountry(s, b);
     else if (b.action === "upload_status") out = await uploadStatus(s, b);
+    else if (b.action === "order_status") out = await orderStatus(s, b);
+    else if (b.action === "open_portal") out = await openPortal(s, b);
     else throw new Error("Unknown action");
     s.logout();
     if (out && "type_id" in out) delete out.type_id;

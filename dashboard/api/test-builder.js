@@ -86,7 +86,19 @@ multi_book {brand, options, sizes, pcs, sets}
 multi_check                - each retailer's Total Quantity on the Add Retailers page equals what multi_book booked.
 multi_confirm              - cart SAVE > sign > Submit: the app syncs and confirms every retailer one after another,
                              then taps Logout on "Booking has been submitted successfully" and times the logout.
-multi_portal_check         - Live Orders in the portal equals the booked quantity for every retailer.`;
+multi_portal_check         - Live Orders in the portal equals the booked quantity for every retailer.
+
+Open Portal (post-venue booking: after the order is submitted at the venue, the ASM opens it again):
+open_portal                - Portal: Manage Retailers > ASM e-mail > Retailer Status > OPEN PORTAL > Agree. The retailer's
+                             venue order (status 1) becomes "Open for Post Venue Booking" (status 2). Needs a submitted venue
+                             order and the app logged out (so: login, book, logout, then open_portal).
+                             The next login is refused "order locked" and the app switches to the Open Portal calls by itself
+                             (Login_2, saves to UpdateWithRemarks, Submit to ConfirmConfirmation) - use the normal login / book /
+                             check_cart / logout blocks after it. The cart starts empty after the switch.
+op_check {expect}          - Portal: the order status. expect "Open" = Open for Post Venue Booking (and, if logged in, the app
+                             is in an Open Portal session); "Submitted" = Confirmed by Retailer Post Venue and every option
+                             booked post venue was submitted with the same pieces (put it after the logout that submits).
+Each Open Portal submit closes the order for good, so an Open Portal test should start with create_retailer.`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -121,6 +133,8 @@ How QServe testers talk (map their words to blocks):
 - "edit size", "change the size ratio", "update size M to 3", "bulk edit sizes from the report", "make size L 0" =
   app_edit_size. After app_edit_size add check_cart (the cart total changes); to prove the server took it add sync then
   portal_check, or logout + login + check_cart.
+- "open portal", "post venue", "make it open portal", "ASM opens the order" = open_portal (then op_check Open).
+  "submit post venue", "after open portal submit" = book + logout after the login that follows open_portal, then op_check Submitted.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 
