@@ -1341,18 +1341,31 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "${submitted ? "Confirmed by Retailer Post Venue" : "Open for Post Venue Booking"}"`);
         if (!submitted) {
           if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app logged in the normal way (no Open Portal session)");
-          return { retailer: who.code, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty,
-            note: `${who.code} order #${r.order_id}: ${r.status_name} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` };
+          // logged in the Open Portal way: the app's cart must hold the open order with its pieces
+          let cart = null;
+          if (st.loggedIn && st.op) {
+            cart = (await d.cartTotals()).qty;
+            if (cart !== r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs but ${who.code}'s open order has ${r.current_qty} pcs - the confirmed order did not load into the cart`);
+          }
+          return { retailer: who.code, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty, ...(cart != null ? { app_cart: cart } : {}),
+            note: `${who.code} order #${r.order_id}: ${r.status_name} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` + (cart != null ? ` · app cart ${cart} pcs = order` : "") };
         }
         // what the app submitted (sim-openportal.js keeps the cart and ConfirmConfirmation's answer)
         const sub = (() => { try { return W().__opSubmit || null; } catch { return null; } })();
         if (!sub || sub.code !== who.code) throw new StepFailed("no Open Portal submit in this session to check (log in, book and Log out first)");
+        // the Open Portal cart = the confirmed order (loaded at login with its pieces) + what was booked post venue
         const booked = Object.entries(sub.booked).filter(([, q]) => q > 0);
         const pcs = booked.reduce((a, [, q]) => a + q, 0);
-        // 1. the portal's current quantity = the venue order + what was booked post venue (new options; venue lines unchanged)
         const venue = facts.open_portal?.retailer === who.code ? facts.open_portal.venue_qty : r.venue_qty;
+        // 1. Retailer Status: venue quantity untouched, current = the submitted cart
         if (r.venue_qty !== venue) throw new StepFailed(`the venue quantity changed from ${venue} to ${r.venue_qty} pcs - post-venue booking must not touch it`);
-        if (r.current_qty !== venue + pcs) throw new StepFailed(`Retailer Status shows current ${r.current_qty} pcs, expected venue ${venue} + ${pcs} booked post venue = ${venue + pcs} pcs`);
+        if (r.current_qty !== pcs) throw new StepFailed(`Retailer Status shows current ${r.current_qty} pcs, but the app submitted ${pcs} pcs (venue ${venue} + ${pcs - venue} post venue)`);
+        // 2. Live Orders in Application must show the whole order too, not only the post-venue part
+        let live = null;
+        if (env.portalLive) {
+          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === pcs) break; await d.sleep(3000); }
+          if (live !== pcs) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, but the whole order is ${pcs} pcs (venue ${venue} + ${pcs - venue} post venue)`);
+        }
         // 2. if the submit answer lists lines (one row per option × size × offer month), each booked option must match
         let rowsNote = "the submit answer listed no lines";
         if (sub.rows.length) {
@@ -1363,8 +1376,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
           rowsNote = `${sub.rows.length} row(s) in the submit answer match`;
         }
         return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: booked.length, pcs_booked: pcs,
-          venue_qty: r.venue_qty, current_qty: r.current_qty, rows_submitted: sub.rows.length,
-          note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs = venue ${venue} + ${pcs} booked post venue (${booked.length} option(s)) · ${rowsNote}` };
+          venue_qty: r.venue_qty, current_qty: r.current_qty, live_orders: live, rows_submitted: sub.rows.length,
+          note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs = venue ${venue} + ${pcs - venue} post venue (${booked.length} option(s))`
+            + (live != null ? ` · Live Orders ${live} pcs` : "") + ` · ${rowsNote}` };
       }); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;

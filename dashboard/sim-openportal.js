@@ -46,6 +46,8 @@
   // main-app order lines (toOrderItem) -> UpdateWithRemarks body: exact quantity per size and offer month + the same lines
   function opBody(lines) {
     var products = [];
+    // a kept line with no sizes would be saved as 0 pcs (wiping a venue line) - never send one
+    lines = lines.filter(function (o) { return o.Deleted || (o.SizeWiseRatios || []).some(function (r) { return +r.Ratio > 0; }); });
     lines.forEach(function (o) {
       var ratios = o.SizeWiseRatios || [], months = (o.OfferMonthWiseSets || []).filter(function (m) { return +m.Sets > 0; });
       if (!months.length) months = [{ OfferMonth: "", Sets: 1 }];
@@ -58,6 +60,35 @@
     return { products: products, orders: lines.map(function (o) { return Object.assign({}, o, { Deleted: o.Deleted ? 1 : 0 }); }) };
   }
 
+  // Login_2 gives the confirmed order as exact pieces per size and offer month:
+  //   { Option, OfferMonth, SizeWiseQuantities: { L: 6, M: 4 } }   (one row per option × offer month)
+  // The app's cart (and doLogin) reads the venue format: SizeWiseRatios × OfferMonthWiseSets. Convert, keeping the pieces:
+  // one month -> ratios = pieces, 1 set; several months with the same pieces -> ratios = pieces, 1 set each month;
+  // otherwise -> ratios = pieces summed over the months, 1 set in the first month (same total per size).
+  function opPastToVenue(rows) {
+    var by = {}, order = [];
+    (rows || []).forEach(function (r) {
+      if (!r || !r.Option) return;
+      if (!by[r.Option]) { by[r.Option] = []; order.push(r.Option); }
+      by[r.Option].push(r);
+    });
+    var mixed = 0;
+    var out = order.map(function (opt) {
+      var list = by[opt], first = list[0];
+      var key = function (r) { return JSON.stringify(Object.keys(r.SizeWiseQuantities || {}).sort().map(function (k) { return [k, +r.SizeWiseQuantities[k] || 0]; })); };
+      var same = list.every(function (r) { return key(r) === key(first); });
+      var q = {};
+      if (same) q = first.SizeWiseQuantities || {};
+      else { mixed++; list.forEach(function (r) { for (var k in (r.SizeWiseQuantities || {})) q[k] = (q[k] || 0) + (+r.SizeWiseQuantities[k] || 0); }); }
+      var ratios = []; for (var k in q) if (+q[k] > 0) ratios.push({ Size: k, Ratio: +q[k] });
+      var months = (same ? list : [first]).map(function (r) { return { OfferMonth: r.OfferMonth || "", Sets: 1 }; });
+      return { Guid: first.Guid || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
+        RetailerCode: first.RetailerCode, Option: opt, SizeWiseRatios: ratios, OfferMonthWiseSets: months,
+        ClusterWiseRatings: [], Rating: first.Rating || "", Remark: first.Remark || "", Deleted: false };
+    }).filter(function (o) { return o.SizeWiseRatios.length; });
+    return { lines: out, mixed: mixed };
+  }
+
   var prevApi = window.api;
   window.api = async function (method, path, body, tag) {
     // 1. the app's own login: an Open Portal retailer is refused with "order locked" -> log in the Open Portal way
@@ -68,6 +99,10 @@
         if (!LOCKED.test(errText(x))) throw x;
         logInfo("Order is locked (confirmed at the venue and opened for post-venue booking) - Open Portal retailer: logging in with Login_2");
         var res = await prevApi.call(this, "POST", "/api/Login/Login_2", body, "OP-LOGIN");
+        var conv = opPastToVenue(res.PastOrders);
+        var pcs = (res.PastOrders || []).reduce(function (a, r) { var q = r.SizeWiseQuantities || {}; for (var k in q) a += +q[k] || 0; return a; }, 0);
+        res.PastOrders = conv.lines;          // the confirmed order goes into the cart with its real pieces
+        logInfo("OP order loaded: " + conv.lines.length + " option(s), " + pcs + " pcs from the confirmed order" + (conv.mixed ? " (" + conv.mixed + " option(s) with different pieces per offer month merged into one month)" : ""));
         S.op = { code: res.RetailerCode || body.RetailerCode, token: res.BearerToken || "", since: Date.now() };
         remember();
         logInfo("OPEN PORTAL session " + res.SessionId + " for " + S.op.code + " - saves go to UpdateWithRemarks, Submit to ConfirmConfirmation");
