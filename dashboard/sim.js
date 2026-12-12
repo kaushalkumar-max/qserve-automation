@@ -17,10 +17,27 @@ async function api(path, opts = {}) {
 const units = (i) => (i.SizeWiseRatios || []).reduce((a, s) => a + (+s.Ratio || 0), 0)
   * (i.OfferMonthWiseSets || []).reduce((a, m) => a + (+m.Sets || 0), 0);
 export async function snapshot(code, password) {
-  await api("Login/Login", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: APP_VERSION_API }),
-  });
+  const body = JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: APP_VERSION_API });
+  const r = await fetch("/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  if (!r.ok) {
+    const msg = await r.text().catch(() => "");
+    // an order confirmed at the venue and opened again (Open Portal), or already submitted post venue, is "locked":
+    // the app reads it with Login_2, which gives the order as pieces per size and offer month
+    if (!/order has been locked/i.test(msg)) throw new Error(`Login/Login → ${r.status}${msg ? ": " + msg.replace(/[{}"]/g, "").replace(/^Message:/, "").slice(0, 120) : ""}`);
+    const r2 = await fetch("/api/Login/Login_2", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    if (!r2.ok) throw new Error(`order is locked (Open Portal) and Login_2 → ${r2.status}`);
+    try {
+      const j = await r2.json();
+      const rows = (j.PastOrders || []).filter((o) => o && o.Option);
+      const pcs = (o) => Object.values(o.SizeWiseQuantities || {}).reduce((a, v) => a + (+v || 0), 0);
+      const by = {};
+      for (const o of rows) by[o.Option] = (by[o.Option] || 0) + pcs(o);
+      const lines = Object.entries(by).filter(([, u]) => u > 0).map(([option, units]) => ({ option, units }));
+      return { items: lines.length, units: lines.reduce((a, l) => a + l.units, 0), lines, open_portal: true };
+    } finally {
+      fetch("/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {});
+    }
+  }
   try {
     const d = await api("Login/GetPastOrders?retailerCode=" + encodeURIComponent(code));
     const items = (d.PastOrders || []).filter((i) => i.Deleted !== true);
