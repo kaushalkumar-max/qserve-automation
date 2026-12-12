@@ -287,7 +287,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       if (ok) return { ok };
       const pop = one(".qa-dlg");
       if (pop && visible(pop)) return { bad: "error pop-up while saving: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"", popup: true };
-      const call = fresh.find((l) => /POST \/api\/(Order\/(Save|ConfirmOrder|UpdateWithRemarks)|Qstream\/ConfirmConfirmation)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
+      const call = fresh.find((l) => /(POST \/api\/Order\/(Save|ConfirmOrder|UpdateWithRemarks)|(GET|POST) \/api\/Qstream\/ConfirmConfirmation)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
       const bad = call || fresh.find((l) => /FAILED/i.test(l));
       return bad ? { bad, call } : null;
     }, waitS * 1000, '"ORDER CONFIRMED" in the API log');
@@ -1344,18 +1344,27 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
           return { retailer: who.code, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty,
             note: `${who.code} order #${r.order_id}: ${r.status_name} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` };
         }
-        // what the app submitted (sim-openportal.js keeps the cart and ConfirmConfirmation's answer) - every option the
-        // retailer booked must come back with the same pieces (the answer has one row per option × size × offer month)
+        // what the app submitted (sim-openportal.js keeps the cart and ConfirmConfirmation's answer)
         const sub = (() => { try { return W().__opSubmit || null; } catch { return null; } })();
         if (!sub || sub.code !== who.code) throw new StepFailed("no Open Portal submit in this session to check (log in, book and Log out first)");
-        const got = {};
-        for (const x of sub.rows) got[x.Option] = (got[x.Option] || 0) + (+x.CartQty || 0);
-        const bad = Object.entries(sub.booked).filter(([o, q]) => got[o] !== q).map(([o, q]) => `${o}: booked ${q} pcs, submitted ${got[o] ?? 0}`);
-        if (bad.length) throw new StepFailed(`submitted quantities differ for ${bad.length} option(s): ${bad.slice(0, 3).join("; ")}`);
-        const pcs = Object.values(sub.booked).reduce((a, q) => a + q, 0), total = sub.rows.reduce((a, x) => a + (+x.CartQty || 0), 0);
-        return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: Object.keys(sub.booked).length, pcs_booked: pcs,
-          rows_submitted: sub.rows.length, pcs_submitted: total, incremental: sub.rows[0]?.IncrementalConfirmOrderId ?? null,
-          note: `${who.code} order #${r.order_id}: ${r.status_name} · ${Object.keys(sub.booked).length} option(s), ${pcs} pcs booked post venue = submitted · ${sub.rows.length} row(s), ${total} pcs in the submit` };
+        const booked = Object.entries(sub.booked).filter(([, q]) => q > 0);
+        const pcs = booked.reduce((a, [, q]) => a + q, 0);
+        // 1. the portal's current quantity = the venue order + what was booked post venue (new options; venue lines unchanged)
+        const venue = facts.open_portal?.retailer === who.code ? facts.open_portal.venue_qty : r.venue_qty;
+        if (r.venue_qty !== venue) throw new StepFailed(`the venue quantity changed from ${venue} to ${r.venue_qty} pcs - post-venue booking must not touch it`);
+        if (r.current_qty !== venue + pcs) throw new StepFailed(`Retailer Status shows current ${r.current_qty} pcs, expected venue ${venue} + ${pcs} booked post venue = ${venue + pcs} pcs`);
+        // 2. if the submit answer lists lines (one row per option × size × offer month), each booked option must match
+        let rowsNote = "the submit answer listed no lines";
+        if (sub.rows.length) {
+          const got = {};
+          for (const x of sub.rows) got[x.Option] = (got[x.Option] || 0) + (+x.CartQty || 0);
+          const bad = booked.filter(([o, q]) => got[o] !== q).map(([o, q]) => `${o}: booked ${q} pcs, submitted ${got[o] ?? 0}`);
+          if (bad.length) throw new StepFailed(`submitted quantities differ for ${bad.length} option(s): ${bad.slice(0, 3).join("; ")}`);
+          rowsNote = `${sub.rows.length} row(s) in the submit answer match`;
+        }
+        return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: booked.length, pcs_booked: pcs,
+          venue_qty: r.venue_qty, current_qty: r.current_qty, rows_submitted: sub.rows.length,
+          note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs = venue ${venue} + ${pcs} booked post venue (${booked.length} option(s)) · ${rowsNote}` };
       }); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;

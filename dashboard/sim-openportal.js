@@ -7,7 +7,7 @@
  *   normal app                         Open Portal
  *   POST /api/Login/Login        ->    POST /api/Login/Login_2                         (tag OP-LOGIN)
  *   POST /api/Order/Save         ->    POST /api/Order/UpdateWithRemarks               (tag OP-SYNC / OP-FINAL-SAVE)
- *   POST /api/Order/ConfirmOrder ->    POST /api/Qstream/ConfirmConfirmation?retailerCode=   (tag OP-SUBMIT, empty body)
+ *   POST /api/Order/ConfirmOrder ->    GET  /api/Qstream/ConfirmConfirmation?retailerCode=   (tag OP-SUBMIT)
  *   Logout                             unchanged
  *
  * The screens stay the simulator's (booking page, cart, sign, submitted): the Open Portal app's own screens are not in
@@ -101,7 +101,8 @@
       if (!(await syncCart("FINAL-SAVE"))) { toast("Final save failed - order not submitted", true); logInfo("OP SUBMIT FAILED - final save did not go through"); return; }
       var code = S.session.RetailerCode;
       var booked = {}; activeCart().forEach(function (c) { booked[c.option] = itemQty(c); });
-      var res = await api("POST", "/api/Qstream/ConfirmConfirmation?retailerCode=" + encodeURIComponent(code), null, "OP-SUBMIT");
+      // a GET (POST is refused 405 "does not support http method 'POST'") - the server works from the retailer code alone
+      var res = await api("GET", "/api/Qstream/ConfirmConfirmation?retailerCode=" + encodeURIComponent(code), null, "OP-SUBMIT");
       var n = Array.isArray(res) ? res.length : 0;
       var pcs = Array.isArray(res) ? res.reduce(function (a, x) { return a + (+x.CartQty || 0); }, 0) : 0;
       var inc = Array.isArray(res) && res[0] ? res[0].IncrementalConfirmOrderId : null;
