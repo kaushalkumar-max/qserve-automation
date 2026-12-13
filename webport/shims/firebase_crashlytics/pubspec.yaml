@@ -1,0 +1,9 @@
+name: firebase_crashlytics
+description: Web stand-in for firebase_crashlytics - test builds send no crash reports.
+version: 5.0.2+web
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter

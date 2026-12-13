@@ -1,0 +1,9 @@
+name: objectbox
+description: Web stand-in for objectbox (in-memory store) used only by the QServe web test build.
+version: 4.3.1+web
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+dependencies:
+  flat_buffers: any
+  collection: any

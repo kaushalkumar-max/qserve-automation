@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Prepare a checkout of the QServe app (NewQVenue) for `flutter build web`.
+
+Usage: patch_app.py <app-dir> <shims-dir>
+Only touches the temporary checkout inside the build job; prints counts, never source text.
+"""
+import glob
+import os
+import re
+import sys
+
+app, shims = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
+report = []
+
+# 1. pubspec: web stand-ins via dependency_overrides
+SHIMS = ["objectbox", "objectbox_flutter_libs", "path_provider", "firebase_crashlytics"]
+p = os.path.join(app, "pubspec.yaml")
+y = open(p).read()
+lines = y.split("\n")
+out, in_ov, skip = [], False, False
+for ln in lines:
+    if re.match(r"^dependency_overrides:\s*$", ln):
+        in_ov = True
+        out.append(ln)
+        continue
+    if in_ov and re.match(r"^\S", ln):
+        in_ov = False
+    if in_ov:
+        m = re.match(r"^  ([a-z0-9_]+):", ln)
+        if m:
+            skip = m.group(1) in SHIMS
+        if skip:
+            continue
+    out.append(ln)
+y = "\n".join(out)
+block = "".join(f"  {n}:\n    path: {os.path.join(shims, n)}\n" for n in SHIMS)
+if re.search(r"^dependency_overrides:\s*$", y, re.M):
+    y = re.sub(r"^dependency_overrides:\s*$", "dependency_overrides:\n" + block.rstrip("\n"), y, count=1, flags=re.M)
+else:
+    y = y.rstrip("\n") + "\n\ndependency_overrides:\n" + block
+open(p, "w").write(y)
+report.append(f"pubspec: {len(SHIMS)} web stand-ins in dependency_overrides")
+
+# 2. generated objectbox.g.dart: 64-bit uids cannot be JavaScript numbers (unused by the web store)
+for g in glob.glob(os.path.join(app, "lib", "**", "objectbox.g.dart"), recursive=True):
+    s = open(g).read()
+    s2, n = re.subn(r"(?<![\w.])\d{15,}(?![\w.])", "0", s)
+    open(g, "w").write(s2)
+    report.append(f"{os.path.relpath(g, app)}: {n} 64-bit ids set to 0")
+
+# 3. Slack crash logger: never post from a web test build (identical(0, 0.0) is true only in JavaScript)
+WEB = "if (identical(0, 0.0)) return; // web test build: no Slack posts\n"
+sig = re.compile(r"((?:static\s+)?(?:Future<void>|void|Future)\s+\w+\s*\((?:[^()]|\([^()]*\))*\)\s*(?:async\s*)?\{)")
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s = open(f).read()
+    if not re.search(r"class\s+SlackLogger\b", s):
+        continue
+    s2, n = sig.subn(lambda m: m.group(1) + "\n    " + WEB, s)
+    open(f, "w").write(s2)
+    report.append(f"{os.path.relpath(f, app)}: Slack logger off on the web ({n} methods)")
+hooks = sum(1 for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
+            if "hooks.slack.com" in open(f, errors="ignore").read())
+report.append(f"files mentioning hooks.slack.com: {hooks}")
+
+# 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
+idx = os.path.join(app, "web", "index.html")
+if os.path.exists(idx):
+    h = open(idx).read()
+    js = """<script>
+  // QServe web test build: debug-server API calls go through this site's /api proxy (same origin, no CORS)
+  (function () {
+    var HOSTS = /^https?:\\/\\/(debug\\.qartsolutions\\.com|debug\\.qart\\.fashion)(?=\\/api\\/)/i;
+    function fix(u) { return typeof u === 'string' ? u.replace(HOSTS, '') : u; }
+    var open = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u) { arguments[1] = fix(u); return open.apply(this, arguments); };
+    var f = window.fetch;
+    window.fetch = function (r, o) {
+      if (typeof r === 'string') r = fix(r); else if (r && r.url && HOSTS.test(r.url)) r = new Request(fix(r.url), r);
+      return f.call(this, r, o);
+    };
+  })();
+</script>
+"""
+    if "QServe web test build" not in h:
+        h = h.replace("</head>", js + "</head>", 1)
+        open(idx, "w").write(h)
+    report.append("web/index.html: debug API calls routed to same-origin /api")
+
+print("\n".join(report))

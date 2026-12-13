@@ -1,0 +1,294 @@
+import 'dart:async';
+
+import 'package:flat_buffers/flat_buffers.dart' as fb;
+
+import 'model.dart';
+import 'query.dart';
+import 'relations.dart';
+
+enum PutMode { put, insert, update }
+
+enum TxMode { read, write }
+
+class ObjectBoxException implements Exception {
+  final String message;
+  ObjectBoxException(this.message);
+  @override
+  String toString() => 'ObjectBoxException: $message';
+}
+
+class UniqueViolationException extends ObjectBoxException {
+  UniqueViolationException(super.message);
+}
+
+class StorageException extends ObjectBoxException {
+  final int errorCode;
+  StorageException(super.message, [this.errorCode = 0]);
+}
+
+class DbFullException extends StorageException {
+  DbFullException(super.message, [super.errorCode]);
+}
+
+class DbMaxReadersExceededException extends StorageException {
+  DbMaxReadersExceededException(super.message, [super.errorCode]);
+}
+
+class SchemaException extends ObjectBoxException {
+  SchemaException(super.message);
+}
+
+/// Records what the generated objectToFB writes, so queries can read property values by vtable slot
+/// without FlatBuffers bytes (64-bit ints do not exist in browser JavaScript).
+class RecordingBuilder extends fb.Builder {
+  final Map<int, Object?> fields = {};
+  final List<Object?> _written = [];
+  RecordingBuilder() : super(initialSize: 16);
+
+  int _keep(Object? v) {
+    _written.add(v);
+    return _written.length; // 1-based "offset"
+  }
+
+  Object? _get(int? offset) => (offset == null || offset == 0) ? null : _written[offset - 1];
+
+  @override
+  void startTable(int numFields) {}
+  @override
+  int endTable() => 0;
+  @override
+  void finish(int offset, [String? fileIdentifier]) {}
+  @override
+  void addBool(int field, bool? value, [Object? def]) => fields[field] = value;
+  @override
+  void addInt8(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addInt16(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addInt32(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addInt64(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addUint8(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addUint16(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addUint32(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addUint64(int field, int? value, [Object? def]) => fields[field] = value;
+  @override
+  void addFloat32(int field, double? value, [Object? def]) => fields[field] = value;
+  @override
+  void addFloat64(int field, double? value, [Object? def]) => fields[field] = value;
+  @override
+  void addOffset(int field, int? offset) => fields[field] = _get(offset);
+  @override
+  int writeString(String value, {bool asciiOptimization = false}) => _keep(value);
+  @override
+  int writeList(List<int> values) => _keep(values.map(_get).toList());
+  @override
+  int writeListInt8(List<int> values) => _keep(List<int>.from(values));
+  @override
+  int writeListUint8(List<int> values) => _keep(List<int>.from(values));
+  @override
+  int writeListInt16(List<int> values) => _keep(List<int>.from(values));
+  @override
+  int writeListInt32(List<int> values) => _keep(List<int>.from(values));
+  @override
+  int writeListInt64(List<int> values) => _keep(List<int>.from(values));
+  @override
+  int writeListFloat32(List<double> values) => _keep(List<double>.from(values));
+  @override
+  int writeListFloat64(List<double> values) => _keep(List<double>.from(values));
+  @override
+  int writeListBool(List<bool> values) => _keep(List<bool>.from(values));
+}
+
+class _Row<T> {
+  final T object;
+  Map<int, Object?> fields;
+  _Row(this.object, this.fields);
+}
+
+class Store {
+  static final Map<String, Store> _open = {};
+  static Store? lastOpened;
+
+  final ModelDefinition _defs;
+  final String directoryPath;
+  final bool queriesCaseSensitiveDefault;
+  final Map<Type, Box> _boxes = {};
+  final Map<Type, Map<int, _Row>> _data = {};
+  final Map<Type, int> _nextId = {};
+  bool _closed = false;
+
+  Store(ModelDefinition modelDefinition,
+      {String? directory,
+      int? maxDBSizeInKB,
+      int? maxDataSizeInKB,
+      int? fileMode,
+      int? maxReaders,
+      int? debugFlags,
+      bool queriesCaseSensitiveDefault = true,
+      String? macosApplicationGroup})
+      : _defs = modelDefinition,
+        directoryPath = directory ?? 'objectbox',
+        queriesCaseSensitiveDefault = queriesCaseSensitiveDefault {
+    _open[directoryPath] = this;
+    lastOpened = this;
+  }
+
+  factory Store.attach(ModelDefinition modelDefinition, String? directoryPath,
+      {bool queriesCaseSensitiveDefault = true}) {
+    final s = _open[directoryPath ?? 'objectbox'];
+    if (s != null && !s._closed) return s;
+    return Store(modelDefinition, directory: directoryPath, queriesCaseSensitiveDefault: queriesCaseSensitiveDefault);
+  }
+
+  factory Store.fromReference(ModelDefinition modelDefinition, Object reference,
+          {bool queriesCaseSensitiveDefault = true}) =>
+      lastOpened ?? Store(modelDefinition);
+
+  static bool isOpen(String? directoryPath) {
+    final s = _open[directoryPath ?? 'objectbox'];
+    return s != null && !s._closed;
+  }
+
+  static String get version => '4.3.1-web';
+  static String get versionCore => 'web';
+  static void removeDbFiles(String directoryPath) => _open.remove(directoryPath);
+  static void debugLogs(bool enabled) {}
+
+  Object get reference => this;
+  bool isClosed() => _closed;
+  void close() {
+    _closed = true;
+    _open.remove(directoryPath);
+  }
+
+  EntityDefinition<T> entityDef<T>() {
+    final d = _defs.bindings[T];
+    if (d == null) throw ArgumentError('$T is not an ObjectBox entity');
+    return d as EntityDefinition<T>;
+  }
+
+  Box<T> box<T>() => (_boxes[T] ??= Box<T>._(this)) as Box<T>;
+
+  int? idOf<T>(T object) {
+    final d = _defs.bindings[T];
+    if (d == null) return null;
+    return (d as EntityDefinition<T>).getId(object);
+  }
+
+  Map<int, _Row> _rows<T>() => _data[T] ??= <int, _Row>{};
+
+  R runInTransaction<R>(TxMode mode, R Function() fn) => fn();
+
+  Future<R> runInTransactionAsync<R, P>(TxMode mode, FutureOr<R> Function(Store, P) callback, P param) async =>
+      await callback(this, param);
+
+  Future<R> runAsync<P, R>(FutureOr<R> Function(Store, P) callback, P param) async => await callback(this, param);
+
+  Future<void> awaitQueueCompletion() async {}
+  Future<void> awaitQueueSubmitted() async {}
+  void awaitAsyncCompletion() {}
+  void awaitAsyncSubmitted() {}
+  int dbFileSize() => 0;
+  Stream<List<Type>> entityChanges() => const Stream.empty();
+  Stream<void> watch<EntityT>() => const Stream.empty();
+}
+
+class Box<T> {
+  final Store _store;
+  Box._(this._store);
+
+  EntityDefinition<T> get _def => _store.entityDef<T>();
+  Map<int, _Row> get _rows => _store._rows<T>();
+
+  Map<int, Object?> _snapshot(T object) {
+    final b = RecordingBuilder();
+    _def.objectToFB(object, b);
+    return b.fields;
+  }
+
+  int put(T object, {PutMode mode = PutMode.put}) {
+    final def = _def;
+    for (final r in def.toOneRelations(object)) {
+      r.putTargetIfNew(_store);
+    }
+    var id = def.getId(object) ?? 0;
+    if (id == 0) {
+      if (mode == PutMode.update) throw ObjectBoxException('object with id 0 cannot be updated');
+      final next = (_store._nextId[T] ?? (_rows.isEmpty ? 0 : _rows.keys.reduce((a, b) => a > b ? a : b))) + 1;
+      _store._nextId[T] = next;
+      id = next;
+      def.setId(object, id);
+    } else {
+      if (mode == PutMode.update && !_rows.containsKey(id)) throw ObjectBoxException('object $id not found');
+      if ((_store._nextId[T] ?? 0) < id) _store._nextId[T] = id;
+    }
+    for (final r in def.toOneRelations(object)) {
+      r.attach(_store);
+    }
+    for (final m in def.toManyRelations(object).values) {
+      m.putItems(_store);
+      InternalToManyAccess.setRelInfo<T>(m, _store, RelInfo<T>.toMany(0, id));
+    }
+    _rows[id] = _Row<T>(object, _snapshot(object));
+    return id;
+  }
+
+  Future<int> putAsync(T object, {PutMode mode = PutMode.put}) async => put(object, mode: mode);
+  Future<T> putAndGetAsync(T object, {PutMode mode = PutMode.put}) async {
+    put(object, mode: mode);
+    return object;
+  }
+
+  int putQueued(T object, {PutMode mode = PutMode.put}) => put(object, mode: mode);
+
+  List<int> putMany(List<T> objects, {PutMode mode = PutMode.put}) =>
+      [for (final o in objects) put(o, mode: mode)];
+
+  Future<List<int>> putManyAsync(List<T> objects, {PutMode mode = PutMode.put}) async =>
+      putMany(objects, mode: mode);
+  Future<List<T>> putAndGetManyAsync(List<T> objects, {PutMode mode = PutMode.put}) async {
+    putMany(objects, mode: mode);
+    return objects;
+  }
+
+  T? get(int id) => _rows[id]?.object as T?;
+  Future<T?> getAsync(int id) async => get(id);
+  List<T?> getMany(List<int> ids, {bool growableResult = false}) => [for (final id in ids) get(id)];
+  Future<List<T?>> getManyAsync(List<int> ids, {bool growableResult = false}) async => getMany(ids);
+  List<T> getAll() {
+    final ids = _rows.keys.toList()..sort();
+    return [for (final id in ids) _rows[id]!.object as T];
+  }
+
+  Future<List<T>> getAllAsync() async => getAll();
+
+  bool contains(int id) => _rows.containsKey(id);
+  bool containsMany(List<int> ids) => ids.every(_rows.containsKey);
+  int count({int limit = 0}) => limit > 0 && _rows.length > limit ? limit : _rows.length;
+  bool isEmpty() => _rows.isEmpty;
+
+  bool remove(int id) => _rows.remove(id) != null;
+  Future<bool> removeAsync(int id) async => remove(id);
+  int removeMany(List<int> ids) => ids.where(remove).length;
+  Future<int> removeManyAsync(List<int> ids) async => removeMany(ids);
+  int removeAll() {
+    final n = _rows.length;
+    _rows.clear();
+    return n;
+  }
+
+  Future<int> removeAllAsync() async => removeAll();
+
+  QueryBuilder<T> query([Condition<T>? qc]) => QueryBuilder<T>(this, qc);
+
+  // used by the query engine
+  Iterable<MapEntry<int, Map<int, Object?>>> rowFields() =>
+      _rows.entries.map((e) => MapEntry(e.key, e.value.fields));
+  T objectAt(int id) => _rows[id]!.object as T;
+  bool get caseSensitiveDefault => _store.queriesCaseSensitiveDefault;
+}

@@ -1,0 +1,9 @@
+name: path_provider
+description: Web stand-in for path_provider - returns placeholder folders (nothing is stored on disk in the web build).
+version: 2.1.5+web
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter

@@ -1,0 +1,96 @@
+# Web build of the real QServe app (NewQVenue) with the web stand-ins in webport/ - see webport/README.md.
+# Read-only on Azure DevOps. The repo is public, so the log shows no source or compiler output: the error
+# report is encrypted (only the matching private key, kept outside this repo, can read it); web/build.md has counts.
+name: Web build (QServe app)
+on:
+  workflow_dispatch:
+    inputs:
+      app_branch:
+        description: NewQVenue branch
+        default: remove-new-post-qvenue-dependency
+  push:
+    branches: [claude/free-emulator]
+    paths: [".github/workflows/web-build.yml", "webport/**"]
+permissions:
+  contents: write
+env:
+  APP_BRANCH: ${{ github.event.inputs.app_branch || 'remove-new-post-qvenue-dependency' }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Git access to Azure DevOps (read-only token)
+        env:
+          PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          P=$(printf '%s' "$PAT" | tr -d '\r\n ')
+          echo "::add-mask::$P"
+          git config --global url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://QartClub@dev.azure.com/QartClub/"
+          git config --global --add url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://dev.azure.com/QartClub/"
+      - name: Clone the app and read its Flutter version
+        id: app
+        run: |
+          mkdir -p work report
+          git clone -q --depth 1 -b "$APP_BRANCH" https://dev.azure.com/QartClub/QFAR/_git/NewQVenue work/app > /dev/null 2>&1
+          v=$(python3 -c "import json;print(json.load(open('work/app/.fvmrc'))['flutter'])" 2>/dev/null || echo "3.44.4")
+          echo "flutter=$v" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git -C work/app rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(grep -m1 '^version:' work/app/pubspec.yaml | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.app.outputs.flutter }}
+          channel: stable
+          cache: true
+      - name: Patch for the web, pub get, build web (output only to the encrypted report)
+        run: |
+          set +e
+          R=$PWD/report/detail.txt; S=$PWD/report/build.md
+          python3 webport/patch_app.py work/app webport/shims > report/patch.txt 2>&1
+          cd work/app
+          flutter pub get > $R 2>&1; pg=$?
+          echo "## build web" >> $R
+          flutter build web --release --base-href /app/ --no-tree-shake-icons --no-web-resources-cdn >> $R 2>&1; code=$?
+          {
+            echo "# Web build (summary - details are encrypted)"
+            echo "- app: $APP_BRANCH @ ${{ steps.app.outputs.commit }} · version ${{ steps.app.outputs.version }} · Flutter ${{ steps.app.outputs.flutter }}"
+            echo "- patches:"; sed 's/^/  - /' ../../report/patch.txt
+            echo "- pub get exit: $pg"
+            echo "- build web exit: $code"
+            echo "- error lines: $(grep -c 'Error:' $R)"
+            echo "- size of build/web: $(du -sh build/web 2>/dev/null | cut -f1)"
+          } > $S
+          cat $S
+          [ $code -eq 0 ] && tar -czf ../../report/web.tgz -C build web
+          exit 0
+      - name: Encrypt the detailed report
+        run: |
+          cat > pub.pem <<'KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAr6MW+JUyApoFbSIK7eFt
+          3zzLht7hSvQEevhc0kBi2a/LK6Xw5rhRBcbveQZrc3dgxMxp0siTJL4urJlxj1vf
+          6uFCdBq9yzHEvhDAUfatEy4QOTge1bdiCv3IMORy0TN3WbE+H/ARlM8hM4BprvC/
+          cvcDLNN02/QFXXJmCe14ETRfm0tP5pMucxJhD7ujtCMZsZGVNgPSIvXwgAmR5ct3
+          31EgcgYMRSZNhcp8YVIzoHKbDltABW0ZoGqxPzfB3NJc3l2jAcy+zIIzCwk2rHtq
+          d4JTgLlQnp71Ri6aVLBhcTHDZJ0Z/rY/oFs8KuYpA0Ox1lLg/uqyaJODl/uJ2foj
+          +YSlhCrHP5E1Csm/KZcPrlc91LHHUNFbETgtOhTXUySb9mgAYLcloUcFkFgyFbMJ
+          /bS0FR6zik9DP6G8G55zvU2kTedB2rKv8c24SDA5Kj9jzijuiMc91XFSJSNi+NPd
+          fd33vAi6v93YCNvdXRw3mCuadBMDUSoS910xr/lnQwp5AgMBAAE=
+          -----END PUBLIC KEY-----
+          KEY
+          sed -i 's/^ *//' pub.pem
+          openssl rand -out k.bin 32
+          { grep -n -B2 -A3 "Error:" report/detail.txt | head -c 400000; echo; echo "## tail"; tail -60 report/detail.txt; } > report/errors.txt
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in report/errors.txt -out report/build.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/build.key.enc
+          rm -f k.bin report/detail.txt report/errors.txt
+      - name: Save the report to ci-azure
+        if: always()
+        run: |
+          git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
+          git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
+          cd repo
+          if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
+          mkdir -p web && cp ../report/build.md ../report/build.enc ../report/build.key.enc web/ 2>/dev/null
+          git add web && git commit -qm "Web build $(date -u +%FT%TZ)" && git push -q origin ci-azure
