@@ -74,22 +74,23 @@ report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks
 # 3c. No QR screen in the web build: always the debug server, straight to the ID / password login
 #     (the app's own deep-link path: splash -> LoginPage). ?portalUrl=&username=&password= still prefills.
 n_qr = 0
+CHECK = re.compile(r"(\w+)\(\)\.retailerCode\.isNotEmpty\s*&&\s*\1\(\)\.retailerPassword\.isNotEmpty")
+FORCE = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return true; })() /* web test build: no QR screen, debug only */'
 for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
     s = open(f, errors="ignore").read()
-    s2, n = re.subn(r"final\s+hasDeepLinkData\s*=[^;]*;",
-                    'ApiList.setBaseURL = "https://debug.qartsolutions.com"; // web test build: debug only\n'
-                    "    final hasDeepLinkData = true; // web test build: no QR screen", s, count=1)
-    if n:
-        if not re.search(r"import [^;]*api_list\.dart", s2):
-            defs = [g for g in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
-                    if re.search(r"class\s+ApiList\b", open(g, errors="ignore").read())]
-            if defs:
-                pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
-                rel = os.path.relpath(defs[0], os.path.join(app, "lib")).replace(os.sep, "/")
-                s2 = re.sub(r"^(import [^\n]*;\n)", "\\1import 'package:%s/%s';\n" % (pkg, rel), s2, count=1, flags=re.M)
-        open(f, "w").write(s2)
-        n_qr += 1
-        report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login")
+    if "showModalBottomSheet" not in s or not CHECK.search(s):
+        continue
+    s2, n = CHECK.subn(FORCE, s, count=1)
+    if not re.search(r"import [^;]*api_list\.dart", s2):
+        defs = [g for g in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
+                if re.search(r"class\s+ApiList\b", open(g, errors="ignore").read())]
+        if defs:
+            pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
+            rel = os.path.relpath(defs[0], os.path.join(app, "lib")).replace(os.sep, "/")
+            s2 = re.sub(r"^(import [^\n]*;\n)", "\\1import 'package:%s/%s';\n" % (pkg, rel), s2, count=1, flags=re.M)
+    open(f, "w").write(s2)
+    n_qr += 1
+    report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login")
 if not n_qr:
     report.append("QR screen: start-up check NOT found - QR screen still shown")
     # excerpt for the encrypted report only (PATCH_DIAG), never printed to the public log
@@ -99,7 +100,7 @@ if not n_qr:
             pat = re.compile(r"DeepLink|hasDeepLink|retailerCode|retailerPassword|LoginPage|showModalBottomSheet|ScanQR|setBaseURL|baseURL|initState|Navigator\.|getCurrentRetailer|afterConfirmation|class \w+")
             for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
                 t = open(f, errors="ignore").read()
-                if "Scan QR Code here" in t or "class DeepLinkHandler" in t or re.search(r"class\s+ApiList\b", t) or re.search(r"class\s+LoginPage\b", t):
+                if ("showModalBottomSheet" in t and "LoginPage" in t) or "class DeepLinkHandler" in t or re.search(r"class\s+ApiList\b", t) or re.search(r"class\s+LoginPage\b", t):
                     out.write(f"\n=== {os.path.relpath(f, app)}\n")
                     for i, ln in enumerate(t.split("\n"), 1):
                         if pat.search(ln):
