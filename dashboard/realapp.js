@@ -41,6 +41,26 @@ export function realDriver(frame) {
     t.click();
   }
   function tapEl(e) { const r = box(e); tapAt(r.left + r.width / 2, r.top + r.height / 2); }
+  // a tap as pointer events on the element itself (the other way Flutter's accessibility layer takes a tap)
+  function pressEl(e) {
+    const r = box(e), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const t = tappables().filter((n) => { const q = box(n); return q.width > 0 && q.left <= x && q.right >= x && q.top <= y && q.bottom >= y; })
+      .sort((a, b) => { const A = box(a), B = box(b); return A.width * A.height - B.width * B.height; })[0] || e;
+    const ev = (k) => t.dispatchEvent(new (Win().PointerEvent)(k, { bubbles: true, cancelable: true, composed: true, pointerId: 11, pointerType: "mouse",
+      isPrimary: true, clientX: x, clientY: y, button: 0, buttons: k === "pointerdown" ? 1 : 0 }));
+    ev("pointerdown"); ev("pointerup"); t.dispatchEvent(new (Win().MouseEvent)("click", { bubbles: true, clientX: x, clientY: y }));
+  }
+  // tap and confirm the effect; a tap that did not land is tried again another way
+  async function tapUntil(getEl, ok, what, tries = 4, wait = 3500) {
+    for (let i = 0; i < tries; i++) {
+      const e = getEl(); if (!e) { if (ok()) return true; await sleep(800); continue; }
+      if (i % 2 === 0) tapEl(e); else pressEl(e);
+      const end = Date.now() + wait;
+      while (Date.now() < end) { if (ok()) return true; await sleep(200); }
+    }
+    if (ok()) return true;
+    throw new StepFailed(`tapping ${what} did nothing (screen: ${texts().slice(0, 5).join(" / ").slice(0, 140)})`);
+  }
   async function tap(text, ms = 15000, exact = true) { const e = await waitFor(() => find(text, exact), ms, `"${text}"`); tapEl(e); await sleep(300); }
   // the top-left back arrow of a pushed page (tab pages have none there: then nothing happens)
   const back = async () => { try { tapAt(20, 20); } catch { return false; } await sleep(1200); return true; };
@@ -131,7 +151,7 @@ export function realDriver(frame) {
     if (passBox().value.length !== String(pw).length) { await typeInto(passBox(), pw); await sleep(600); }
     if (passBox().value.length !== String(pw).length) throw new StepFailed("the password did not stay in the login form");
     if (codeBox().value !== String(code)) throw new StepFailed("the retailer code was lost when the password was typed");
-    await tap("LOGIN");
+    await tapUntil(() => find("LOGIN"), () => !find("LOGIN") || !!dialogText() || has(/Logging in|Fetching/i), "LOGIN", 4, 4000);
     // home = "Quantity Summary"; anything else that shows up is the app's answer
     const end = Date.now() + 120000;
     while (Date.now() < end) {
@@ -182,8 +202,7 @@ export function realDriver(frame) {
     const want = String(brand).toLowerCase();
     const row = list.find((t) => t.toLowerCase().startsWith(want + " ")) || list.find((t) => t.toLowerCase().startsWith(want));
     if (!row) throw new StepFailed(`no "${brand}" brand in this retailer's catalogue (has: ${list.map((t) => t.replace(/ \d+ options$/, "")).join(", ")})`);
-    await tap(row);
-    await waitFor(() => productTiles().length || null, 20000, `${row.replace(/ \d+ options$/, "")} products`);
+    await tapUntil(() => find(row), () => productTiles().length > 0, `the ${row.replace(/ \d+ options$/, "")} brand`, 5, 5000);
     return row.replace(/ \d+ options$/, "");
   }
   // product grid tiles: a tappable area holding a picture with "NAME PRICE"
@@ -234,8 +253,7 @@ export function realDriver(frame) {
     const want = n * pcs * (hasMonth ? sets : 1);
     const shown = sheetTotal();
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
-    await tap("Add to cart");
-    await waitFor(() => !sheetOpen() || null, 15000, "booking sheet to close");
+    await tapUntil(() => find("Add to cart"), () => !sheetOpen(), "Add to cart", 4, 5000);
     return { option, pcs: shown ?? want, sizes: n };
   }
 
@@ -250,13 +268,12 @@ export function realDriver(frame) {
     await tab(4);
     const btn = await waitFor(() => find("SAVE") || find("CONFIRM ORDER"), 15000, "SAVE button");
     const how = label(btn);
-    tapEl(btn);
-    await waitFor(() => find("Submit") || null, 30000, "signature page");
+    await tapUntil(() => find("SAVE") || find("CONFIRM ORDER"), () => !!find("Submit"), how, 5, 6000);
     await sleep(600);
     const W = Win().innerWidth, Hh = H();
     await stroke(W * 0.25, Hh * 0.35, W * 0.6, Hh * 0.55);
     await stroke(W * 0.3, Hh * 0.55, W * 0.7, Hh * 0.3);
-    await tap("Submit");
+    await tapUntil(() => find("Submit"), () => !find("Submit") || has(/submitted successfully/i) || !!dialogText(), "Submit", 4, 6000);
     const end = Date.now() + 120000;
     while (Date.now() < end) {
       semantics();
@@ -268,11 +285,11 @@ export function realDriver(frame) {
     throw new StepFailed("submit: \"Booking has been submitted successfully\" did not appear within 120s");
   }
   async function logoutAfterSubmit() {
-    await tap("Logout", 20000);
-    await waitFor(() => has("Welcome Back!") || null, 60000, "login screen after Logout");
+    await waitFor(() => find("Logout"), 20000, "Logout button");
+    await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
   }
 
-  return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -302,7 +319,8 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         await d.sleep(1200);
         idx = 0; idle = 0; continue;
       }
-      d.tapEl(tiles[idx++]);
+      const tile = tiles[idx++];
+      await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find("Add to cart") || d.find(/Options \(Tap to book\)/), `product "${d.tileName(tile)}"`, 4, 5000);
       const r = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
       trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
