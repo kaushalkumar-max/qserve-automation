@@ -188,7 +188,8 @@ export function realDriver(frame) {
   // product grid tiles: a tappable area holding a picture with "NAME PRICE"
   //  (the "NAME PRICE" label sits on a child, marked as a picture or not)
   const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && label(c) !== "Add to cart");
-  const productTiles = () => tappables().filter((e) => !label(e) && tileLabel(e))
+  // (a product's own page - "N Options (Tap to book)" - is not the grid, even though its picture has a price too)
+  const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => !label(e) && tileLabel(e))
     .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
     .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
   const tileName = (e) => label(tileLabel(e) || e);
