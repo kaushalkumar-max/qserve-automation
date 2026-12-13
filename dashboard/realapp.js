@@ -274,7 +274,8 @@ export function realDriver(frame) {
   const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
 
   // the booking sheet that opens on a product
-  const sheetOpen = () => !!find(/^Add to cart$/i);
+  // (an option already in the cart opens with "Update" instead of "Add to cart")
+  const sheetOpen = () => !!(find(/^Add to cart$/i) || find(/^Update( Cart)?$/i));
   function sheetOption() {
     const o = find("Option"); if (!o) return "";
     const y = box(o).top;
