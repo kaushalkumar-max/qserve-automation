@@ -1353,9 +1353,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "op_check": await step(name, async () => {
         const submitted = b.expect === "Submitted";
         let r = null;
-        for (let i = 0; i < 5; i++) { r = await portalAdmin("order_status", { retailer: who.code }); if (r.status === (submitted ? 3 : 2)) break; await d.sleep(3000); }
-        const want = submitted ? 3 : 2;
-        if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "${submitted ? "Confirmed by Retailer Post Venue" : "Open for Post Venue Booking"}"`);
+        for (let i = 0; i < 5; i++) { r = await portalAdmin("order_status", { retailer: who.code }); if (r.status === 2) break; await d.sleep(3000); }
+        const want = 2;   // Open Portal stays "Open for Post Venue Booking" - submitting does not change it
+        if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "Open for Post Venue Booking" (Open Portal)${submitted ? " - it stays open after the retailer submits" : ""}`);
         if (!submitted) {
           if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app logged in the normal way (no Open Portal session)");
           // logged in the Open Portal way: the app's cart must hold the open order with its pieces

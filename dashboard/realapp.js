@@ -443,10 +443,12 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
           note: `${r.message} · ${r.retailer} order #${r.order_id} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` };
       }); break;
       case "op_check": await step(name, async () => {
-        const submitted = b.expect === "Submitted", want = submitted ? 3 : 2;
+        // Order status: 0 Open for Venue Booking (new, never logged in) · 1 Confirmed by Retailer at Venue (booked) ·
+        // 2 Open for Post Venue Booking = Open Portal. Once Open Portal, it stays 2 - submitting does not change it.
+        const submitted = b.expect === "Submitted", want = 2;
         let r = null;
         for (let i = 0; i < 5; i++) { r = await portalAdmin("order_status", { retailer: who.code }); if (r.status === want) break; await d.sleep(3000); }
-        if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "${submitted ? "Confirmed by Retailer Post Venue" : "Open for Post Venue Booking"}"`);
+        if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "Open for Post Venue Booking" (Open Portal)${submitted ? " - it stays open after the retailer submits" : ""}`);
         if (!submitted) {
           if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app's cart shows SAVE, not CONFIRM ORDER");
           let cart = null;
