@@ -3,18 +3,20 @@
 # report is encrypted (only the matching private key, kept outside this repo, can read it); web/build.md has counts.
 name: Web build (QServe app)
 on:
+  schedule:
+    - cron: "17 3 1 * *"   # monthly check: 1st of the month, 08:47 IST
   workflow_dispatch:
     inputs:
       app_branch:
-        description: NewQVenue branch
-        default: remove-new-post-qvenue-dependency
+        description: NewQVenue branch (empty = the branch with the highest app version)
+        default: ""
   push:
     branches: [claude/free-emulator]
     paths: [".github/workflows/web-build.yml", "webport/**"]
 permissions:
   contents: write
 env:
-  APP_BRANCH: ${{ github.event.inputs.app_branch || 'remove-new-post-qvenue-dependency' }}
+  APP_BRANCH: ${{ github.event.inputs.app_branch }}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -29,7 +31,26 @@ jobs:
           echo "::add-mask::$P"
           git config --global url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://QartClub@dev.azure.com/QartClub/"
           git config --global --add url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://dev.azure.com/QartClub/"
+      - name: Pick the app branch (highest version) and skip if it is already published
+        id: pick
+        env:
+          PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          if [ -z "$APP_BRANCH" ]; then
+            read b v c < <(python3 webport/pick_branch.py)
+            echo "APP_BRANCH=$b" >> "$GITHUB_ENV"
+            echo "Newest app version: $v on $b ($c)"
+          else
+            c=$(git ls-remote "https://dev.azure.com/QartClub/QFAR/_git/NewQVenue" "refs/heads/$APP_BRANCH" | cut -c1-7)
+          fi
+          live=$(curl -s https://qserve-test-manager.vercel.app/app/qserve-build.json | python3 -c "import json,sys;print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true)
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -n "$live" ] && [ "$live" = "$c" ]; then
+            echo "skip=yes" >> "$GITHUB_OUTPUT"; echo "No new app version (published $live) - nothing to build"
+          else
+            echo "skip=no" >> "$GITHUB_OUTPUT"
+          fi
       - name: Clone the app and read its Flutter version
+        if: steps.pick.outputs.skip != 'yes'
         id: app
         run: |
           mkdir -p work report
@@ -39,11 +60,13 @@ jobs:
           echo "commit=$(git -C work/app rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           echo "version=$(grep -m1 '^version:' work/app/pubspec.yaml | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - uses: subosito/flutter-action@v2
+        if: steps.pick.outputs.skip != 'yes'
         with:
           flutter-version: ${{ steps.app.outputs.flutter }}
           channel: stable
           cache: true
       - name: Patch for the web, pub get, build web (output only to the encrypted report)
+        if: steps.pick.outputs.skip != 'yes'
         run: |
           set +e
           R=$PWD/report/detail.txt; S=$PWD/report/build.md
@@ -68,6 +91,7 @@ jobs:
           cat $S
           exit 0
       - name: Publish to Vercel (project qserve-webapp, served by the dashboard at /app)
+        if: steps.pick.outputs.skip != 'yes'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: team_vixz6WLgactCiLrsO2lla8cf
@@ -87,6 +111,7 @@ jobs:
           fi
           cat report/build.md
       - name: Encrypt the detailed report
+        if: steps.pick.outputs.skip != 'yes'
         run: |
           cat > pub.pem <<'KEY'
           -----BEGIN PUBLIC KEY-----
@@ -108,7 +133,7 @@ jobs:
           openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/build.key.enc
           rm -f k.bin report/detail.txt report/errors.txt
       - name: Save the report to ci-azure
-        if: always()
+        if: always() && steps.pick.outputs.skip != 'yes'
         run: |
           git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
           git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
