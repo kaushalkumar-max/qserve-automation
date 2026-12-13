@@ -266,6 +266,10 @@ function ensureLiveShell() {
   if (!el.dataset.built) {
     el.dataset.built = "1";
     el.innerHTML = `<div id="liveTop"></div>
+      <div class="phone-mode" id="phoneMode">
+        <button class="on" data-mode="sim" title="The simulator the tests drive">Simulator</button>
+        <button data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps (debug server)">Real app <span id="realVer"></span></button>
+      </div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <div class="simclip" id="simClip"><iframe id="simFrame" title="QArt App Simulator" src="/debug-app"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
@@ -276,13 +280,36 @@ function ensureLiveShell() {
     f.addEventListener("load", () => { patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000); });
     window.addEventListener("resize", fitSim);
     S.frame = f;
+    // Simulator / real app switch (a test run always loads the simulator again: sim.js load())
+    fetch("/app/qserve-build.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => {
+      if (b && $("#realVer")) { $("#realVer").textContent = String(b.app || "").split("+")[0]; $("#realVer").title = `${b.branch} @ ${b.commit} · built ${b.built}`; }
+    }).catch(() => {});
+    $("#phoneMode").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-mode]"); if (!b) return;
+      if (S.local.running) { toast("A test is running - the phone shows the simulator until it ends"); return; }
+      setPhoneMode(b.dataset.mode);
+    });
   }
   return el;
+}
+
+function setPhoneMode(mode) {
+  const f = S.frame; if (!f) return;
+  S.phoneMode = mode;
+  document.querySelectorAll("#phoneMode button").forEach((x) => x.classList.toggle("on", x.dataset.mode === mode));
+  $("#simClip")?.classList.toggle("real", mode === "real");
+  if (mode === "real") {
+    f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";
+    f.src = "/app/";
+  } else if (!/\/debug-app/.test(f.src)) {
+    f.src = "/debug-app?t=" + Date.now();
+  }
 }
 
 // Show only the simulator's phone inside our phone frame (the page also has a log and settings).
 function fitSim() {
   const f = S.frame, clip = $("#simClip"); if (!f || !clip) return;
+  if (S.phoneMode === "real" && /\/app\//.test(f.src)) { f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px"; return; }
   let doc; try { doc = f.contentDocument; } catch { return; }
   const ph = doc?.querySelector("#phone"); if (!ph) return;
   if (!S.simReady) { S.simReady = true; renderRunner(); }
