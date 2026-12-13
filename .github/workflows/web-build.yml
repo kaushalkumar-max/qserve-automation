@@ -10,6 +10,9 @@ on:
       app_branch:
         description: NewQVenue branch (empty = the branch with the highest app version)
         default: ""
+      monthly:
+        description: Monthly check (skip when this version is already published)
+        default: "no"
   push:
     branches: [claude/free-emulator]
     paths: [".github/workflows/web-build.yml", "webport/**"]
@@ -44,7 +47,7 @@ jobs:
             c=$(git ls-remote "https://dev.azure.com/QartClub/QFAR/_git/NewQVenue" "refs/heads/$APP_BRANCH" | cut -c1-7)
           fi
           live=$(curl -s https://qserve-test-manager.vercel.app/app/qserve-build.json | python3 -c "import json,sys;print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true)
-          if [ "${{ github.event_name }}" = "schedule" ] && [ -n "$live" ] && [ "$live" = "$c" ]; then
+          if { [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event.inputs.monthly }}" = "yes" ]; } && [ -n "$live" ] && [ "$live" = "$c" ]; then
             echo "skip=yes" >> "$GITHUB_OUTPUT"; echo "No new app version (published $live) - nothing to build"
           else
             echo "skip=no" >> "$GITHUB_OUTPUT"
