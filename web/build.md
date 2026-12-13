@@ -9,10 +9,11 @@
   - lib/view/splash/presentation/bloc/splash_bloc.dart: QR screen skipped, debug server, ID/password login
   - step logs made visible on the web: 23 files
   - connect timeouts raised to 3 min for the web: 2
+  - catalogue error stack printed: 1
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
-- size of build/web: 48M
-- published: yes · https://qserve-webapp-q5nfu2yjb-kaushalkumar-max.vercel.app · dashboard /app
+- size of build/web: 53M
+- published: yes · https://qserve-webapp-nirewg9sk-kaushalkumar-max.vercel.app · dashboard /app
