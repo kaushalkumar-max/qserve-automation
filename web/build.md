@@ -6,11 +6,11 @@
   - lib/app/core/utils/slack_logger.dart: Slack logger off on the web (4 methods)
   - Slack webhook addresses blanked: 6
   - files mentioning hooks.slack.com: 1 (lib/app/core/utils/slack_logger.dart)
-  - QR screen: start-up check NOT found - QR screen still shown
+  - lib/view/splash/presentation/bloc/splash_bloc.dart: QR screen skipped, debug server, ID/password login
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 48M
-- published: yes · https://qserve-webapp-6a02fppam-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-odfmo99yv-kaushalkumar-max.vercel.app · dashboard /app
