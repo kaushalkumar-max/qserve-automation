@@ -97,10 +97,10 @@ if not n_qr:
     diag = os.environ.get("PATCH_DIAG")
     if diag:
         with open(diag, "a") as out:
-            pat = re.compile(r"DeepLink|hasDeepLink|retailerCode|retailerPassword|LoginPage|showModalBottomSheet|ScanQR|setBaseURL|baseURL|initState|Navigator\.|getCurrentRetailer|afterConfirmation|class \w+")
+            pat = re.compile(r"QR|Qr|route|Route|isNotEmpty|DeepLink|hasDeepLink|retailerCode|retailerPassword|LoginPage|showModalBottomSheet|ScanQR|setBaseURL|baseURL|initState|Navigator\.|getCurrentRetailer|afterConfirmation|class \w+")
             for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
                 t = open(f, errors="ignore").read()
-                if ("showModalBottomSheet" in t and "LoginPage" in t) or "class DeepLinkHandler" in t or re.search(r"class\s+ApiList\b", t) or re.search(r"class\s+LoginPage\b", t):
+                if re.search(r"scanLoginQR|ScanQRBottomSheet|QRCodeScanner|getCurrentRetailer\(\)|retailerCode\.isNotEmpty|initialRoute|class DeepLinkHandler", t) or re.search(r"class\s+ApiList\b", t) or re.search(r"class\s+LoginPage\b", t):
                     out.write(f"\n=== {os.path.relpath(f, app)}\n")
                     for i, ln in enumerate(t.split("\n"), 1):
                         if pat.search(ln):
