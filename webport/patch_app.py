@@ -58,6 +58,15 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
     s2, n = sig.subn(lambda m: m.group(1) + "\n    " + WEB, s)
     open(f, "w").write(s2)
     report.append(f"{os.path.relpath(f, app)}: Slack logger off on the web ({n} methods)")
+# 3b. Slack webhook addresses: blank them in the web build (its JavaScript is readable by anyone)
+blanked = 0
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s = open(f, errors="ignore").read()
+    s2, n = re.subn(r"https://hooks\.slack\.com/[A-Za-z0-9/_\-]+", "", s)
+    if n:
+        open(f, "w").write(s2)
+        blanked += n
+report.append(f"Slack webhook addresses blanked: {blanked}")
 hooks = [os.path.relpath(f, app) for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
          if "hooks.slack.com" in open(f, errors="ignore").read()]
 report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks)})")
