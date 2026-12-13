@@ -147,6 +147,26 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_st += n
 report.append(f"catalogue error stack printed: {n_st}")
 
+# 3g. dart:io Platform.isAndroid / isIOS / operatingSystem throw in a browser. The web build answers
+#     "Android" (like the APK): isAndroid -> true, other isX -> false, operatingSystem -> "android".
+W = "identical(0, 0.0)"
+n_pf = 0
+PF = re.compile(r"(?<![\w.])((?:\w+\.)?)Platform\.(isAndroid|isIOS|isMacOS|isWindows|isLinux|isFuchsia|operatingSystem)\b(?!\s*=)")
+def _pf(m):
+    pre, prop = m.group(1), m.group(2)
+    orig = f"{pre}Platform.{prop}"
+    if prop == "isAndroid":
+        return f"({W} || {orig})"
+    if prop == "operatingSystem":
+        return f"({W} ? 'android' : {orig})"
+    return f"(!{W} && {orig})"
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s0 = open(f, errors="ignore").read()
+    s1, n = PF.subn(_pf, s0)
+    if n:
+        open(f, "w").write(s1); n_pf += n
+report.append(f"phone-type checks answered as Android on the web: {n_pf}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
