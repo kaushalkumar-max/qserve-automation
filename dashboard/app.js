@@ -277,7 +277,11 @@ function ensureLiveShell() {
       </div>
       <div id="liveBottom"></div>`;
     const f = $("#simFrame");
-    f.addEventListener("load", () => { patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000); });
+    f.addEventListener("load", () => {
+      // a test (sim.js load) or the switch put the simulator back: show it in simulator mode
+      if (/\/debug-app/.test(f.src) && S.phoneMode === "real") markPhoneMode("sim");
+      patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000);
+    });
     window.addEventListener("resize", fitSim);
     S.frame = f;
     // Simulator / real app switch (a test run always loads the simulator again: sim.js load())
@@ -293,13 +297,17 @@ function ensureLiveShell() {
   return el;
 }
 
-function setPhoneMode(mode) {
-  const f = S.frame; if (!f) return;
+function markPhoneMode(mode) {
   S.phoneMode = mode;
   document.querySelectorAll("#phoneMode button").forEach((x) => x.classList.toggle("on", x.dataset.mode === mode));
   $("#simClip")?.classList.toggle("real", mode === "real");
+}
+
+function setPhoneMode(mode) {
+  const f = S.frame; if (!f) return;
+  markPhoneMode(mode);
   if (mode === "real") {
-    f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";
+    fitReal();
     f.src = "/app/";
     renderLive();
   } else if (!/\/debug-app/.test(f.src)) {
@@ -307,13 +315,23 @@ function setPhoneMode(mode) {
   }
 }
 
+// The real app is a phone-sized web page: lay it out at a real phone width (390 px, like an average
+// Android phone) with the frame's height/width ratio, then scale it down to fill the frame exactly.
+function fitReal() {
+  const f = S.frame, clip = $("#simClip"); if (!f || !clip || !clip.clientWidth) return;
+  const W = 390, scale = clip.clientWidth / W, H = Math.round(clip.clientHeight / scale);
+  f.style.width = W + "px"; f.style.height = H + "px";
+  f.style.transform = `scale(${scale})`; f.style.left = "0px"; f.style.top = "0px";
+}
+
 // Show only the simulator's phone inside our phone frame (the page also has a log and settings).
 function fitSim() {
   const f = S.frame, clip = $("#simClip"); if (!f || !clip) return;
-  if (S.phoneMode === "real" && /\/app\//.test(f.src)) { f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px"; return; }
+  if (S.phoneMode === "real") { fitReal(); return; }
   let doc; try { doc = f.contentDocument; } catch { return; }
   const ph = doc?.querySelector("#phone"); if (!ph) return;
   if (!S.simReady) { S.simReady = true; renderRunner(); }
+  f.style.width = ""; f.style.height = "";
   f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";
   const r = ph.getBoundingClientRect(); if (!r.width) return;
   const scale = Math.min(clip.clientWidth / r.width, clip.clientHeight / r.height);
