@@ -58,9 +58,9 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
     s2, n = sig.subn(lambda m: m.group(1) + "\n    " + WEB, s)
     open(f, "w").write(s2)
     report.append(f"{os.path.relpath(f, app)}: Slack logger off on the web ({n} methods)")
-hooks = sum(1 for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
-            if "hooks.slack.com" in open(f, errors="ignore").read())
-report.append(f"files mentioning hooks.slack.com: {hooks}")
+hooks = [os.path.relpath(f, app) for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
+         if "hooks.slack.com" in open(f, errors="ignore").read()]
+report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks)})")
 
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")

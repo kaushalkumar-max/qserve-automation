@@ -190,7 +190,8 @@ class Query<T> {
 
   List<int> _ids() {
     final d = _box.caseSensitiveDefault;
-    final rows = _box.rowFields().where((e) => _cond == null || _cond.test(e.value, d)).toList();
+    final cond = _cond;
+    final rows = _box.rowFields().where((e) => cond == null || cond.test(e.value, d)).toList();
     if (_order.isEmpty) {
       rows.sort((a, b) => a.key.compareTo(b.key));
     } else {
