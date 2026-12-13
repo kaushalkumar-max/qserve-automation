@@ -12,6 +12,22 @@ import sys
 app, shims = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 report = []
 
+# Source roots: the app, plus any local libraries it reads by path (e.g. the Open Portal / post-venue library)
+def _pkg(root):
+    return re.search(r"^name:\s*(\S+)", open(os.path.join(root, "pubspec.yaml")).read(), re.M).group(1)
+ROOTS = [app]
+for _m in re.finditer(r"^\s+path:\s*['\"]?([^'\"\n]+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M):
+    _r = os.path.normpath(os.path.join(app, _m.group(1).strip()))
+    if os.path.isfile(os.path.join(_r, "pubspec.yaml")) and os.path.isdir(os.path.join(_r, "lib")) and not _r.startswith(shims):
+        ROOTS.append(_r)
+def dart_files():
+    out = []
+    for r in ROOTS:
+        out += glob.glob(os.path.join(r, "lib", "**", "*.dart"), recursive=True)
+    return out
+def root_of(f):
+    return max((r for r in ROOTS if f.startswith(r + os.sep)), key=len)
+
 # 1. pubspec: web stand-ins via dependency_overrides
 SHIMS = ["objectbox", "objectbox_flutter_libs", "path_provider", "firebase_crashlytics", "cloud_firestore"]
 p = os.path.join(app, "pubspec.yaml")
@@ -42,7 +58,7 @@ open(p, "w").write(y)
 report.append(f"pubspec: {len(SHIMS)} web stand-ins in dependency_overrides")
 
 # 2. generated objectbox.g.dart: 64-bit uids cannot be JavaScript numbers (unused by the web store)
-for g in glob.glob(os.path.join(app, "lib", "**", "objectbox.g.dart"), recursive=True):
+for g in [f for f in dart_files() if f.endswith("objectbox.g.dart")]:
     s = open(g).read()
     s2, n = re.subn(r"(?<![\w.])\d{15,}(?![\w.])", "0", s)
     open(g, "w").write(s2)
@@ -51,7 +67,7 @@ for g in glob.glob(os.path.join(app, "lib", "**", "objectbox.g.dart"), recursive
 # 3. Slack crash logger: never post from a web test build (identical(0, 0.0) is true only in JavaScript)
 WEB = "if (identical(0, 0.0)) return; // web test build: no Slack posts\n"
 sig = re.compile(r"((?:static\s+)?(?:Future<void>|void|Future)\s+\w+\s*\((?:[^()]|\([^()]*\))*\)\s*(?:async\s*)?\{)")
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s = open(f).read()
     if not re.search(r"class\s+SlackLogger\b", s):
         continue
@@ -60,14 +76,14 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
     report.append(f"{os.path.relpath(f, app)}: Slack logger off on the web ({n} methods)")
 # 3b. Slack webhook addresses: blank them in the web build (its JavaScript is readable by anyone)
 blanked = 0
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s = open(f, errors="ignore").read()
     s2, n = re.subn(r"https://hooks\.slack\.com/[A-Za-z0-9/_\-]+", "", s)
     if n:
         open(f, "w").write(s2)
         blanked += n
 report.append(f"Slack webhook addresses blanked: {blanked}")
-hooks = [os.path.relpath(f, app) for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
+hooks = [os.path.relpath(f, app) for f in dart_files()
          if "hooks.slack.com" in open(f, errors="ignore").read()]
 report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks)})")
 
@@ -76,13 +92,13 @@ report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks
 n_qr = 0
 CHECK = re.compile(r"(\w+)\(\)\.retailerCode\.isNotEmpty\s*&&\s*\1\(\)\.(?:retailerPassword|password)\.isNotEmpty")
 FORCE = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return true; })() /* web test build: no QR screen, debug only */'
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s = open(f, errors="ignore").read()
     if "class DeepLinkHandler" in s or not CHECK.search(s):
         continue
     s2, n = CHECK.subn(FORCE, s, count=1)
     if not re.search(r"import [^;]*api_list\.dart", s2):
-        defs = [g for g in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
+        defs = [g for g in dart_files()
                 if re.search(r"class\s+ApiList\b", open(g, errors="ignore").read())]
         if defs:
             pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
@@ -98,7 +114,7 @@ if not n_qr:
     if diag:
         with open(diag, "a") as out:
             pat = re.compile(r"QR|Qr|route|Route|isNotEmpty|DeepLink|hasDeepLink|retailerCode|retailerPassword|LoginPage|showModalBottomSheet|ScanQR|setBaseURL|baseURL|initState|Navigator\.|getCurrentRetailer|afterConfirmation|class \w+")
-            for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+            for f in dart_files():
                 t = open(f, errors="ignore").read()
                 if re.search(r"scanLoginQR|ScanQRBottomSheet|QRCodeScanner|getCurrentRetailer\(\)|retailerCode\.isNotEmpty|initialRoute|class DeepLinkHandler", t) or re.search(r"class\s+ApiList\b", t) or re.search(r"class\s+LoginPage\b", t):
                     out.write(f"\n=== {os.path.relpath(f, app)}\n")
@@ -110,19 +126,21 @@ if not n_qr:
 # 3d. The app's step logs use dart:developer log(), which is silent in a web release build.
 #     Point them at a tiny print-based log() so they reach the console (and the log relay).
 pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
-open(os.path.join(app, "lib", "web_log.dart"), "w").write(
+WEB_LOG = (
     "// web test build: dart:developer log() made visible\n"
     "void log(String message, {DateTime? time, int? sequenceNumber, int level = 0, String name = '', Object? zone, Object? error, StackTrace? stackTrace}) {\n"
     "  // ignore: avoid_print\n"
     "  print('[log${name.isEmpty ? '' : ' ' + name}] ' + (message.length > 600 ? message.substring(0, 600) + '...' : message) + (error != null ? ' | error: ' + error.toString() : ''));\n"
     "}\n")
+for _r in ROOTS:
+    open(os.path.join(_r, "lib", "web_log.dart"), "w").write(WEB_LOG)
 n_log = 0
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     if f.endswith("web_log.dart"):
         continue
-    s0 = open(f, errors="ignore").read()
-    s1 = re.sub(r"^import\s+'dart:developer'\s*;", f"import 'dart:developer' hide log;\nimport 'package:{pkg}/web_log.dart';", s0, flags=re.M)
-    s1 = re.sub(r"^import\s+'dart:developer'\s+show\s+log\s*;", f"import 'package:{pkg}/web_log.dart';", s1, flags=re.M)
+    s0 = open(f, errors="ignore").read(); fpkg = _pkg(root_of(f))
+    s1 = re.sub(r"^import\s+'dart:developer'\s*;", f"import 'dart:developer' hide log;\nimport 'package:{fpkg}/web_log.dart';", s0, flags=re.M)
+    s1 = re.sub(r"^import\s+'dart:developer'\s+show\s+log\s*;", f"import 'package:{fpkg}/web_log.dart';", s1, flags=re.M)
     if s1 != s0:
         open(f, "w").write(s1); n_log += 1
 report.append(f"step logs made visible on the web: {n_log} files")
@@ -130,7 +148,7 @@ report.append(f"step logs made visible on the web: {n_log} files")
 # 3e. In a browser, Dio's connect timeout runs until the server starts answering; the catalogue
 #     (GetProductsWithSizes, ~7 MB) takes about 5 s to start, so a 5 s limit cuts it off. Allow 3 minutes.
 n_to = 0
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s0 = open(f, errors="ignore").read()
     s1, n = re.subn(r"connectTimeout(\s*[:=]\s*)(?:const\s+)?Duration\([^)]*\)", r"connectTimeout\1const Duration(minutes: 3)", s0)
     if n:
@@ -139,7 +157,7 @@ report.append(f"connect timeouts raised to 3 min for the web: {n_to}")
 
 # 3f. Print where a catalogue-load error happened (the app's catch logs only the message).
 n_st = 0
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s0 = open(f, errors="ignore").read()
     s1, n = re.subn(r"catch\s*\((\w+)\)\s*\{(\s*(?:log|print|debugPrint|dPrint)\(\s*[\"']fetchProducts error)",
                     r"catch (\1, __webStack) { print('[stack] ' + __webStack.toString());\2", s0)
@@ -160,7 +178,7 @@ def _pf(m):
     if prop == "operatingSystem":
         return f"({W} ? 'android' : {orig})"
     return f"(!{W} && {orig})"
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s0 = open(f, errors="ignore").read()
     s1, n = PF.subn(_pf, s0)
     if n:
@@ -171,7 +189,7 @@ report.append(f"phone-type checks answered as Android on the web: {n_pf}")
 #     In the web build the enclosing Future<bool> check returns true (a real outage still fails the API call).
 n_net, n_left = 0, 0
 HDR = re.compile(r"Future<bool>\s+\w+\s*\([^)]*\)\s*async\s*\{")
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s0 = open(f, errors="ignore").read()
     if "InternetAddress.lookup" not in s0:
         continue
@@ -192,7 +210,7 @@ report.append(f"internet checks answered online on the web: {n_net} (lookups not
 # 3i. Screens that block on "NetworkStatus.Offline" (e.g. Submit on the signature page): the browser
 #     reports its connection type differently from a phone, so never treat the web build as offline.
 n_off = 0
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     s0 = open(f, errors="ignore").read()
     if "NetworkStatus.Offline" not in s0 or re.search(r"enum\s+NetworkStatus", s0):
         continue
@@ -204,7 +222,7 @@ report.append(f"offline checks off on the web: {n_off}")
 
 # 3j. dart:io Directory(path) / File(path) throw "_Namespace" in a browser (e.g. logout clearing caches).
 #     In the web build they become path-only stand-ins: exists -> false, create/delete/write -> no-op.
-open(os.path.join(app, "lib", "web_io.dart"), "w").write("""// web test build: browser-safe Directory/File
+WEB_IO = ("""// web test build: browser-safe Directory/File
 import 'dart:io' as io;
 
 io.Directory webDirectory(String path) => identical(0, 0.0) ? _WebDir(path) : io.Directory(path);
@@ -245,9 +263,11 @@ class _WebFile implements io.File {
   dynamic noSuchMethod(Invocation i) => _common(this, i);
 }
 """)
+for _r in ROOTS:
+    open(os.path.join(_r, "lib", "web_io.dart"), "w").write(WEB_IO)
 n_io = 0
 CTOR = re.compile(r"(?<![\w.$])(Directory|File)\(")
-for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+for f in dart_files():
     if f.endswith(("web_io.dart", "web_log.dart")) or f.endswith(".g.dart"):
         continue
     s0 = open(f, errors="ignore").read()
@@ -255,7 +275,7 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         continue
     s1, n = CTOR.subn(lambda m: "webDirectory(" if m.group(1) == "Directory" else "webFile(", s0)
     if n:
-        imp = f"import 'package:{pkg}/web_io.dart';\n"
+        imp = f"import 'package:{_pkg(root_of(f))}/web_io.dart';\n"
         m0 = re.search(r"^import\s", s1, re.M)
         s1 = s1[:m0.start()] + imp + s1[m0.start():] if m0 else imp + s1
         open(f, "w").write(s1); n_io += n
