@@ -1,7 +1,7 @@
 # Web build (summary - details are encrypted)
 - app: remove-new-post-qvenue-dependency @ c594499 · version 8.10.002+810002 · Flutter 3.44.4
 - patches:
-  - pubspec: 4 web stand-ins in dependency_overrides
+  - pubspec: 5 web stand-ins in dependency_overrides
   - lib/objectbox.g.dart: 299 64-bit ids set to 0
   - lib/app/core/utils/slack_logger.dart: Slack logger off on the web (4 methods)
   - Slack webhook addresses blanked: 6
@@ -13,7 +13,7 @@
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
-- build web exit: 0
-- error lines: 0
-- size of build/web: 53M
-- published: yes · https://qserve-webapp-nirewg9sk-kaushalkumar-max.vercel.app · dashboard /app
+- build web exit: 1
+- error lines: 3
+- size of build/web: 37M
+- published: no (build failed; the last good build stays live)
