@@ -74,11 +74,11 @@ report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks
 # 3c. No QR screen in the web build: always the debug server, straight to the ID / password login
 #     (the app's own deep-link path: splash -> LoginPage). ?portalUrl=&username=&password= still prefills.
 n_qr = 0
-CHECK = re.compile(r"(\w+)\(\)\.retailerCode\.isNotEmpty\s*&&\s*\1\(\)\.retailerPassword\.isNotEmpty")
+CHECK = re.compile(r"(\w+)\(\)\.retailerCode\.isNotEmpty\s*&&\s*\1\(\)\.(?:retailerPassword|password)\.isNotEmpty")
 FORCE = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return true; })() /* web test build: no QR screen, debug only */'
 for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
     s = open(f, errors="ignore").read()
-    if "showModalBottomSheet" not in s or not CHECK.search(s):
+    if "class DeepLinkHandler" in s or not CHECK.search(s):
         continue
     s2, n = CHECK.subn(FORCE, s, count=1)
     if not re.search(r"import [^;]*api_list\.dart", s2):
