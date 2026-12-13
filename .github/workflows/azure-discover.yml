@@ -1,0 +1,83 @@
+# Read-only look at Azure DevOps (QartClub / QFAR) with the AZURE_DEVOPS_PAT secret (Code: Read).
+# Finds the QServe Flutter app repo (pubspec name qart_qvenue), its branches and the latest commits,
+# and saves the result (no secrets) to the ci-results branch as azure/discover.json.
+# It never writes to Azure DevOps: only GET requests.
+name: Azure DevOps discovery (read-only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/free-emulator]
+    paths: [".github/workflows/azure-discover.yml"]
+permissions:
+  contents: write
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look at QFAR repos (GET only)
+        env:
+          PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          set -e
+          python3 - <<'PY'
+          import base64, json, os, re, urllib.request, urllib.parse
+          ORG, PROJ = "QartClub", "QFAR"
+          auth = "Basic " + base64.b64encode((":" + os.environ["PAT"]).encode()).decode()
+          def get(url, raw=False):
+              req = urllib.request.Request(url, headers={"Authorization": auth, "Accept": "application/json"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  b = r.read()
+                  return b.decode("utf-8", "replace") if raw else json.loads(b)
+          base = f"https://dev.azure.com/{ORG}/{PROJ}/_apis/git/repositories"
+          out = {"repos": []}
+          repos = get(base + "?api-version=7.1")["value"]
+          for rp in repos:
+              rid, name = rp["id"], rp["name"]
+              info = {"name": name, "default_branch": (rp.get("defaultBranch") or "").replace("refs/heads/", ""), "size": rp.get("size")}
+              try:
+                  refs = get(f"{base}/{rid}/refs?filter=heads/&api-version=7.1")["value"]
+                  br = []
+                  for ref in refs:
+                      b = ref["name"].replace("refs/heads/", "")
+                      try:
+                          c = get(f"{base}/{rid}/commits?searchCriteria.itemVersion.version={urllib.parse.quote(b)}&searchCriteria.$top=1&api-version=7.1")["value"]
+                          c = c[0] if c else {}
+                      except Exception:
+                          c = {}
+                      br.append({"branch": b, "commit": (c.get("commitId") or "")[:10], "date": (c.get("committer") or {}).get("date"), "message": (c.get("comment") or "")[:90]})
+                  br.sort(key=lambda x: x.get("date") or "", reverse=True)
+                  info["branches"] = br[:40]
+                  info["branch_count"] = len(br)
+              except Exception as e:
+                  info["error"] = str(e)[:200]
+              # a Flutter app? read pubspec.yaml on the default branch and the most recently changed branches
+              pubs = []
+              for b in ([info["default_branch"]] if info["default_branch"] else []) + [x["branch"] for x in info.get("branches", [])[:6]]:
+                  try:
+                      y = get(f"{base}/{rid}/items?path=/pubspec.yaml&versionDescriptor.version={urllib.parse.quote(b)}&versionDescriptor.versionType=branch&api-version=7.1", raw=True)
+                      m = re.search(r"^name:\s*(\S+)", y, re.M); v = re.search(r"^version:\s*(\S+)", y, re.M)
+                      pubs.append({"branch": b, "name": m.group(1) if m else None, "version": v.group(1) if v else None})
+                  except Exception:
+                      pass
+              if pubs:
+                  info["pubspec"] = pubs
+              out["repos"].append(info)
+          os.makedirs("out", exist_ok=True)
+          json.dump(out, open("out/discover.json", "w"), indent=1)
+          lines = ["| repo | default branch | branches | flutter app |", "|---|---|---|---|"]
+          for r in out["repos"]:
+              p = ", ".join(f"{x['name']} {x['version']} ({x['branch']})" for x in r.get("pubspec", []))
+              lines.append(f"| {r['name']} | {r['default_branch']} | {r.get('branch_count', '?')} | {p} |")
+          open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+      - name: Save result to the ci-results branch (no secrets in it)
+        run: |
+          set -e
+          git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
+          git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
+          cd repo
+          git fetch -q origin ci-results && git checkout -q ci-results || git checkout -q --orphan ci-results
+          git rm -rq --cached . 2>/dev/null || true
+          mkdir -p azure && cp ../out/discover.json azure/discover.json
+          git add azure/discover.json && git commit -qm "Azure DevOps discovery $(date -u +%FT%TZ)" && git push -q origin ci-results
