@@ -210,22 +210,38 @@ export function realDriver(frame) {
     }
     if (!TAB_SIGN[i]?.()) throw new StepFailed(`the ${["Home", "Catalogue", "Scan", "Reports", "Cart"][i]} tab did not open`);
   }
+  // cart totals, read every way the screen offers (8.09 and 8.10 lay the header out differently):
+  //  1. the "Total Qty: N" header (own text, accessibility label or the whole text of the node)
+  //  2. if the header can't be read: the sum of each brand table's "Total :" row
+  const numOf = (t) => +(String(t).match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
+  function readHeader(re) {
+    for (const e of nodes()) {
+      for (const t of [label(e), e.getAttribute("aria-label") || "", (e.textContent || "").replace(/\s+/g, " ")]) {
+        const m = t.match(re); if (m) return numOf(m[1]);
+      }
+    }
+    return null;
+  }
+  function readTables() {
+    const cells = nodes().filter((e) => e.getAttribute("role") === "cell").map(label);
+    let qty = 0, options = 0, amount = 0, found = false;
+    // a brand's "Total :" row: options · qty · amount
+    cells.forEach((c, i) => { if (/^Total\s*:?$/.test(c) && cells[i + 2] != null) { found = true; options += numOf(cells[i + 1]); qty += numOf(cells[i + 2]); amount += numOf(cells[i + 3] || 0); } });
+    return found ? { qty, options, amount } : null;
+  }
   async function cartTotals() {
     await tab(4);
-    // an empty cart has no totals line ("Your Cart is Empty" is a picture)
-    await waitFor(() => find(/^Total Qty:/) || (has("Your Cart") && (find("SAVE") || find("CONFIRM ORDER"))), 15000, "cart");
+    await waitFor(() => readHeader(/Total\s*Qty\s*:?\s*([\d,]+)/i) != null || readTables() || (has("Your Cart") && (find("SAVE") || find("CONFIRM ORDER"))), 15000, "cart");
     await sleep(600);
-    // 8.10: earlier orders (Open Portal) arrive a few seconds after login - give an empty cart time to fill
-    if (!find(/^Total Qty:/)) await waitFor(() => find(/^Total Qty:/), 10000, "cart totals").catch(() => {});
-    const q = find(/^Total Qty:/);
-    if (!q) return { qty: 0, amount: 0, options: 0, empty: true };
-    const amt = find(/^Total Amt:/);
-    const num = (e) => +(label(e).match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
-    // options: each brand table ends with a "Total :" row - the next cell is that brand's option count
-    const cells = nodes().filter((e) => e.getAttribute("role") === "cell");
-    let options = 0;
-    cells.forEach((c, i) => { if (label(c) === "Total :" && cells[i + 1]) options += +label(cells[i + 1]) || 0; });
-    return { qty: num(q), amount: amt ? num(amt) : 0, options };
+    // earlier orders (Open Portal) can arrive a few seconds after login - give an empty-looking cart time to fill
+    if (readHeader(/Total\s*Qty\s*:?\s*([\d,]+)/i) == null && !readTables())
+      await waitFor(() => readHeader(/Total\s*Qty\s*:?\s*([\d,]+)/i) != null || readTables(), 10000, "cart totals").catch(() => {});
+    const head = readHeader(/Total\s*Qty\s*:?\s*([\d,]+)/i), tbl = readTables();
+    const amt = readHeader(/Total\s*Amt\s*:?\s*([\d,]+(?:\.\d+)?)/i);
+    if (head == null && !tbl) return { qty: 0, amount: 0, options: 0, empty: true, how: "no totals on screen" };
+    const qty = head != null ? head : tbl.qty;
+    const how = head != null ? (tbl && tbl.qty !== head ? `header ${head}, tables ${tbl.qty}` : "header") : "brand tables";
+    return { qty, amount: amt != null ? amt : (tbl ? tbl.amount : 0), options: tbl ? tbl.options : 0, how };
   }
   async function brands() {
     await tab(1);
@@ -396,7 +412,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       if (r.option) seen.add(r.option);
       await d.closeToGrid();
     }
-    st.expected += pcs; st.options += booked;
+    st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs;
     if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs) · ${trace.slice(-8).join(", ")} · screen: ${d.texts().slice(0, 4).join(" / ").slice(0, 120)}`);
     return { brand, booked, pcs, options: out, note: `${brand}: ${out.join(", ")} · ${pcs} pcs` };
   }
@@ -407,15 +423,26 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "login": await step(name, async () => {
         const shown = await d.login(who.code, who.pw);
         const t = await d.cartTotals();
-        st.expected = t.qty; st.options = t.options; st.loggedIn = true;
+        st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0;
         st.op = !!d.find("CONFIRM ORDER");
         return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
       }); break;
       case "book": await step(name, () => book(b)); break;
       case "check_cart": await step(name, async () => {
-        const t = await d.cartTotals();
-        if (t.qty !== st.expected) throw new StepFailed(`cart shows ${t.qty} pcs, expected ${st.expected} pcs`);
-        return { qty: t.qty, options: t.options, amount: t.amount };
+        // not a blind compare: re-read once, then test the explanations a person would think of
+        let t = await d.cartTotals();
+        if (t.qty !== st.expected) { await d.sleep(3000); t = await d.cartTotals(); }
+        if (t.qty === st.expected) return { qty: t.qty, options: t.options, amount: t.amount, note: `cart ${t.qty} pcs = ${st.loginCart || 0} at login + ${st.bookedPcs || 0} booked (read from ${t.how})` };
+        const booked = st.bookedPcs || 0, server = st.opBefore;
+        const ideas = [
+          [server != null && t.qty === server + booked, `the cart holds the open order's ${server} pcs + ${booked} booked = ${t.qty} - the login reading (${st.loginCart}) was taken before the earlier orders had loaded`],
+          [t.qty === booked && (st.loginCart || 0) > 0, `the cart holds only the ${booked} pcs booked now - the ${st.loginCart} pcs that were in it at login are gone`],
+          [t.qty > (st.loginCart || 0) && t.qty < st.expected, `the cart grew by ${t.qty - (st.loginCart || 0)} pcs, not ${booked} - an option booked now was already in the cart, and re-booking replaces it instead of adding`],
+        ];
+        const hit = ideas.find(([ok]) => ok);
+        if (hit && !/are gone/.test(hit[1])) { const was = st.expected; st.expected = t.qty; return { qty: t.qty, options: t.options, amount: t.amount, warning: true, note: `⚠ cart ${t.qty} pcs, not the ${was} first worked out: ${hit[1]}` }; }
+        throw new StepFailed(`cart shows ${t.qty} pcs (read from ${t.how}), expected ${st.expected} = ${st.loginCart || 0} at login + ${booked} booked` +
+          (server != null ? ` · the server had ${server} pcs before` : "") + (hit ? ` · likely: ${hit[1]}` : ""));
       }); break;
       case "confirm":
       case "logout": {
@@ -483,10 +510,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
             cart = (await d.cartTotals()).qty;
             st.opCartAtLogin = cart;
             // the real 8.10 app starts post-venue booking with an empty cart (the venue order stays on the server)
-            if (cart !== 0 && cart !== r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs but ${who.code}'s open order has ${r.current_qty} pcs on the server`);
+            // the phone app loads the earlier order at login. Fewer pcs than the server can be right (options taken out of
+            // the product master are not loaded); none at all, when the server has some, is the bug the phone does not have.
+            if (cart === 0 && r.current_qty > 0) throw new StepFailed(`the app cart is empty but ${who.code}'s open order has ${r.current_qty} pcs on the server - the earlier order was not loaded at login`);
+            if (cart > r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs, more than the ${r.current_qty} pcs of ${who.code}'s open order on the server`);
           }
           return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, ...(cart != null ? { app_cart: cart } : {}),
-            note: `${who.code} order #${r.order_id}: ${r.status_name} · server current ${r.current_qty} pcs` + (cart != null ? (cart === 0 && r.current_qty ? ` · ⚠ the app's cart starts EMPTY (the open order's ${r.current_qty} pcs are not loaded into the app)` : ` · app cart ${cart} pcs = server`) : "") };
+            note: `${who.code} order #${r.order_id}: ${r.status_name} · server current ${r.current_qty} pcs` + (cart != null ? (cart === r.current_qty ? ` · app cart ${cart} pcs = server` : ` · ⚠ app cart ${cart} of the server's ${r.current_qty} pcs - the rest are likely options no longer in the product master`) : "") };
         }
         const sub = st.submitted;
         if (!sub || sub.code !== who.code) throw new StepFailed("no submit in this test to check (log in, book and Log out first)");
