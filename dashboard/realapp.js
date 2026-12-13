@@ -156,13 +156,16 @@ export function realDriver(frame) {
     if (passBox().value.length !== String(pw).length) { await typeInto(passBox(), pw); await sleep(600); }
     if (passBox().value.length !== String(pw).length) throw new StepFailed("the password did not stay in the login form");
     if (codeBox().value !== String(code)) throw new StepFailed("the retailer code was lost when the password was typed");
-    await tapUntil(() => find("LOGIN"), () => !find("LOGIN") || !!dialogText() || has(/Logging in|Fetching/i), "LOGIN", 4, 4000);
+    // 8.09 says LOGIN; 8.10 (oldCode) has a "Welcome Back!" sheet with a "Login" button - the sheet itself is not an error
+    const BTN = /^log ?in$/i;
+    const answer = () => { const m = dialogText(); return m && !/Welcome Back!/.test(m) ? m : ""; };
+    await tapUntil(() => find(BTN), () => !find(BTN) || !!answer() || has(/Logging in|Fetching/i), "Login", 4, 4000);
     // home = "Quantity Summary"; anything else that shows up is the app's answer
     const end = Date.now() + 120000;
     while (Date.now() < end) {
       semantics();
       if (onHome()) break;
-      const msg = dialogText();
+      const msg = answer();
       if (msg && !PROGRESS.test(msg)) throw new StepFailed("login: the app said " + msg.slice(0, 200));
       await sleep(400);
     }
