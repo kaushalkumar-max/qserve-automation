@@ -92,6 +92,18 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login")
 if not n_qr:
     report.append("QR screen: start-up check NOT found - QR screen still shown")
+    # excerpt for the encrypted report only (PATCH_DIAG), never printed to the public log
+    diag = os.environ.get("PATCH_DIAG")
+    if diag:
+        with open(diag, "a") as out:
+            pat = re.compile(r"DeepLink|hasDeepLink|retailerCode|retailerPassword|LoginPage|showModalBottomSheet|ScanQR|setBaseURL|baseURL|initState|Navigator\.|getCurrentRetailer|afterConfirmation|class \w+")
+            for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+                t = open(f, errors="ignore").read()
+                if "Scan QR Code here" in t or "class DeepLinkHandler" in t or re.search(r"class\s+ApiList\b", t) or re.search(r"class\s+LoginPage\b", t):
+                    out.write(f"\n=== {os.path.relpath(f, app)}\n")
+                    for i, ln in enumerate(t.split("\n"), 1):
+                        if pat.search(ln):
+                            out.write(f"{i}: {ln.rstrip()[:160]}\n")
 
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")

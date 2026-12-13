@@ -47,7 +47,7 @@ jobs:
         run: |
           set +e
           R=$PWD/report/detail.txt; S=$PWD/report/build.md
-          python3 webport/patch_app.py work/app webport/shims > report/patch.txt 2>&1
+          PATCH_DIAG=$PWD/report/diag.txt python3 webport/patch_app.py work/app webport/shims > report/patch.txt 2>&1
           cd work/app
           flutter pub get > $R 2>&1; pg=$?
           echo "## build web" >> $R
@@ -103,7 +103,7 @@ jobs:
           KEY
           sed -i 's/^ *//' pub.pem
           openssl rand -out k.bin 32
-          { grep -n -B2 -A3 "Error:" report/detail.txt | head -c 400000; echo; echo "## tail"; tail -60 report/detail.txt; } > report/errors.txt
+          { grep -n -B2 -A3 "Error:" report/detail.txt | head -c 400000; echo; echo "## tail"; tail -60 report/detail.txt; echo "## patch diagnostics"; cat report/diag.txt 2>/dev/null | head -c 200000; } > report/errors.txt
           openssl enc -aes-256-cbc -pbkdf2 -salt -in report/errors.txt -out report/build.enc -pass file:k.bin
           openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/build.key.enc
           rm -f k.bin report/detail.txt report/errors.txt
