@@ -71,6 +71,28 @@ hooks = [os.path.relpath(f, app) for f in glob.glob(os.path.join(app, "lib", "**
          if "hooks.slack.com" in open(f, errors="ignore").read()]
 report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks)})")
 
+# 3c. No QR screen in the web build: always the debug server, straight to the ID / password login
+#     (the app's own deep-link path: splash -> LoginPage). ?portalUrl=&username=&password= still prefills.
+n_qr = 0
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s = open(f, errors="ignore").read()
+    s2, n = re.subn(r"final\s+hasDeepLinkData\s*=[^;]*;",
+                    'ApiList.setBaseURL = "https://debug.qartsolutions.com"; // web test build: debug only\n'
+                    "    final hasDeepLinkData = true; // web test build: no QR screen", s, count=1)
+    if n:
+        if not re.search(r"import [^;]*api_list\.dart", s2):
+            defs = [g for g in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True)
+                    if re.search(r"class\s+ApiList\b", open(g, errors="ignore").read())]
+            if defs:
+                pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
+                rel = os.path.relpath(defs[0], os.path.join(app, "lib")).replace(os.sep, "/")
+                s2 = re.sub(r"^(import [^\n]*;\n)", "\\1import 'package:%s/%s';\n" % (pkg, rel), s2, count=1, flags=re.M)
+        open(f, "w").write(s2)
+        n_qr += 1
+        report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login")
+if not n_qr:
+    report.append("QR screen: start-up check NOT found - QR screen still shown")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
