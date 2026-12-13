@@ -215,6 +215,8 @@ export function realDriver(frame) {
     // an empty cart has no totals line ("Your Cart is Empty" is a picture)
     await waitFor(() => find(/^Total Qty:/) || (has("Your Cart") && (find("SAVE") || find("CONFIRM ORDER"))), 15000, "cart");
     await sleep(600);
+    // 8.10: earlier orders (Open Portal) arrive a few seconds after login - give an empty cart time to fill
+    if (!find(/^Total Qty:/)) await waitFor(() => find(/^Total Qty:/), 10000, "cart totals").catch(() => {});
     const q = find(/^Total Qty:/);
     if (!q) return { qty: 0, amount: 0, options: 0, empty: true };
     const amt = find(/^Total Amt:/);
@@ -242,10 +244,10 @@ export function realDriver(frame) {
   //  (the "NAME PRICE" label sits on a child, marked as a picture or not)
   const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && !/^Add to cart$/i.test(label(c)));
   // (a product's own page - "N Options (Tap to book)" - is not the grid, even though its picture has a price too)
-  const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => !label(e) && tileLabel(e))
+  const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => (!label(e) || /MRP:?\s*[\d.]+$/i.test(label(e)) || /^[\w-]+$/.test(label(e))) && (tileLabel(e) || /MRP:?\s*[\d.]+$/i.test(label(e))))
     .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
     .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
-  const tileName = (e) => label(tileLabel(e) || e);
+  const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
 
   // the booking sheet that opens on a product
   const sheetOpen = () => !!find(/^Add to cart$/i);
