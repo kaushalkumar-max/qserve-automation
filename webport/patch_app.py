@@ -24,7 +24,7 @@ def dart_files():
     out = []
     for r in ROOTS:
         out += glob.glob(os.path.join(r, "lib", "**", "*.dart"), recursive=True)
-    return out
+    return [f for f in out if os.path.isfile(f)]
 def root_of(f):
     return max((r for r in ROOTS if f.startswith(r + os.sep)), key=len)
 
