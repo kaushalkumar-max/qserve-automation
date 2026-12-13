@@ -4,9 +4,9 @@
   - pubspec: 4 web stand-ins in dependency_overrides
   - lib/objectbox.g.dart: 299 64-bit ids set to 0
   - lib/app/core/utils/slack_logger.dart: Slack logger off on the web (4 methods)
-  - files mentioning hooks.slack.com: 2
+  - files mentioning hooks.slack.com: 2 (lib/app/core/config/slack_config.dart, lib/app/core/utils/slack_logger.dart)
   - web/index.html: debug API calls routed to same-origin /api
 - pub get exit: 0
-- build web exit: 1
-- error lines: 3
-- size of build/web: 37M
+- build web exit: 0
+- error lines: 0
+- size of build/web: 48M
