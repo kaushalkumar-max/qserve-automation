@@ -267,10 +267,12 @@ export function realDriver(frame) {
       const n = Math.min(sizes, sb.length);
       for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
       const want = n * pcs;
-      const tot = nodes().filter((e) => /^Total:\s*\d+/.test(label(e)) && box(e).top > box(m0).top).sort((a, b) => box(a).top - box(b).top)[0];
-      const shown = tot ? +label(tot).match(/\d+/)[0] : null;
+      // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
+      const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
+      for (let k = 0; k < 10 && total0() !== want; k++) await sleep(300);
+      const shown = total0();
       if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
-      const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e)) && box(e).top > box(m0).top).sort((a, b) => box(a).top - box(b).top)[0];
+      const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
       await tapUntil(add, () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add()))), `Add to Cart (${label(m0)})`, 2, 4000).catch(() => {});
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
     }
