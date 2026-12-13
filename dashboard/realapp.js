@@ -48,12 +48,13 @@ export function realDriver(frame) {
 
   async function typeInto(input, value) {
     // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
+    // (the app needs ~1.5 s after focus to connect its keyboard; a value set earlier is dropped when focus moves on)
     let ed = null;
     for (let i = 0; i < 3 && !ed; i++) {
       Win().focus(); input.focus(); input.click();
-      for (let k = 0; k < 8 && !ed; k++) {
+      for (let k = 0; k < 12 && !ed; k++) {
         await sleep(150);
-        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 3 ? input : null);
+        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 10 ? input : null);
       }
     }
     if (!ed) throw new StepFailed("couldn't type into a text box on screen");
@@ -101,8 +102,14 @@ export function realDriver(frame) {
     const passBox = () => D().querySelector("flt-semantics input[type=password]");
     await waitFor(() => codeBox() && passBox(), 20000, "login form");
     await typeInto(codeBox(), code);
+    await sleep(600);
+    if (codeBox().value !== String(code)) { await typeInto(codeBox(), code); await sleep(600); }
     if (codeBox().value !== String(code)) throw new StepFailed("the retailer code did not stay in the login form");
     await typeInto(passBox(), pw);
+    await sleep(600);
+    if (passBox().value.length !== String(pw).length) { await typeInto(passBox(), pw); await sleep(600); }
+    if (passBox().value.length !== String(pw).length) throw new StepFailed("the password did not stay in the login form");
+    if (codeBox().value !== String(code)) throw new StepFailed("the retailer code was lost when the password was typed");
     await tap("LOGIN");
     // home = "Quantity Summary"; anything else that shows up is the app's answer
     const end = Date.now() + 120000;
