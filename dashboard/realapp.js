@@ -147,6 +147,7 @@ export function realDriver(frame) {
     const codeBox = () => fields()[0] || null;
     const passBox = () => fields()[1] || null;
     await waitFor(() => codeBox() && passBox(), 20000, "login form");
+    await sleep(5000); // the 8.10 app needs a few seconds after start-up before its online check says "connected"
     await typeInto(codeBox(), code);
     await sleep(600);
     if (codeBox().value !== String(code)) { await typeInto(codeBox(), code); await sleep(600); }
@@ -162,10 +163,20 @@ export function realDriver(frame) {
     await tapUntil(() => find(BTN), () => !find(BTN) || !!answer() || has(/Logging in|Fetching/i), "Login", 4, 4000);
     // home = "Quantity Summary"; anything else that shows up is the app's answer
     const end = Date.now() + 120000;
+    let offlineRetries = 0;
     while (Date.now() < end) {
       semantics();
       if (onHome()) break;
-      const msg = answer();
+      let msg = answer();
+      // start-up online check not ready yet: OK, wait, press Login again (as a person would)
+      if (msg && /No Internet Connection/i.test(msg) && offlineRetries < 3) {
+        offlineRetries++;
+        const ok = find(/^OK$/i); if (ok) await tapEl(ok);
+        await sleep(4000);
+        const b = find(BTN); if (b) await tapEl(b);
+        await sleep(1500);
+        continue;
+      }
       if (msg && !PROGRESS.test(msg)) throw new StepFailed("login: the app said " + msg.slice(0, 200));
       await sleep(400);
     }
