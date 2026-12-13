@@ -216,7 +216,7 @@ export function realDriver(frame) {
   }
   // product grid tiles: a tappable area holding a picture with "NAME PRICE"
   //  (the "NAME PRICE" label sits on a child, marked as a picture or not)
-  const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && label(c) !== "Add to cart");
+  const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && !/^Add to cart$/i.test(label(c)));
   // (a product's own page - "N Options (Tap to book)" - is not the grid, even though its picture has a price too)
   const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => !label(e) && tileLabel(e))
     .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
@@ -224,7 +224,7 @@ export function realDriver(frame) {
   const tileName = (e) => label(tileLabel(e) || e);
 
   // the booking sheet that opens on a product
-  const sheetOpen = () => !!find("Add to cart");
+  const sheetOpen = () => !!find(/^Add to cart$/i);
   function sheetOption() {
     const o = find("Option"); if (!o) return "";
     const y = box(o).top;
@@ -255,6 +255,25 @@ export function realDriver(frame) {
     const boxes = sizeBoxes();
     if (!boxes.length) throw new StepFailed(`${option}: the booking sheet has no size boxes`);
     if (seen.has(option) || boxes.some((b) => +b.value > 0) || (sheetTotal() || 0) > 0) return { option, skipped: true };   // already booked
+    // Layout 2 (some retailers): one section per offer month, each with its own size boxes, "Total: N" and "Add to Cart"
+    const adds = nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top);
+    if (adds.length > 1) {
+      const months = nodes().filter((e) => MONTHS.includes(label(e))).sort((a, b) => box(a).top - box(b).top);
+      const m0 = months[0], m1 = months[1];
+      const inSec = (e) => box(e).top > box(m0).top && (!m1 || box(e).top < box(m1).top);
+      const secBoxes = () => sizeBoxes().filter(inSec).sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
+      const sb = secBoxes();
+      if (!sb.length) throw new StepFailed(`${option}: no size boxes under ${label(m0)}`);
+      const n = Math.min(sizes, sb.length);
+      for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
+      const want = n * pcs;
+      const tot = nodes().filter((e) => /^Total:\s*\d+/.test(label(e)) && box(e).top > box(m0).top).sort((a, b) => box(a).top - box(b).top)[0];
+      const shown = tot ? +label(tot).match(/\d+/)[0] : null;
+      if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
+      const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e)) && box(e).top > box(m0).top).sort((a, b) => box(a).top - box(b).top)[0];
+      await tapUntil(add, () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add()))), `Add to Cart (${label(m0)})`, 2, 4000).catch(() => {});
+      return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
+    }
     const n = Math.min(sizes, boxes.length);
     for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
     let hasMonth = false;
@@ -262,7 +281,7 @@ export function realDriver(frame) {
     const want = n * pcs * (hasMonth ? sets : 1);
     const shown = sheetTotal();
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
-    await tapUntil(() => find("Add to cart"), () => !sheetOpen(), "Add to cart", 4, 5000);
+    await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 4, 5000);
     return { option, pcs: shown ?? want, sizes: n };
   }
 
@@ -329,7 +348,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         idx = 0; idle = 0; continue;
       }
       const tile = tiles[idx++];
-      await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find("Add to cart") || d.find(/Options \(Tap to book\)/), `product "${d.tileName(tile)}"`, 4, 5000);
+      await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find(/^Add to cart$/i) || d.find(/Options \(Tap to book\)/), `product "${d.tileName(tile)}"`, 4, 5000);
       const r = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
       trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
