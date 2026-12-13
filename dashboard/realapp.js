@@ -186,9 +186,12 @@ export function realDriver(frame) {
     return row.replace(/ \d+ options$/, "");
   }
   // product grid tiles: a tappable area holding a picture with "NAME PRICE"
-  const productTiles = () => tappables().filter((e) => [...e.querySelectorAll("flt-semantics")].some((c) => c.getAttribute("role") === "img" && label(c)))
-    .filter((e) => box(e).height > 40 && box(e).top >= 0);
-  const tileName = (e) => label([...e.querySelectorAll("flt-semantics")].find((c) => c.getAttribute("role") === "img" && label(c)));
+  //  (the "NAME PRICE" label sits on a child, marked as a picture or not)
+  const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && label(c) !== "Add to cart");
+  const productTiles = () => tappables().filter((e) => !label(e) && tileLabel(e))
+    .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
+    .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
+  const tileName = (e) => label(tileLabel(e) || e);
 
   // the booking sheet that opens on a product
   const sheetOpen = () => !!find("Add to cart");
