@@ -137,6 +137,16 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_to += n
 report.append(f"connect timeouts raised to 3 min for the web: {n_to}")
 
+# 3f. Print where a catalogue-load error happened (the app's catch logs only the message).
+n_st = 0
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s0 = open(f, errors="ignore").read()
+    s1, n = re.subn(r"catch\s*\((\w+)\)\s*\{(\s*(?:log|print|debugPrint|dPrint)\(\s*[\"']fetchProducts error)",
+                    r"catch (\1, __webStack) { print('[stack] ' + __webStack.toString());\2", s0)
+    if n:
+        open(f, "w").write(s1); n_st += n
+report.append(f"catalogue error stack printed: {n_st}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):

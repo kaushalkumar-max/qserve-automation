@@ -79,7 +79,7 @@ jobs:
           echo "## build web" >> $R
           # the QServe flavor entry point (sets FlavorConfig); falls back to lib/main.dart
           T=$(find lib -name 'main_qserve.dart' | head -1); T=${T:-lib/main.dart}
-          flutter build web --release -t "$T" --base-href /app/ --no-tree-shake-icons --no-web-resources-cdn >> $R 2>&1; code=$?
+          flutter build web --release -t "$T" --base-href /app/ --no-tree-shake-icons --no-web-resources-cdn --source-maps >> $R 2>&1; code=$?
           {
             echo "# Web build (summary - details are encrypted)"
             echo "- app: $APP_BRANCH @ ${{ steps.app.outputs.commit }} · version ${{ steps.app.outputs.version }} · Flutter ${{ steps.app.outputs.flutter }}"
@@ -101,6 +101,15 @@ jobs:
           VERCEL_PROJECT_ID: prj_5632uZ1DfIcjcnQ8SZPZXI5RA9ga
         run: |
           if [ "$(cat report/build.exit)" != "0" ]; then echo "- published: no (build failed; the last good build stays live)" >> report/build.md; exit 0; fi
+          # name map for reading error locations: kept private (never published), source text removed, encrypted below
+          python3 - <<'PY' || true
+          import json, glob, os
+          for f in glob.glob("work/app/build/web/**/*.map", recursive=True):
+              if f.endswith("main.dart.js.map"):
+                  m = json.load(open(f)); m.pop("sourcesContent", None)
+                  json.dump(m, open("report/map.json", "w"))
+              os.remove(f)
+          PY
           mkdir -p deploy/app && cp -r work/app/build/web/. deploy/app/
           cat > deploy/vercel.json <<'JSON'
           {"cleanUrls": false, "headers": [{"source": "/app/(index.html|flutter_bootstrap.js|flutter_service_worker.js|version.json)?", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}]}
@@ -134,6 +143,7 @@ jobs:
           { grep -n -B2 -A3 "Error:" report/detail.txt | head -c 400000; echo; echo "## tail"; tail -60 report/detail.txt; echo "## patch diagnostics"; cat report/diag.txt 2>/dev/null | head -c 200000; } > report/errors.txt
           openssl enc -aes-256-cbc -pbkdf2 -salt -in report/errors.txt -out report/build.enc -pass file:k.bin
           openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/build.key.enc
+          if [ -f report/map.json ]; then gzip -9 report/map.json && openssl enc -aes-256-cbc -pbkdf2 -salt -in report/map.json.gz -out report/map.enc -pass file:k.bin; rm -f report/map.json.gz; fi
           rm -f k.bin report/detail.txt report/errors.txt
       - name: Save the report to ci-azure
         if: always() && steps.pick.outputs.skip != 'yes'
@@ -142,5 +152,5 @@ jobs:
           git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
           cd repo
           if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
-          mkdir -p web && cp ../report/build.md ../report/build.enc ../report/build.key.enc web/ 2>/dev/null
+          mkdir -p web && cp ../report/build.md ../report/build.enc ../report/build.key.enc web/ 2>/dev/null; cp ../report/map.enc web/ 2>/dev/null || true
           git add web && git commit -qm "Web build $(date -u +%FT%TZ)" && git push -q origin ci-azure
