@@ -289,23 +289,27 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const brand = await d.openBrand(b.brand);
     const seen = (st.tried[brand] ||= new Set());   // option codes already handled in this test
     let booked = 0, pcs = 0, scrolls = 0, idx = 0, idle = 0;
-    const out = [];
+    const out = [], trace = [];
     while (booked < b.options) {
-      const tiles = d.productTiles();
+      let tiles = d.productTiles();
+      if (!tiles.length) { await d.closeToGrid(); tiles = d.productTiles(); }
       if (idx >= tiles.length || idle >= tiles.length + 2) {
         // every tile on screen is done: scroll the grid down and start again from its top
-        if (scrolls++ > 40 || !d.scrollDown()) break;
+        const moved = scrolls++ <= 40 && d.scrollDown();
+        trace.push(`scroll ${moved ? "ok" : "stopped"} (tiles ${tiles.length})`);
+        if (!moved) break;
         await d.sleep(1200);
         idx = 0; idle = 0; continue;
       }
       d.tapEl(tiles[idx++]);
       const r = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
+      trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
       if (r.option) seen.add(r.option);
       await d.closeToGrid();
     }
     st.expected += pcs; st.options += booked;
-    if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs)`);
+    if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs) · ${trace.slice(-8).join(", ")} · screen: ${d.texts().slice(0, 4).join(" / ").slice(0, 120)}`);
     return { brand, booked, pcs, options: out, note: `${brand}: ${out.join(", ")} · ${pcs} pcs` };
   }
 
