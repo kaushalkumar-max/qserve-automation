@@ -31,7 +31,9 @@ class ToOne<EntityT> {
     }
   }
 
-  EntityT? get target {
+  EntityT? get target => obxGuard('ToOne<$EntityT>.target', _getTarget);
+
+  EntityT? _getTarget() {
     if (_target != null) return _target;
     if (_targetId != 0 && _store != null) {
       _target = _store!.box<EntityT>().get(_targetId);
@@ -72,7 +74,9 @@ class ToOne<EntityT> {
   }
 
   /// put a new (id 0) target before its owner is stored
-  void putTargetIfNew(Store store) {
+  void putTargetIfNew(Store store) => obxGuard('ToOne<$EntityT> save target', () => _putTargetIfNew(store));
+
+  void _putTargetIfNew(Store store) {
     _store ??= store;
     final t = _target;
     if (t == null) return;
@@ -112,7 +116,9 @@ class ToMany<EntityT> extends ListBase<EntityT> {
     if (s != null) putItems(s);
   }
 
-  void putItems(Store store) {
+  void putItems(Store store) => obxGuard('ToMany<$EntityT> save items', () => _putItems(store));
+
+  void _putItems(Store store) {
     _store ??= store;
     for (final e in _items) {
       final id = store.idOf<EntityT>(e) ?? 0;

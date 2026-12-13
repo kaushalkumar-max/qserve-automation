@@ -188,7 +188,9 @@ class Query<T> {
   bool _closed = false;
   Query._(this._box, this._cond, this._order);
 
-  List<int> _ids() {
+  List<int> _ids() => obxGuard('query ${_box.entityName}', _ids0);
+
+  List<int> _ids0() {
     final d = _box.caseSensitiveDefault;
     final cond = _cond;
     final rows = _box.rowFields().where((e) => cond == null || cond.test(e.value, d)).toList();
@@ -261,7 +263,9 @@ class PropertyQuery<P> {
   bool caseSensitive = true;
   PropertyQuery._(this._q, this._p);
 
-  List<P> find({P? replaceNullWith}) {
+  List<P> find({P? replaceNullWith}) => obxGuard('property query ${_q._box.entityName} slot ${_p._slot}', () => _find(replaceNullWith));
+
+  List<P> _find(P? replaceNullWith) {
     final d = _q._box.caseSensitiveDefault;
     final vals = <P>[];
     for (final id in _q._ids()) {

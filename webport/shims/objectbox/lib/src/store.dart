@@ -104,6 +104,17 @@ class RecordingBuilder extends fb.Builder {
   int writeListBool(List<bool> values) => _keep(List<bool>.from(values));
 }
 
+/// Web stand-in: name the table and operation when something fails inside the stand-in.
+R obxGuard<R>(String what, R Function() f) {
+  try {
+    return f();
+  } catch (e) {
+    // ignore: avoid_print
+    print('[objectbox-web] $what failed: $e');
+    rethrow;
+  }
+}
+
 class _Row<T> {
   final T object;
   Map<int, Object?> fields;
@@ -207,11 +218,13 @@ class Box<T> {
 
   Map<int, Object?> _snapshot(T object) {
     final b = RecordingBuilder();
-    _def.objectToFB(object, b);
+    obxGuard('record fields ${_def.model.name}', () => _def.objectToFB(object, b));
     return b.fields;
   }
 
-  int put(T object, {PutMode mode = PutMode.put}) {
+  int put(T object, {PutMode mode = PutMode.put}) => obxGuard('put ${_def.model.name}', () => _put(object, mode));
+
+  int _put(T object, PutMode mode) {
     final def = _def;
     for (final r in def.toOneRelations(object)) {
       r.putTargetIfNew(_store);
@@ -256,13 +269,13 @@ class Box<T> {
     return objects;
   }
 
-  T? get(int id) => _rows[id]?.object as T?;
+  T? get(int id) => obxGuard('get ${_def.model.name}', () => _rows[id]?.object as T?);
   Future<T?> getAsync(int id) async => get(id);
   List<T?> getMany(List<int> ids, {bool growableResult = false}) => [for (final id in ids) get(id)];
   Future<List<T?>> getManyAsync(List<int> ids, {bool growableResult = false}) async => getMany(ids);
   List<T> getAll() {
     final ids = _rows.keys.toList()..sort();
-    return [for (final id in ids) _rows[id]!.object as T];
+    return obxGuard('getAll ${_def.model.name}', () => [for (final id in ids) _rows[id]!.object as T]);
   }
 
   Future<List<T>> getAllAsync() async => getAll();
@@ -289,6 +302,7 @@ class Box<T> {
   // used by the query engine
   Iterable<MapEntry<int, Map<int, Object?>>> rowFields() =>
       _rows.entries.map((e) => MapEntry(e.key, e.value.fields));
-  T objectAt(int id) => _rows[id]!.object as T;
+  T objectAt(int id) => obxGuard('read ${_def.model.name}', () => _rows[id]!.object as T);
+  String get entityName => _def.model.name;
   bool get caseSensitiveDefault => _store.queriesCaseSensitiveDefault;
 }
