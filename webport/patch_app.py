@@ -331,8 +331,15 @@ if os.path.exists(idx):
     function short(u) { try { var x = new URL(u, location.href); var k = []; x.searchParams.forEach(function (v, n) { k.push(n); });
       return (x.host === location.host ? '' : x.host) + x.pathname + (k.length ? '?' + k.join(',') : ''); } catch (e) { return String(u).split('?')[0]; } }
     var open = XMLHttpRequest.prototype.open;
+    // internet checks (e.g. www.google.com/generate_204) are blocked cross-site in a browser and read as "offline":
+    // answer them from this site with the 204 a phone would get
+    var PING = /^https?:\\/\\/[^\\/]*(google\\.com|gstatic\\.com|googleapis\\.com)\\/(generate_204|gen_204)/i;
+    if (window.fetch) { var f0 = window.fetch; window.fetch = function (r) { var u = typeof r === 'string' ? r : (r && r.url) || '';
+      if (PING.test(u)) return Promise.resolve(new Response(null, { status: 204 })); return f0.apply(this, arguments); }; }
     XMLHttpRequest.prototype.open = function (m, u) {
-      arguments[1] = fix(u);
+      if (PING.test(String(u))) { Object.defineProperty(this, 'status', { get: function () { return 204; } });
+        Object.defineProperty(this, 'statusText', { get: function () { return 'No Content'; } }); arguments[1] = '/app/version.json?ping'; }
+      arguments[1] = fix(arguments[1]);
       var x = this, t0 = Date.now(), d = m + ' ' + short(arguments[1]);
       if (!/supabase\\.co/.test(String(u))) {
         console.log('[net] start ' + d);
