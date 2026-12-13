@@ -235,8 +235,26 @@ class Box<T> {
     return b.fields;
   }
 
+  /// web test build: a few named scalar fields of an object (sizes, ratios, months, sets, flags) for the trace
+  String debugDescribe(Object object) {
+    final f = _snapshot(object as T);
+    const show = ['option', 'size', 'ratio', 'offerMonth', 'sets', 'deleted', 'totalQuantity'];
+    return [
+      for (final p in _def.model.properties)
+        if (show.contains(p.name)) '${p.name}=${f[p.slot]}'
+    ].join(',');
+  }
+
   int put(T object, {PutMode mode = PutMode.put}) {
     final id = obxGuard('put ${_def.model.name}', () => _put(object, mode));
+    if (_def.model.name == 'OrderItem' && !_bulk) {
+      try {
+        final rels = _def.toManyRelations(object).values.map((m) => m.debugItems(_store)).join(' | ');
+        obxTrace('put OrderItem [${debugDescribe(object as Object)}] relations: $rels');
+      } catch (e) {
+        obxTrace('put OrderItem (describe failed: $e)');
+      }
+    }
     if (_def.model.name.contains('Order') && !_bulk) obxTrace('put ${_def.model.name} -> ${_rows.length} rows (store ${_store.directoryPath})');
     return id;
   }

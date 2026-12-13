@@ -117,6 +117,10 @@ class ToMany<EntityT> extends ListBase<EntityT> {
 
   bool get hasPendingDbChanges => false;
 
+  /// web test build: what this list holds, for the trace (sizes/ratios/months/sets only)
+  String debugItems(Store store) =>
+      '$EntityT x${_items.length}: ' + _items.take(8).map((e) => '{${store.box<EntityT>().debugDescribe(e as Object)}}').join(' ');
+
   void applyToDb({PutMode mode = PutMode.put, Object? tx}) {
     final s = _store ?? Store.lastOpened;
     if (s != null) putItems(s);
