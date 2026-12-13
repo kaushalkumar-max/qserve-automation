@@ -64,38 +64,38 @@
    "pubspec": [
     {
      "branch": "main",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "dev-flutter",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "service_connect_ashu",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "service_connect",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "qserve_bug_ashutosh",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "qserve",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "dev",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     }
    ]
   },
@@ -349,38 +349,38 @@
    "pubspec": [
     {
      "branch": "master",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "4.03.003+403003"
     },
     {
      "branch": "r2b_qvenue",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "7.09.003+709003"
     },
     {
      "branch": "ral_qps_l2l",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "7.08.002+708002"
     },
     {
      "branch": "version_705001_dummy",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "7.06.005+706005"
     },
     {
      "branch": "6.08.001",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "7.03.001+703001"
     },
     {
      "branch": "6.09.001",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "6.09.004+609004"
     },
     {
      "branch": "sparsh_dev",
-     "name": null,
-     "version": null
+     "name": "qart",
+     "version": "6.09.004+609004"
     }
    ]
   },
@@ -474,33 +474,53 @@
    "pubspec": [
     {
      "branch": "dev-flutter",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "env/testing",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "sanskar_flutter_upgrade",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "sanskar_b2b_replica_new",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "newZip",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     },
     {
      "branch": "sanskar_new_replica_new_clone",
-     "name": null,
-     "version": null
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
+    },
+    {
+     "branch": "qserve_new_api_op_qst",
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
+    },
+    {
+     "branch": "open_portal_qserve",
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
+    },
+    {
+     "branch": "sanskar_op_qstream",
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
+    },
+    {
+     "branch": "open_portal_qstream_for_qserve_main",
+     "name": "new_post_qvenue_lib",
+     "version": "0.0.1"
     }
    ]
   },
@@ -532,13 +552,13 @@
    "pubspec": [
     {
      "branch": "s_connect_ashutosh",
-     "name": null,
-     "version": null
+     "name": "service_connect",
+     "version": "4.01.006+401006"
     },
     {
      "branch": "service_connect_main",
-     "name": null,
-     "version": null
+     "name": "service_connect",
+     "version": "2.04.001+204001"
     }
    ]
   },
@@ -608,33 +628,33 @@
    "pubspec": [
     {
      "branch": "master",
-     "name": null,
-     "version": null
+     "name": "qart_library",
+     "version": "1.0.0"
     },
     {
      "branch": "merge_app_new",
-     "name": null,
-     "version": null
+     "name": "qart_library",
+     "version": "1.0.0"
     },
     {
      "branch": "5.05.001",
-     "name": null,
-     "version": null
+     "name": "qart_library",
+     "version": "1.0.0"
     },
     {
      "branch": "analytics",
-     "name": null,
-     "version": null
+     "name": "qart_library",
+     "version": "1.0.0"
     },
     {
      "branch": "tarun/dev",
-     "name": null,
-     "version": null
+     "name": "qart_library",
+     "version": "1.0.0"
     },
     {
      "branch": "master",
-     "name": null,
-     "version": null
+     "name": "qart_library",
+     "version": "1.0.0"
     }
    ]
   },
@@ -876,40 +896,196 @@
    "pubspec": [
     {
      "branch": "master",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "1.01.001+101001"
     },
     {
      "branch": "remove-new-post-qvenue-dependency",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "8.10.002+810002"
     },
     {
      "branch": "oldCode",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "8.10.002+810002"
     },
     {
      "branch": "refactor/project-restructure",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "8.10.002+810002"
     },
     {
      "branch": "env/testing",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "8.09.029+809029"
     },
     {
      "branch": "v809003",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "8.09.003+809003"
     },
     {
      "branch": "feature/export",
-     "name": null,
-     "version": null
+     "name": "qart_qvenue",
+     "version": "8.09.003+809003"
+    },
+    {
+     "branch": "v809001",
+     "name": "qart_qvenue",
+     "version": "8.09.001+809001"
+    },
+    {
+     "branch": "v808002",
+     "name": "qart_qvenue",
+     "version": "8.09.001+809001"
+    },
+    {
+     "branch": "sanskar_flutter_upgrade",
+     "name": "qart_qvenue",
+     "version": "8.08.001+808001"
+    },
+    {
+     "branch": "dev-flutter",
+     "name": "qart_qvenue",
+     "version": "8.07.009+807009"
+    },
+    {
+     "branch": "sanskar_b2b_replica_new",
+     "name": "qart_qvenue",
+     "version": "1.01.013+101013"
+    },
+    {
+     "branch": "newZip",
+     "name": "qart_qvenue",
+     "version": "7.08.001+708001"
+    },
+    {
+     "branch": "ral_home_cd",
+     "name": "qart_qvenue",
+     "version": "7.08.001+708001"
+    },
+    {
+     "branch": "qserve_opt_new",
+     "name": "qart_qvenue",
+     "version": "7.05.040+705040"
+    },
+    {
+     "branch": "sanskar_qserve2",
+     "name": "qart_qvenue",
+     "version": "7.05.024+705024"
+    },
+    {
+     "branch": "sanskar_qserve",
+     "name": "qart_qvenue",
+     "version": "7.05.024+705024"
+    },
+    {
+     "branch": "open_portal_develop",
+     "name": "qart_qvenue",
+     "version": "7.05.024+705024"
+    },
+    {
+     "branch": "qserve_new_api",
+     "name": "qart_qvenue",
+     "version": "7.05.024+705024"
+    },
+    {
+     "branch": "core_summary_qserve",
+     "name": "qart_qvenue",
+     "version": "7.05.020+705020"
+    },
+    {
+     "branch": "dev_qserve_core",
+     "name": "qart_qvenue",
+     "version": "7.01.002+701002"
+    },
+    {
+     "branch": "blackberrys_stable_without_core",
+     "name": "qart_qvenue",
+     "version": "7.01.002+70102"
+    },
+    {
+     "branch": "dewashish_blackberrys_stable",
+     "name": "qart_qvenue",
+     "version": "7.01.001+701001"
+    },
+    {
+     "branch": "new_qvenue_bug_ashutosh",
+     "name": "qart_qvenue",
+     "version": "7.01.001+701002"
+    },
+    {
+     "branch": "multi_scan_issue_without_opt",
+     "name": "qart_qvenue",
+     "version": "7.02.002+702002"
+    },
+    {
+     "branch": "optimized_without_ui_ashutosh",
+     "name": "qart_qvenue",
+     "version": "7.02.002+702002"
+    },
+    {
+     "branch": "multi_scan_issue",
+     "name": "qart_qvenue",
+     "version": "1.08.002+108002"
+    },
+    {
+     "branch": "load_lag_issue",
+     "name": "qart_qvenue",
+     "version": "1.08.001+108001"
+    },
+    {
+     "branch": "sparsh_new",
+     "name": "qart_qvenue",
+     "version": "1.06.011+106011"
+    },
+    {
+     "branch": "merge_app",
+     "name": "qart_qvenue",
+     "version": "1.06.009+106009"
+    },
+    {
+     "branch": "release",
+     "name": "qart_qvenue",
+     "version": "1.06.001+106001"
+    },
+    {
+     "branch": "develop",
+     "name": "qart_qvenue",
+     "version": "1.04.001+104001"
+    },
+    {
+     "branch": "release_app",
+     "name": "qart_qvenue",
+     "version": "1.00.003+100003"
+    },
+    {
+     "branch": "dev",
+     "name": "qart_qvenue",
+     "version": "1.01.007+101007"
+    },
+    {
+     "branch": "post_venue",
+     "name": "qart_qvenue",
+     "version": "1.01.005+101005"
+    },
+    {
+     "branch": "tarun/dev",
+     "name": "qart_qvenue",
+     "version": "1.00.046+100046"
+    },
+    {
+     "branch": "master",
+     "name": "qart_qvenue",
+     "version": "1.01.001+101001"
+    },
+    {
+     "branch": "tarun/dev_2",
+     "name": "qart_qvenue",
+     "version": "1.00.014+100014"
     }
-   ]
+   ],
+   "tags": []
   },
   {
    "name": "QArt.Mcp.Server",
@@ -1207,38 +1383,38 @@
    "pubspec": [
     {
      "branch": "master",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "1.0.0"
     },
     {
      "branch": "r2b_aftergeolocator",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "2.0.0"
     },
     {
      "branch": "ral_qps_op",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "2.0.0"
     },
     {
      "branch": "version_705001_post",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "2.0.0"
     },
     {
      "branch": "post_qvenue_lib_ashutosh",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "2.0.0"
     },
     {
      "branch": "5.09.001",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "2.0.0"
     },
     {
      "branch": "5.08.001",
-     "name": null,
-     "version": null
+     "name": "new_qvenue",
+     "version": "2.0.0"
     }
    ]
   },
@@ -1386,18 +1562,18 @@
    "pubspec": [
     {
      "branch": "main",
-     "name": null,
-     "version": null
+     "name": "po_app",
+     "version": "1.0.0+1"
     },
     {
      "branch": "feature/order_history",
-     "name": null,
-     "version": null
+     "name": "po_app",
+     "version": "1.0.3+3"
     },
     {
      "branch": "main",
-     "name": null,
-     "version": null
+     "name": "po_app",
+     "version": "1.0.0+1"
     }
    ]
   },
@@ -1841,38 +2017,38 @@
    "pubspec": [
     {
      "branch": "master",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "2.0.3+206"
     },
     {
      "branch": "flutter-dev",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "8.08.007+808007"
     },
     {
      "branch": "manager_app_bug_ashutosh",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "8.08.006+808006"
     },
     {
      "branch": "sanskar_managerApp",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "8.03.002+803002"
     },
     {
      "branch": "dewashish_dev_managers_app",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "8.02.002+802002"
     },
     {
      "branch": "7.04.001",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "7.04.001+704001"
     },
     {
      "branch": "7.03.001",
-     "name": null,
-     "version": null
+     "name": "manager_app",
+     "version": "7.03.008+703008"
     }
    ]
   }
