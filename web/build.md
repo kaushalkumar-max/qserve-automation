@@ -1,14 +1,26 @@
 # Web build (summary - details are encrypted)
 - app: oldCode @ 0a20d9d · version 8.10.002+810002 · Flutter 3.29.2
 - patches:
-  - Traceback (most recent call last):
-  -   File "/home/runner/work/qserve-automation/qserve-automation/webport/patch_app.py", line 71, in <module>
-  -     s = open(f).read()
-  -         ~~~~^^^
-  - IsADirectoryError: [Errno 21] Is a directory: '/home/runner/work/qserve-automation/qserve-automation/work/open_portal_qstream_for_qserve/lib/lib/view/home/home_components.dart'
+  - pubspec: 5 web stand-ins in dependency_overrides
+  - lib/objectbox.g.dart: 287 64-bit ids set to 0
+  - ../open_portal_qstream_for_qserve/lib/objectbox.g.dart: 166 64-bit ids set to 0
+  - lib/utils/slack_logger.dart: Slack logger off on the web (4 methods)
+  - Slack webhook addresses blanked: 6
+  - files mentioning hooks.slack.com: 1 (lib/utils/slack_logger.dart)
+  - lib/view/splash/splash_screen.dart: QR screen skipped, debug server, ID/password login
+  - lib/view/splash/splash_screen.dart: QR panel opens the ID/password login (debug server)
+  - step logs made visible on the web: 33 files
+  - connect timeouts raised to 3 min for the web: 3
+  - catalogue error stack printed: 1
+  - phone-type checks answered as Android on the web: 13
+  - internet checks answered online on the web: 2 (lookups not covered: 0)
+  - offline checks off on the web: 2
+  - device folder/file objects made browser-safe: 19
+  - accessibility layer kept on for the test driver: yes
+  - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-1pp3eaq7y-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-3lsncuf84-kaushalkumar-max.vercel.app · dashboard /app
