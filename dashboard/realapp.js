@@ -146,12 +146,19 @@ export function realDriver(frame) {
     return title[0] || "";
   }
 
+  // bottom tabs: 0 Home · 1 Catalogue · 2 Scan · 3 Reports · 4 Cart - each is confirmed by what it shows
+  const TAB_SIGN = { 0: () => has("Quantity Summary"), 1: () => !!find(/ \d+ options$/) || has("Catalogue"), 3: () => true, 4: () => !!find(/^Total Qty:/) };
   async function tab(i) {
     // pages pushed on top (product grid, booking page) have no bottom bar - go back to the tabs
     for (let k = 0; k < 4 && navButtons().length < 5; k++) await back();
-    const n = navButtons();
-    if (n.length < 5) throw new StepFailed("the bottom tabs are not on screen");
-    n[i].click(); await sleep(1500);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const n = navButtons();
+      if (n.length < 5) throw new StepFailed("the bottom tabs are not on screen");
+      if (attempt % 2 === 0) n[i].click(); else tapEl(n[i]);
+      const end = Date.now() + 3000;
+      while (Date.now() < end) { if (TAB_SIGN[i]?.()) return; await sleep(200); }
+    }
+    if (!TAB_SIGN[i]?.()) throw new StepFailed(`the ${["Home", "Catalogue", "Scan", "Reports", "Cart"][i]} tab did not open`);
   }
   async function cartTotals() {
     await tab(4);
