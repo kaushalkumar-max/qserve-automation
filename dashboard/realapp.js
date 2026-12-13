@@ -28,6 +28,8 @@ export function realDriver(frame) {
   const find = (text, exact = true) => nodes().find((e) => { const l = label(e); return text instanceof RegExp ? text.test(l) : exact ? l === text : l.includes(text); }) || null;
   const tappables = () => nodes().filter((e) => e.hasAttribute("flt-tappable"));
   const H = () => Win()?.innerHeight || 800;
+  // the home tab, whatever its summary shows ("Quantity Summary" or "No Summary Data")
+  const onHome = () => has("Quantity Summary") || has("Scan Multiple QR Code") || has(/No Summary Data/i);
 
   async function waitFor(fn, ms, what) {
     const end = Date.now() + ms;
@@ -159,19 +161,19 @@ export function realDriver(frame) {
     const end = Date.now() + 120000;
     while (Date.now() < end) {
       semantics();
-      if (has("Quantity Summary")) break;
+      if (onHome()) break;
       const msg = dialogText();
       if (msg && !PROGRESS.test(msg)) throw new StepFailed("login: the app said " + msg.slice(0, 200));
       await sleep(400);
     }
-    if (!has("Quantity Summary")) throw new StepFailed("login: the home screen did not appear within 120s");
+    if (!onHome()) throw new StepFailed("login: the home screen did not appear within 120s");
     await sleep(800);
     const title = nodes().map(label).filter(Boolean);
     return title[0] || "";
   }
 
   // bottom tabs: 0 Home · 1 Catalogue · 2 Scan · 3 Reports · 4 Cart - each is confirmed by what it shows
-  const TAB_SIGN = { 0: () => has("Quantity Summary"), 1: () => !!find(/ \d+ options$/) || has("Catalogue"), 3: () => true, 4: () => !!find(/^Total Qty:/) };
+  const TAB_SIGN = { 0: () => onHome(), 1: () => !!find(/ \d+ options$/) || has("Catalogue"), 3: () => true, 4: () => !!find(/^Total Qty:/) };
   async function tab(i) {
     // pages pushed on top (product grid, booking page) have no bottom bar - go back to the tabs
     for (let k = 0; k < 4 && navButtons().length < 5; k++) await back();
