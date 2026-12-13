@@ -5,6 +5,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import jsQR from "https://esm.sh/jsqr@1.4.0";
 import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, stepNames, runCustom } from "./sim.js";
+import { realDriver, runReal } from "./realapp.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -14,7 +15,7 @@ const app = $("#app");
 const S = {
   cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
-  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, shotView: null, shotCache: new Map(), useBuildVersion: false,
+  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "real", shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [],
   bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: true, err: "", keepDraft: false },
 };
@@ -144,7 +145,7 @@ function renderRunner() {
   const el = $("#runnerPill"); if (!el) return;
   const busy = S.local.running;
   el.innerHTML = `<span class="dot ${busy ? "on" : S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
-    : S.simReady ? "Simulator ready · runs in this browser" : "Loading simulator…"}`;
+    : S.phoneMode === "real" ? "Real app 8.10 · tests run in this browser" : S.simReady ? "Simulator ready · runs in this browser" : "Loading simulator…"}`;
 }
 
 function renderCards() {
@@ -267,11 +268,11 @@ function ensureLiveShell() {
     el.dataset.built = "1";
     el.innerHTML = `<div id="liveTop"></div>
       <div class="phone-mode" id="phoneMode">
-        <button class="on" data-mode="sim" title="The simulator the tests drive">Simulator</button>
-        <button data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps (debug server)">Real app <span id="realVer"></span></button>
+        <button data-mode="sim" title="The simulator (my rebuild of the app screens)">Simulator</button>
+        <button class="on" data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps (debug server) - RUN TEST drives this one">Real app <span id="realVer"></span></button>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
-        <div class="simclip" id="simClip"><iframe id="simFrame" title="QArt App Simulator" src="/debug-app"></iframe></div>
+        <div class="simclip real" id="simClip"><iframe id="simFrame" title="QServe app" src="/app/"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
         <div class="ph-alt" id="phAlt"></div>
       </div>
@@ -279,7 +280,8 @@ function ensureLiveShell() {
     const f = $("#simFrame");
     f.addEventListener("load", () => {
       // a test (sim.js load) or the switch put the simulator back: show it in simulator mode
-      if (/\/debug-app/.test(f.src) && S.phoneMode === "real") markPhoneMode("sim");
+      if (/\/debug-app/.test(f.src) && S.phoneMode === "real" && !S.local.running) markPhoneMode("sim");
+      if (S.phoneMode === "real" && !S.simReady) { S.simReady = true; renderRunner(); }
       patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000);
     });
     window.addEventListener("resize", fitSim);
@@ -290,7 +292,7 @@ function ensureLiveShell() {
     }).catch(() => {});
     $("#phoneMode").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-mode]"); if (!b) return;
-      if (S.local.running) { toast("A test is running - the phone shows the simulator until it ends"); return; }
+      if (S.local.running) { toast("A test is running - switch after it ends"); return; }
       setPhoneMode(b.dataset.mode);
     });
   }
@@ -524,7 +526,7 @@ async function runOne(c, batch, q, appVersion) {
     batch_id: batch, test_case_key: c.key, test_case_name: c.name, step_names: c.step_names || [],
     steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: q.server_url,
     qr_id: q.id, build_id: appVersion ? S.build.id : null, build_name: S.build?.file_name || null,
-    platform: "simulator", status: "running", started_at: new Date().toISOString(),
+    platform: S.phoneMode === "real" ? "real app" : "simulator", status: "running", started_at: new Date().toISOString(),
     runner_id: "browser", device: /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
     message: "Checking the server and portal before the test…",
   }).select("run_id").single();
@@ -539,11 +541,12 @@ async function runOne(c, batch, q, appVersion) {
   try { await save({ portal_before: await portalLive(q.retailer_code) }); } catch (e) { notes.push("Real portal (before): " + e.message); }
   try { await save({ qty_before: await snapshot(q.retailer_code, q.password) }); } catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
 
-  const d = driver(S.frame, { appVersion });
+  const real = S.phoneMode === "real";
+  const d = real ? realDriver(S.frame) : driver(S.frame, { appVersion });
   const steps = []; const facts = {};
   const step = async (name, fn) => {
     const idx = steps.length, s0 = Date.now();
-    patchLogout(S.frame.contentWindow);
+    if (!real) patchLogout(S.frame.contentWindow);
     await save({ current_step_index: idx, current_step_name: name, message: name + "…" });
     refreshRun();
     const rec = { index: idx, name };
@@ -560,7 +563,10 @@ async function runOne(c, batch, q, appVersion) {
   let passed = true, message = "All steps passed";
   try {
     await d.load(); fitSim();
-    if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
+    if (real) {
+      if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name });
+    } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
       portalLive, caseName: c.name,
       upload: async (name, b64, type) => {
         const path = `reports/${id}/${Date.now()}_${String(name).replace(/[^\w.-]+/g, "_")}`;
@@ -589,7 +595,7 @@ async function runOne(c, batch, q, appVersion) {
     duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null, retailer_code: who.code,
     qty_after: after, portal_after: portalAfter, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
   });
-  // pass or fail, leave the simulator on the login screen for the next run (a failed run would leave it on the cart)
+  // pass or fail, leave the app on the login screen for the next run (a failed run would leave it on the cart)
   try { await d.load(); fitSim(); } catch { /* the next run loads it anyway */ }
   await loadRuns(); renderRuns(); await refreshRun(true);
 }

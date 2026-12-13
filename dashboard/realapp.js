@@ -1,0 +1,356 @@
+// Real QServe app (Flutter web build at /app/) - driver + runner for the dashboard.
+// The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
+// and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
+// Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
+import { StepFailed, normalizeSteps, blockSteps, retailerName } from "./sim.js";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+async function portalAdmin(action, body) {
+  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new StepFailed(j.error || `portal step failed (${r.status})`);
+  return j;
+}
+
+export function realDriver(frame) {
+  const D = () => frame.contentDocument;
+  const Win = () => frame.contentWindow;
+  const nodes = () => [...(D()?.querySelectorAll("flt-semantics") || [])];
+  const own = (e) => [...e.childNodes].filter((c) => c.nodeType === 3 || c.tagName === "SPAN").map((c) => c.textContent).join("");
+  const label = (e) => (own(e) || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  const box = (e) => e.getBoundingClientRect();
+  const texts = () => nodes().map(label).filter(Boolean);
+  const has = (re) => texts().some((t) => (re instanceof RegExp ? re.test(t) : t === re));
+  const find = (text, exact = true) => nodes().find((e) => { const l = label(e); return text instanceof RegExp ? text.test(l) : exact ? l === text : l.includes(text); }) || null;
+  const tappables = () => nodes().filter((e) => e.hasAttribute("flt-tappable"));
+  const H = () => Win()?.innerHeight || 800;
+
+  async function waitFor(fn, ms, what) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { semantics(); const v = fn(); if (v) return v; await sleep(250); }
+    throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s` + (texts().length ? ` (screen: ${texts().slice(0, 6).join(" / ").slice(0, 160)})` : ""));
+  }
+  // Flutter builds the accessibility layer only after its placeholder is clicked once
+  function semantics() { const p = D()?.querySelector("flt-semantics-placeholder"); if (p) p.click(); }
+  function tapAt(cx, cy) {
+    const t = tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= cx && q.right >= cx && q.top <= cy && q.bottom >= cy; })
+      .sort((a, b) => { const A = box(a), B = box(b); return A.width * A.height - B.width * B.height; })[0];
+    if (!t) throw new StepFailed(`nothing to tap at ${Math.round(cx)},${Math.round(cy)}`);
+    t.click();
+  }
+  function tapEl(e) { const r = box(e); tapAt(r.left + r.width / 2, r.top + r.height / 2); }
+  async function tap(text, ms = 15000, exact = true) { const e = await waitFor(() => find(text, exact), ms, `"${text}"`); tapEl(e); await sleep(300); }
+  const back = async () => { tapAt(20, 20); await sleep(1200); };
+  const navButtons = () => nodes().filter((e) => e.getAttribute("role") === "button" && e.hasAttribute("flt-tappable") && box(e).top > H() * 0.8 && box(e).width < 120)
+    .sort((a, b) => box(a).x - box(b).x);
+
+  async function typeInto(input, value) {
+    input.focus(); input.click();
+    const ed = await waitFor(() => D().querySelector("input.flt-text-editing, textarea.flt-text-editing"), 5000, "text box");
+    ed.focus();
+    const proto = ed.tagName === "TEXTAREA" ? Win().HTMLTextAreaElement.prototype : Win().HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(ed, String(value));
+    try { ed.setSelectionRange(String(value).length, String(value).length); } catch { /* number boxes */ }
+    ed.dispatchEvent(new (Win().Event)("input", { bubbles: true }));
+    await sleep(350);
+    D().activeElement?.blur?.(); await sleep(250);
+  }
+  function pointer(type, x, y) {
+    const host = D().querySelector("flutter-view") || D().querySelector("flt-glass-pane") || D().body;
+    host.dispatchEvent(new (Win().PointerEvent)(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true,
+      clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, button: 0, pressure: type === "pointerup" ? 0 : 0.5 }));
+  }
+  async function stroke(x0, y0, x1, y1) {
+    pointer("pointerdown", x0, y0);
+    for (let i = 1; i <= 12; i++) { await sleep(16); pointer("pointermove", x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12); }
+    pointer("pointerup", x1, y1); await sleep(120);
+  }
+  function wheel(dy, x, y) {
+    const host = D().querySelector("flutter-view") || D().body;
+    host.dispatchEvent(new (Win().WheelEvent)("wheel", { bubbles: true, cancelable: true, deltaY: dy, deltaMode: 0, clientX: x, clientY: y }));
+  }
+  // a message box the app shows (title + text), if any
+  function dialogText() {
+    const dlg = nodes().find((e) => label(e) === "Dialog" || e.getAttribute("role") === "dialog" || e.getAttribute("role") === "alertdialog");
+    if (!dlg) return "";
+    return [...dlg.querySelectorAll("flt-semantics")].map(label).filter((t) => t && t !== "Dismiss").join(" · ");
+  }
+
+  async function load() {
+    await new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new StepFailed("the real app did not load")), 60000);
+      frame.onload = () => { clearTimeout(t); res(); };
+      frame.src = "/app/?t=" + Date.now();
+    });
+    await waitFor(() => has("Welcome Back!") || null, 90000, "the app's login screen");
+  }
+
+  async function login(code, pw) {
+    if (!has("Welcome Back!")) await load();
+    const codeBox = () => D().querySelector("flt-semantics input:not([type=password])");
+    const passBox = () => D().querySelector("flt-semantics input[type=password]");
+    await waitFor(() => codeBox() && passBox(), 20000, "login form");
+    await typeInto(codeBox(), code);
+    if (codeBox().value !== String(code)) throw new StepFailed("the retailer code did not stay in the login form");
+    await typeInto(passBox(), pw);
+    await tap("LOGIN");
+    // home = "Quantity Summary"; anything else that shows up is the app's answer
+    const end = Date.now() + 120000;
+    while (Date.now() < end) {
+      semantics();
+      if (has("Quantity Summary")) break;
+      const msg = dialogText();
+      if (msg && !/Logging in|Fetching/i.test(msg)) throw new StepFailed("login: the app said " + msg.slice(0, 200));
+      await sleep(400);
+    }
+    if (!has("Quantity Summary")) throw new StepFailed("login: the home screen did not appear within 120s");
+    await sleep(800);
+    const title = nodes().map(label).filter(Boolean);
+    return title[0] || "";
+  }
+
+  async function tab(i) {
+    // pages pushed on top (product grid, booking page) have no bottom bar - go back to the tabs
+    for (let k = 0; k < 4 && navButtons().length < 5; k++) await back();
+    const n = navButtons();
+    if (n.length < 5) throw new StepFailed("the bottom tabs are not on screen");
+    n[i].click(); await sleep(1500);
+  }
+  async function cartTotals() {
+    await tab(4);
+    const q = await waitFor(() => find(/^Total Qty:/), 15000, "cart total");
+    const amt = find(/^Total Amt:/);
+    const num = (e) => +(label(e).match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
+    // options: each brand table ends with a "Total :" row - the next cell is that brand's option count
+    const cells = nodes().filter((e) => e.getAttribute("role") === "cell");
+    let options = 0;
+    cells.forEach((c, i) => { if (label(c) === "Total :" && cells[i + 1]) options += +label(cells[i + 1]) || 0; });
+    return { qty: num(q), amount: amt ? num(amt) : 0, options };
+  }
+  async function brands() {
+    await tab(1);
+    await waitFor(() => find(/ options$/), 15000, "catalogue brands");
+    return nodes().map(label).filter((t) => / \d+ options$/.test(t));
+  }
+  async function openBrand(brand) {
+    const list = await brands();
+    const want = String(brand).toLowerCase();
+    const row = list.find((t) => t.toLowerCase().startsWith(want + " ")) || list.find((t) => t.toLowerCase().startsWith(want));
+    if (!row) throw new StepFailed(`no "${brand}" brand in this retailer's catalogue (has: ${list.map((t) => t.replace(/ \d+ options$/, "")).join(", ")})`);
+    await tap(row);
+    await waitFor(() => productTiles().length || null, 20000, `${row.replace(/ \d+ options$/, "")} products`);
+    return row.replace(/ \d+ options$/, "");
+  }
+  // product grid tiles: a tappable area holding a picture with "NAME PRICE"
+  const productTiles = () => tappables().filter((e) => [...e.querySelectorAll("flt-semantics")].some((c) => c.getAttribute("role") === "img" && label(c)))
+    .filter((e) => box(e).height > 40 && box(e).top >= 0);
+  const tileName = (e) => label([...e.querySelectorAll("flt-semantics")].find((c) => c.getAttribute("role") === "img" && label(c)));
+
+  // the booking sheet that opens on a product
+  const sheetOpen = () => !!find("Add to cart");
+  function sheetOption() {
+    const o = find("Option"); if (!o) return "";
+    const y = box(o).top;
+    const v = nodes().filter((e) => e !== o && Math.abs(box(e).top - y) < 6 && box(e).left > box(o).left && label(e)).sort((a, b) => box(a).left - box(b).left)[0];
+    return v ? label(v) : "";
+  }
+  const sizeBoxes = () => [...D().querySelectorAll("flt-semantics input")].filter((e) => e.type !== "password");
+  function monthPlus() {
+    const m = nodes().find((e) => MONTHS.includes(label(e)));
+    if (!m) return null;
+    const y = box(m).top + box(m).height / 2;
+    return tappables().filter((e) => e.getAttribute("role") === "button" && Math.abs(box(e).top + box(e).height / 2 - y) < 20 && box(e).left > box(m).right)
+      .sort((a, b) => box(b).left - box(a).left)[0] || null;
+  }
+  function sheetTotal() {
+    const t = find("Total:"); if (!t) return null;
+    const below = nodes().filter((e) => label(e) && /^\d+$/.test(label(e)) && box(e).top >= box(t).top - 2 && Math.abs(box(e).left - box(t).left) < 60)
+      .sort((a, b) => box(a).top - box(b).top)[0];
+    return below ? +label(below) : null;
+  }
+
+  async function bookOne(sizes, pcs, sets) {
+    await waitFor(() => sheetOpen() || null, 15000, "booking sheet");
+    await sleep(500);
+    const option = sheetOption();
+    const boxes = sizeBoxes();
+    if (!boxes.length) throw new StepFailed(`${option}: the booking sheet has no size boxes`);
+    if (boxes.some((b) => +b.value > 0) || (sheetTotal() || 0) > 0) return { option, skipped: true };   // already booked
+    const n = Math.min(sizes, boxes.length);
+    for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
+    let hasMonth = false;
+    for (let s = 0; s < sets; s++) { const p = monthPlus(); if (!p) break; hasMonth = true; p.click(); await sleep(350); }
+    const want = n * pcs * (hasMonth ? sets : 1);
+    const shown = sheetTotal();
+    if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
+    await tap("Add to cart");
+    await waitFor(() => !sheetOpen() || null, 15000, "booking sheet to close");
+    return { option, pcs: shown ?? want, sizes: n };
+  }
+
+  async function closeToGrid() {
+    for (let k = 0; k < 3 && !productTiles().length; k++) {
+      if (sheetOpen()) { const d = find("Dismiss"); if (d) tapEl(d); else await back(); await sleep(800); continue; }
+      await back();
+    }
+  }
+
+  async function confirmOrder() {
+    await tab(4);
+    const btn = await waitFor(() => find("SAVE") || find("CONFIRM ORDER"), 15000, "SAVE button");
+    const how = label(btn);
+    tapEl(btn);
+    await waitFor(() => find("Submit") || null, 30000, "signature page");
+    await sleep(600);
+    const W = Win().innerWidth, Hh = H();
+    await stroke(W * 0.25, Hh * 0.35, W * 0.6, Hh * 0.55);
+    await stroke(W * 0.3, Hh * 0.55, W * 0.7, Hh * 0.3);
+    await tap("Submit");
+    const end = Date.now() + 120000;
+    while (Date.now() < end) {
+      semantics();
+      if (has(/submitted successfully/i)) return { how };
+      const msg = dialogText();
+      if (msg && !/Submitting|Loading|Please wait/i.test(msg)) throw new StepFailed("submit: the app said " + msg.slice(0, 200));
+      await sleep(400);
+    }
+    throw new StepFailed("submit: \"Booking has been submitted successfully\" did not appear within 120s");
+  }
+  async function logoutAfterSubmit() {
+    await tap("Logout", 20000);
+    await waitFor(() => has("Welcome Back!") || null, 60000, "login screen after Logout");
+  }
+
+  return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, back, wheel, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+    productTiles, tileName, bookOne, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
+}
+
+// The test steps on the real app. env: { portalLive(code), caseName }
+export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
+  const steps = normalizeSteps(rawSteps);
+  if (!steps.length) throw new StepFailed("this test case has no steps");
+  const qr = { code, pw };
+  const who = { code, pw };
+  const switchTo = (r) => { who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
+  const liveQty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
+  const st = { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {} };
+
+  async function book(b) {
+    const brand = await d.openBrand(b.brand);
+    const tried = (st.tried[brand] ||= new Set());
+    let booked = 0, pcs = 0, scrolls = 0;
+    const out = [];
+    while (booked < b.options) {
+      const tile = d.productTiles().find((t) => !tried.has(d.tileName(t)));
+      if (!tile) {
+        if (scrolls++ > 25) break;
+        const r = d.productTiles().at(-1)?.getBoundingClientRect();
+        d.wheel(400, (r?.left ?? 100) + 10, (r?.top ?? 300) + 10); await d.sleep(900); continue;
+      }
+      tried.add(d.tileName(tile));
+      d.tapEl(tile);
+      const r = await d.bookOne(b.sizes, b.pcs, b.sets);
+      if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); }
+      await d.closeToGrid();
+    }
+    st.expected += pcs; st.options += booked;
+    if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs)`);
+    return { brand, booked, pcs, options: out, note: `${brand}: ${out.join(", ")} · ${pcs} pcs` };
+  }
+
+  for (const b of steps) {
+    const [name, second] = blockSteps(b);
+    switch (b.type) {
+      case "login": await step(name, async () => {
+        const shown = await d.login(who.code, who.pw);
+        const t = await d.cartTotals();
+        st.expected = t.qty; st.options = t.options; st.loggedIn = true;
+        st.op = !!d.find("CONFIRM ORDER");
+        return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
+      }); break;
+      case "book": await step(name, () => book(b)); break;
+      case "check_cart": await step(name, async () => {
+        const t = await d.cartTotals();
+        if (t.qty !== st.expected) throw new StepFailed(`cart shows ${t.qty} pcs, expected ${st.expected} pcs`);
+        return { qty: t.qty, options: t.options, amount: t.amount };
+      }); break;
+      case "confirm":
+      case "logout": {
+        const t0 = { v: null };
+        await step(name, async () => {
+          const t = await d.cartTotals(); t0.v = t;
+          const r = await d.confirmOrder();
+          st.lastQty = t.qty; st.submitted = { code: who.code, qty: t.qty, op: st.op };
+          return { cart_qty: t.qty, amount: t.amount, note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${t.qty} pcs` };
+        });
+        if (b.type === "confirm") await step(second, () => d.logoutAfterSubmit());
+        else await d.logoutAfterSubmit();
+        st.loggedIn = false; st.expected = 0; st.options = 0; break;
+      }
+      case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
+      case "sync": await step(name, async () => { await d.sleep(60000); return "waited 60s for the app's own sync"; }); break;
+      case "use_retailer": await step(name, async () => {
+        if (!b.code || b.code === qr.code) { switchTo({ code: qr.code, password: qr.pw }); return { retailer: qr.code, note: `Back to the QR retailer ${qr.code}` }; }
+        const r = await portalAdmin("find_retailer", { query: b.code });
+        switchTo(r);
+        facts.portal_before = env.portalLive ? await env.portalLive(r.code).catch(() => null) : null;
+        facts.qty_before = null;
+        return { retailer: r.code, note: `${r.type} retailer ${r.code} · ${r.name} · the next login uses it` };
+      }); break;
+      case "create_retailer": await step(name, async () => {
+        const r = await portalAdmin("create_retailer", { type: b.rtype, name: b.name || retailerName(env.caseName), region: b.region });
+        switchTo(r);
+        facts.portal_before = { listed: false, quantity: 0, retailer: r.code, created: true };
+        facts.qty_before = { items: 0, units: 0, lines: [] };
+        return { retailer: r.code, name: r.name, type: r.type, note: `Created ${r.type} retailer ${r.code} · the next login uses it` };
+      }); break;
+      case "portal_check": await step(name, async () => {
+        if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
+        const app = st.loggedIn ? (await d.cartTotals()).qty : st.lastQty;
+        if (app == null) throw new StepFailed("log in first - there is no app cart to compare with");
+        let q = null;
+        for (let i = 0; i < 5; i++) { q = liveQty(await env.portalLive(who.code)); if (q === app) break; await d.sleep(3000); }
+        if (q !== app) throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the app cart has ${app} pcs`);
+        return { retailer: who.code, app, portal: q, note: `${who.code}: app ${app} pcs = Live Orders ${q} pcs` };
+      }); break;
+      case "live_orders": await step(name, async () => {
+        const c = b.retailer || who.code;
+        const x = await env.portalLive(c);
+        return { retailer: c, quantity: liveQty(x), note: x.listed ? `${c}: ${x.quantity} pcs` : `${c} is not in Live Orders (0 pcs)` };
+      }); break;
+      case "open_portal": await step(name, async () => {
+        if (st.loggedIn) throw new StepFailed("log out first - the ASM opens the order after the retailer has submitted");
+        const r = await portalAdmin("open_portal", { retailer: who.code });
+        facts.open_portal = { retailer: r.retailer, order_id: r.order_id, venue_qty: r.venue_qty };
+        return { retailer: r.retailer, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty,
+          note: `${r.message} · ${r.retailer} order #${r.order_id} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` };
+      }); break;
+      case "op_check": await step(name, async () => {
+        const submitted = b.expect === "Submitted", want = submitted ? 3 : 2;
+        let r = null;
+        for (let i = 0; i < 5; i++) { r = await portalAdmin("order_status", { retailer: who.code }); if (r.status === want) break; await d.sleep(3000); }
+        if (r.status !== want) throw new StepFailed(`${who.code}'s order is "${r.status_name}" (status ${r.status}), expected "${submitted ? "Confirmed by Retailer Post Venue" : "Open for Post Venue Booking"}"`);
+        if (!submitted) {
+          if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app's cart shows SAVE, not CONFIRM ORDER");
+          let cart = null;
+          if (st.loggedIn) { cart = (await d.cartTotals()).qty; if (cart !== r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs but ${who.code}'s open order has ${r.current_qty} pcs on the server`); }
+          return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, ...(cart != null ? { app_cart: cart } : {}),
+            note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs` + (cart != null ? ` · app cart ${cart} pcs = server` : "") };
+        }
+        const sub = st.submitted;
+        if (!sub || sub.code !== who.code) throw new StepFailed("no submit in this test to check (log in, book and Log out first)");
+        if (r.current_qty !== sub.qty) throw new StepFailed(`the server's order has ${r.current_qty} pcs but the app submitted ${sub.qty} pcs`);
+        let live = null;
+        if (env.portalLive) {
+          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === sub.qty) break; await d.sleep(3000); }
+          if (live !== sub.qty) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, but the app submitted ${sub.qty} pcs`);
+        }
+        return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live,
+          note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs = app submitted ${sub.qty} pcs` + (live != null ? ` · Live Orders ${live} pcs` : "") };
+      }); break;
+      default: await step(name, async () => { throw new StepFailed(`"${name}" is not available on the real app yet`); });
+    }
+  }
+}
