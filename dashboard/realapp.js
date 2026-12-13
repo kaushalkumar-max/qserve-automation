@@ -47,13 +47,21 @@ export function realDriver(frame) {
     .sort((a, b) => box(a).x - box(b).x);
 
   async function typeInto(input, value) {
-    input.focus(); input.click();
-    const ed = await waitFor(() => D().querySelector("input.flt-text-editing, textarea.flt-text-editing"), 5000, "text box");
+    // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
+    let ed = null;
+    for (let i = 0; i < 3 && !ed; i++) {
+      Win().focus(); input.focus(); input.click();
+      for (let k = 0; k < 8 && !ed; k++) {
+        await sleep(150);
+        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 3 ? input : null);
+      }
+    }
+    if (!ed) throw new StepFailed("couldn't type into a text box on screen");
     ed.focus();
     const proto = ed.tagName === "TEXTAREA" ? Win().HTMLTextAreaElement.prototype : Win().HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(ed, String(value));
     try { ed.setSelectionRange(String(value).length, String(value).length); } catch { /* number boxes */ }
-    ed.dispatchEvent(new (Win().Event)("input", { bubbles: true }));
+    ed.dispatchEvent(new (Win().InputEvent)("input", { bubbles: true, inputType: "insertText", data: String(value) }));
     await sleep(350);
     D().activeElement?.blur?.(); await sleep(250);
   }
