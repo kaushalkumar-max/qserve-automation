@@ -173,7 +173,7 @@ export function realDriver(frame) {
   }
 
   // bottom tabs: 0 Home · 1 Catalogue · 2 Scan · 3 Reports · 4 Cart - each is confirmed by what it shows
-  const TAB_SIGN = { 0: () => onHome(), 1: () => !!find(/ \d+ options$/) || has("Catalogue"), 3: () => true, 4: () => !!find(/^Total Qty:/) };
+  const TAB_SIGN = { 0: () => onHome(), 1: () => !!find(/ \d+ options$/) || has("Catalogue"), 3: () => true, 4: () => !!find(/^Total Qty:/) || has("Your Cart") };
   async function tab(i) {
     // pages pushed on top (product grid, booking page) have no bottom bar - go back to the tabs
     for (let k = 0; k < 4 && navButtons().length < 5; k++) await back();
@@ -188,7 +188,11 @@ export function realDriver(frame) {
   }
   async function cartTotals() {
     await tab(4);
-    const q = await waitFor(() => find(/^Total Qty:/), 15000, "cart total");
+    // an empty cart has no totals line ("Your Cart is Empty" is a picture)
+    await waitFor(() => find(/^Total Qty:/) || (has("Your Cart") && (find("SAVE") || find("CONFIRM ORDER"))), 15000, "cart");
+    await sleep(600);
+    const q = find(/^Total Qty:/);
+    if (!q) return { qty: 0, amount: 0, options: 0, empty: true };
     const amt = find(/^Total Amt:/);
     const num = (e) => +(label(e).match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
     // options: each brand table ends with a "Total :" row - the next cell is that brand's option count
@@ -412,20 +416,30 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         if (!submitted) {
           if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app's cart shows SAVE, not CONFIRM ORDER");
           let cart = null;
-          if (st.loggedIn) { cart = (await d.cartTotals()).qty; if (cart !== r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs but ${who.code}'s open order has ${r.current_qty} pcs on the server`); }
+          st.opBefore = r.current_qty;
+          if (st.loggedIn) {
+            cart = (await d.cartTotals()).qty;
+            st.opCartAtLogin = cart;
+            // the real 8.10 app starts post-venue booking with an empty cart (the venue order stays on the server)
+            if (cart !== 0 && cart !== r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs but ${who.code}'s open order has ${r.current_qty} pcs on the server`);
+          }
           return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, ...(cart != null ? { app_cart: cart } : {}),
-            note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs` + (cart != null ? ` · app cart ${cart} pcs = server` : "") };
+            note: `${who.code} order #${r.order_id}: ${r.status_name} · server current ${r.current_qty} pcs` + (cart != null ? (cart === 0 && r.current_qty ? ` · ⚠ the app's cart starts EMPTY (the open order's ${r.current_qty} pcs are not loaded into the app)` : ` · app cart ${cart} pcs = server`) : "") };
         }
         const sub = st.submitted;
         if (!sub || sub.code !== who.code) throw new StepFailed("no submit in this test to check (log in, book and Log out first)");
-        if (r.current_qty !== sub.qty) throw new StepFailed(`the server's order has ${r.current_qty} pcs but the app submitted ${sub.qty} pcs`);
+        // app cart started empty → the server must keep the open order and add what the app submitted
+        const before = st.opCartAtLogin === 0 && st.opBefore != null ? st.opBefore : 0;
+        const want = before + sub.qty;
+        const how = before ? `open order ${before} + app submitted ${sub.qty} = ${want} pcs` : `app submitted ${sub.qty} pcs`;
+        if (r.current_qty !== want) throw new StepFailed(`the server's order has ${r.current_qty} pcs, expected ${how}`);
         let live = null;
         if (env.portalLive) {
-          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === sub.qty) break; await d.sleep(3000); }
-          if (live !== sub.qty) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, but the app submitted ${sub.qty} pcs`);
+          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === want) break; await d.sleep(3000); }
+          if (live !== want) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, expected ${how}`);
         }
         return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live,
-          note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs = app submitted ${sub.qty} pcs` + (live != null ? ` · Live Orders ${live} pcs` : "") };
+          note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs = ${how}` + (live != null ? ` · Live Orders ${live} pcs` : "") };
       }); break;
       default: await step(name, async () => { throw new StepFailed(`"${name}" is not available on the real app yet`); });
     }
