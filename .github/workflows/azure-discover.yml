@@ -1,3 +1,4 @@
+# re-run after the token got Code: Read
 # Read-only look at Azure DevOps (QartClub / QFAR) with the AZURE_DEVOPS_PAT secret (Code: Read).
 # Finds the QServe Flutter app repo (pubspec name qart_qvenue), its branches and the latest commits,
 # and saves the result (no secrets) to its own branch ci-azure as azure/discover.json.
