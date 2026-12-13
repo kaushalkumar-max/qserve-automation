@@ -37,6 +37,9 @@ class _Any<E> extends Condition<E> {
   bool test(Map<int, Object?> f, bool d) => cs.any((c) => c.test(f, d));
 }
 
+String? obxLastRetailerAsked;
+int obxEmptyTraces = 0;
+
 class _Fn<E> extends Condition<E> {
   final bool Function(Map<int, Object?> f, bool csDefault) fn;
   _Fn(this.fn);
@@ -71,8 +74,10 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
         return t(v, _cs(caseSensitive, d));
       });
 
-  Condition<EntityT> equals(String p, {bool? caseSensitive, String? alias}) =>
-      _str((v, cs) => _n(v, cs) == _n(p, cs), caseSensitive);
+  Condition<EntityT> equals(String p, {bool? caseSensitive, String? alias}) {
+    if (_model.name == 'retailerCode') obxLastRetailerAsked = p;
+    return _str((v, cs) => _n(v, cs) == _n(p, cs), caseSensitive);
+  }
   Condition<EntityT> notEquals(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>((f, d) {
         final v = _v(f);
         final cs = _cs(caseSensitive, d);
@@ -194,6 +199,18 @@ class Query<T> {
     final d = _box.caseSensitiveDefault;
     final cond = _cond;
     final rows = _box.rowFields().where((e) => cond == null || cond.test(e.value, d)).toList();
+    if (rows.isEmpty && _box.entityName == 'OrderItem' && obxEmptyTraces < 6) {
+      final all = _box.rowFields().toList();
+      if (all.isNotEmpty) {
+        obxEmptyTraces++;
+        String val(Map<int, Object?> f, String n) {
+          final p = _box.modelProps.where((x) => x.name == n).toList();
+          return p.isEmpty ? '(no field)' : '${f[p.first.id.id - 1]}';
+        }
+        obxTrace('query OrderItem found 0 of ${all.length} stored; asked retailerCode=$obxLastRetailerAsked; stored: ' +
+            all.take(3).map((e) => '{option ${val(e.value, 'option')}, retailerCode ${val(e.value, 'retailerCode')}, deleted ${val(e.value, 'deleted')}}').join(' '));
+      }
+    }
     if (_order.isEmpty) {
       rows.sort((a, b) => a.key.compareTo(b.key));
     } else {

@@ -328,5 +328,6 @@ class Box<T> {
       _rows.entries.map((e) => MapEntry(e.key, e.value.fields));
   T objectAt(int id) => obxGuard('read ${_def.model.name}', () => _rows[id]!.object as T);
   String get entityName => _def.model.name;
+  List<ModelProperty> get modelProps => _def.model.properties;
   bool get caseSensitiveDefault => _store.queriesCaseSensitiveDefault;
 }
