@@ -50,16 +50,20 @@ export function realDriver(frame) {
     // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
     // (the app needs ~1.5 s after focus to connect its keyboard; a value set earlier is dropped when focus moves on)
     // A real tap gesture on the app surface focuses the field the way a finger does (a DOM focus alone is not enough).
+    // The tap goes to the field's own accessibility element (it sits on top of the app), then focus + click.
     let ed = null;
     for (let i = 0; i < 3 && !ed; i++) {
       Win().focus();
-      const r = box(input), x = r.left + Math.min(r.width * 0.4, 120), y = r.top + r.height / 2;
-      pointer("pointerdown", x, y, "mouse"); await sleep(60); pointer("pointerup", x, y, "mouse");
+      const r = box(input), x = r.left + 20, y = r.top + r.height / 2;
+      const ev = (t) => input.dispatchEvent(new (Win().PointerEvent)(t, { bubbles: true, cancelable: true, composed: true, pointerId: 9, pointerType: "mouse",
+        isPrimary: true, clientX: x, clientY: y, button: 0, buttons: t === "pointerdown" ? 1 : 0 }));
+      ev("pointerdown"); await sleep(50); ev("pointerup");
+      input.focus(); input.dispatchEvent(new (Win().MouseEvent)("click", { bubbles: true, clientX: x, clientY: y }));
       for (let k = 0; k < 12 && !ed; k++) {
         await sleep(150);
         ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 9 ? input : null);
       }
-      if (!ed) { input.focus(); input.click(); await sleep(1500); if (D().activeElement === input) ed = input; }
+      if (!ed) { pointer("pointerdown", x, y, "mouse"); await sleep(60); pointer("pointerup", x, y, "mouse"); await sleep(1500); if (D().activeElement === input) ed = input; }
     }
     if (!ed) throw new StepFailed("couldn't type into a text box on screen");
     ed.focus();
@@ -94,9 +98,11 @@ export function realDriver(frame) {
   const wheel = () => scrollDown();
   // a message box the app shows (title + text), if any
   function dialogText() {
-    const dlg = nodes().find((e) => label(e) === "Dialog" || e.getAttribute("role") === "dialog" || e.getAttribute("role") === "alertdialog");
+    const dlg = nodes().find((e) => ["Dialog", "Alert"].includes(label(e)) || e.getAttribute("role") === "dialog" || e.getAttribute("role") === "alertdialog");
     if (!dlg) return "";
-    return [...dlg.querySelectorAll("flt-semantics")].map(label).filter((t) => t && t !== "Dismiss").join(" · ");
+    const inside = [...dlg.querySelectorAll("flt-semantics")].map(label).filter((t) => t && t !== "Dismiss");
+    // an "Alert" title is its own node: the message is the rest of the screen
+    return (inside.length ? inside : texts().filter((t) => t !== "Dismiss")).join(" · ");
   }
 
   async function load() {
