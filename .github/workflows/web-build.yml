@@ -58,6 +58,11 @@ jobs:
         run: |
           mkdir -p work report
           git clone -q --depth 1 -b "$APP_BRANCH" https://dev.azure.com/QartClub/QFAR/_git/NewQVenue work/app > /dev/null 2>&1
+          # branches that still use the Open Portal / post-venue library read it from a sibling folder (path dependency)
+          if grep -q "open_portal_qstream_for_qserve" work/app/pubspec.yaml; then
+            git clone -q --depth 1 -b "${OP_LIB_BRANCH:-dev-flutter}" https://dev.azure.com/QartClub/QFAR/_git/open_portal_qstream_for_qserve work/open_portal_qstream_for_qserve > /dev/null 2>&1 \
+              && echo "Open Portal library cloned (${OP_LIB_BRANCH:-dev-flutter})" || echo "Open Portal library clone failed"
+          fi
           v=$(python3 -c "import json;print(json.load(open('work/app/.fvmrc'))['flutter'])" 2>/dev/null || echo "3.44.4")
           echo "flutter=$v" >> "$GITHUB_OUTPUT"
           echo "commit=$(git -C work/app rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
