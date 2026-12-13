@@ -13,10 +13,11 @@
   - phone-type checks answered as Android on the web: 8
   - internet checks answered online on the web: 1 (lookups not covered: 0)
   - offline checks off on the web: 2
+  - device folder/file objects made browser-safe: 9
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 53M
-- published: yes · https://qserve-webapp-efj1jbg4l-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-rnxc33huz-kaushalkumar-max.vercel.app · dashboard /app
