@@ -1,4 +1,4 @@
-# re-run after the token scope was saved (Code: Read)
+# reads pubspec content (includeContent) and NewQVenue tags
 # Read-only look at Azure DevOps (QartClub / QFAR) with the AZURE_DEVOPS_PAT secret (Code: Read).
 # Finds the QServe Flutter app repo (pubspec name qart_qvenue), its branches and the latest commits,
 # and saves the result (no secrets) to its own branch ci-azure as azure/discover.json.
@@ -64,15 +64,22 @@ jobs:
                   info["error"] = str(e)[:200]
               # a Flutter app? read pubspec.yaml on the default branch and the most recently changed branches
               pubs = []
-              for b in ([info["default_branch"]] if info["default_branch"] else []) + [x["branch"] for x in info.get("branches", [])[:6]]:
+              want = 40 if name in ("NewQVenue", "open_portal_qstream_for_qserve", "CommnLib") else 6
+              for b in ([info["default_branch"]] if info["default_branch"] else []) + [x["branch"] for x in info.get("branches", [])[:want]]:
                   try:
-                      y = get(f"{base}/{rid}/items?path=/pubspec.yaml&versionDescriptor.version={urllib.parse.quote(b)}&versionDescriptor.versionType=branch&api-version=7.1", raw=True)
+                      y = get(f"{base}/{rid}/items?path=/pubspec.yaml&includeContent=true&versionDescriptor.version={urllib.parse.quote(b)}&versionDescriptor.versionType=branch&api-version=7.1").get("content") or ""
                       m = re.search(r"^name:\s*(\S+)", y, re.M); v = re.search(r"^version:\s*(\S+)", y, re.M)
                       pubs.append({"branch": b, "name": m.group(1) if m else None, "version": v.group(1) if v else None})
                   except Exception:
                       pass
               if pubs:
                   info["pubspec"] = pubs
+              if name == "NewQVenue":
+                  try:
+                      tags = get(f"{base}/{rid}/refs?filter=tags/&api-version=7.1")["value"]
+                      info["tags"] = [t["name"].replace("refs/tags/", "") for t in tags][-40:]
+                  except Exception as e:
+                      info["tags_error"] = str(e)[:120]
               out["repos"].append(info)
           os.makedirs("out", exist_ok=True)
           json.dump(out, open("out/discover.json", "w"), indent=1)
