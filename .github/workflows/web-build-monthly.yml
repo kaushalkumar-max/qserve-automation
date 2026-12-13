@@ -1,0 +1,20 @@
+# Monthly check for a new QServe app version (Azure DevOps NewQVenue).
+# GitHub runs scheduled jobs only from the default branch, so this small file lives on main and starts
+# the real build job (.github/workflows/web-build.yml on claude/free-emulator), which skips if nothing changed.
+name: Web build - monthly check
+on:
+  schedule:
+    - cron: "17 3 1 * *"   # 1st of every month, 08:47 IST
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the web build (monthly mode)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run web-build.yml --repo "${{ github.repository }}" --ref claude/free-emulator -f monthly=yes -f app_branch=
+          echo "Started web-build.yml on claude/free-emulator (skips if the newest app version is already published)"
