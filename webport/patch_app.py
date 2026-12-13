@@ -333,7 +333,13 @@ if os.path.exists(idx):
       var o = console[lv];
       console[lv] = function () { add(lv, arguments); return o.apply(console, arguments); };
     });
-    window.addEventListener('error', function (e) { add('error', ['window error: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')]); });
+    window.addEventListener('error', function (e) {
+      var er = e.error, st = '';
+      try { st = er && er.stack ? String(er.stack) : ''; } catch (x) {}
+      var msg = '';
+      try { msg = er ? String(er.toString ? er.toString() : er) : ''; } catch (x) {}
+      add('error', ['window error: ' + (e.message || '') + ' | ' + msg.slice(0, 300) + ' @ ' + (e.filename || '') + ':' + (e.lineno || '') + ':' + (e.colno || '') + (st ? ' | stack: ' + st.slice(0, 1500) : '')]);
+    });
     window.addEventListener('unhandledrejection', function (e) { add('error', ['unhandled promise: ' + str(e.reason)]); });
     add('info', ['page open ' + location.href.split('?')[0] + ' · ' + navigator.userAgent]);
     setInterval(function () {
