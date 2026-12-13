@@ -430,13 +430,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         if (!sub || sub.code !== who.code) throw new StepFailed("no submit in this test to check (log in, book and Log out first)");
         // app cart started empty → the server must keep the open order and add what the app submitted
         const before = st.opCartAtLogin === 0 && st.opBefore != null ? st.opBefore : 0;
-        const want = before + sub.qty;
-        const how = before ? `open order ${before} + app submitted ${sub.qty} = ${want} pcs` : `app submitted ${sub.qty} pcs`;
-        if (r.current_qty !== want) throw new StepFailed(`the server's order has ${r.current_qty} pcs, expected ${how}`);
+        const wantQty = before + sub.qty;
+        const how = before ? `open order ${before} + app submitted ${sub.qty} = ${wantQty} pcs` : `app submitted ${sub.qty} pcs`;
+        if (r.current_qty !== wantQty) throw new StepFailed(`the server's order has ${r.current_qty} pcs, expected ${how}`);
         let live = null;
         if (env.portalLive) {
-          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === want) break; await d.sleep(3000); }
-          if (live !== want) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, expected ${how}`);
+          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === wantQty) break; await d.sleep(3000); }
+          if (live !== wantQty) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, expected ${how}`);
         }
         return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live,
           note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs = ${how}` + (live != null ? ` · Live Orders ${live} pcs` : "") };
