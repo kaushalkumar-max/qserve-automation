@@ -61,9 +61,28 @@ jobs:
             echo "- error lines: $(grep -c 'Error:' $R)"
             echo "- size of build/web: $(du -sh build/web 2>/dev/null | cut -f1)"
           } > $S
+          echo "$code" > ../../report/build.exit
           cat $S
-          [ $code -eq 0 ] && tar -czf ../../report/web.tgz -C build web
           exit 0
+      - name: Publish to Vercel (project qserve-webapp, served by the dashboard at /app)
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_vixz6WLgactCiLrsO2lla8cf
+          VERCEL_PROJECT_ID: prj_5632uZ1DfIcjcnQ8SZPZXI5RA9ga
+        run: |
+          if [ "$(cat report/build.exit)" != "0" ]; then echo "- published: no (build failed; the last good build stays live)" >> report/build.md; exit 0; fi
+          mkdir -p deploy/app && cp -r work/app/build/web/. deploy/app/
+          cat > deploy/vercel.json <<'JSON'
+          {"cleanUrls": false, "headers": [{"source": "/app/(index.html|flutter_bootstrap.js|flutter_service_worker.js|version.json)?", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}]}
+          JSON
+          sed -i 's/^ *//' deploy/vercel.json
+          echo '{"app":"${{ steps.app.outputs.version }}","commit":"${{ steps.app.outputs.commit }}","branch":"'"$APP_BRANCH"'","built":"'"$(date -u +%FT%TZ)"'"}' > deploy/app/qserve-build.json
+          if npx --yes vercel@latest deploy deploy --prod --yes --token "$VERCEL_TOKEN" > report/vercel.txt 2> report/vercel.err; then
+            echo "- published: yes · $(tail -1 report/vercel.txt) · dashboard /app" >> report/build.md
+          else
+            echo "- published: FAILED ($(grep -iE 'error' report/vercel.err | head -2 | tr '\n' ' ' | cut -c1-200))" >> report/build.md
+          fi
+          cat report/build.md
       - name: Encrypt the detailed report
         run: |
           cat > pub.pem <<'KEY'
