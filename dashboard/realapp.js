@@ -464,10 +464,10 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         }
         const sub = st.submitted;
         if (!sub || sub.code !== who.code) throw new StepFailed("no submit in this test to check (log in, book and Log out first)");
-        // app cart started empty → the server must keep the open order and add what the app submitted
-        const before = st.opCartAtLogin === 0 && st.opBefore != null ? st.opBefore : 0;
-        const wantQty = before + sub.qty;
-        const how = before ? `open order ${before} + app submitted ${sub.qty} = ${wantQty} pcs` : `app submitted ${sub.qty} pcs`;
+        // the portal's current quantity for an Open Portal order = the post-venue cart the app submitted
+        // (re-booking an option replaces it, it does not add to it)
+        const wantQty = sub.qty;
+        const how = `app submitted ${sub.qty} pcs`;
         if (r.current_qty !== wantQty) throw new StepFailed(`the server's order has ${r.current_qty} pcs, expected ${how}`);
         let live = null;
         if (env.portalLive) {
