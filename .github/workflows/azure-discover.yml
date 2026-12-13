@@ -1,6 +1,6 @@
 # Read-only look at Azure DevOps (QartClub / QFAR) with the AZURE_DEVOPS_PAT secret (Code: Read).
 # Finds the QServe Flutter app repo (pubspec name qart_qvenue), its branches and the latest commits,
-# and saves the result (no secrets) to the ci-results branch as azure/discover.json.
+# and saves the result (no secrets) to its own branch ci-azure as azure/discover.json.
 # It never writes to Azure DevOps: only GET requests.
 name: Azure DevOps discovery (read-only)
 on:
@@ -71,13 +71,12 @@ jobs:
           open(os.environ["GITHUB_STEP_SUMMARY"], "a").write("\n".join(lines) + "\n")
           print("\n".join(lines))
           PY
-      - name: Save result to the ci-results branch (no secrets in it)
+      - name: Save result to the ci-azure branch (no secrets in it)
         run: |
           set -e
           git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
           git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
           cd repo
-          git fetch -q origin ci-results && git checkout -q ci-results || git checkout -q --orphan ci-results
-          git rm -rq --cached . 2>/dev/null || true
+          if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
           mkdir -p azure && cp ../out/discover.json azure/discover.json
-          git add azure/discover.json && git commit -qm "Azure DevOps discovery $(date -u +%FT%TZ)" && git push -q origin ci-results
+          git add azure/discover.json && git commit -qm "Azure DevOps discovery $(date -u +%FT%TZ)" && git push -q origin ci-azure
