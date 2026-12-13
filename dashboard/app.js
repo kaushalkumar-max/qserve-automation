@@ -315,11 +315,11 @@ function setPhoneMode(mode) {
   }
 }
 
-// The real app is a phone-sized web page: lay it out at a real phone width (390 px, like an average
+// The real app is a phone-sized web page: lay it out at a real phone width (412 px, like a Pixel-class
 // Android phone) with the frame's height/width ratio, then scale it down to fill the frame exactly.
 function fitReal() {
   const f = S.frame, clip = $("#simClip"); if (!f || !clip || !clip.clientWidth) return;
-  const W = 390, scale = clip.clientWidth / W, H = Math.round(clip.clientHeight / scale);
+  const W = 412, scale = clip.clientWidth / W, H = Math.round(clip.clientHeight / scale);
   f.style.width = W + "px"; f.style.height = H + "px";
   f.style.transform = `scale(${scale})`; f.style.left = "0px"; f.style.top = "0px";
 }
