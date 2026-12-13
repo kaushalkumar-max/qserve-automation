@@ -22,7 +22,18 @@ jobs:
           python3 - <<'PY'
           import base64, json, os, re, urllib.request, urllib.parse
           ORG, PROJ = "QartClub", "QFAR"
-          auth = "Basic " + base64.b64encode((":" + os.environ["PAT"]).encode()).decode()
+          pat = os.environ.get("PAT", "").strip()
+          print("token length", len(pat), "(value not shown)")
+          auth = "Basic " + base64.b64encode((":" + pat).encode()).decode()
+          import urllib.error
+          def why(url):
+              try:
+                  get(url); return "ok"
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", "replace")[:300].replace("\n", " ")
+                  return f"{e.code} {e.reason} | {body} | auth-header: {e.headers.get('WWW-Authenticate', '')[:80]} | {e.headers.get('X-VSS-UserData', '')[:60]}"
+          print("org projects:", why(f"https://dev.azure.com/{ORG}/_apis/projects?api-version=7.1"))
+          print("QFAR repos:", why(f"https://dev.azure.com/{ORG}/{PROJ}/_apis/git/repositories?api-version=7.1"))
           def get(url, raw=False):
               req = urllib.request.Request(url, headers={"Authorization": auth, "Accept": "application/json"})
               with urllib.request.urlopen(req, timeout=60) as r:
