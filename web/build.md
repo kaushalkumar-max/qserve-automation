@@ -17,8 +17,8 @@
   - accessibility layer kept on for the test driver: yes
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
-- pub get exit: 66
-- build web exit: 66
-- error lines: 0
-- size of build/web: 
+- pub get exit: 0
+- build web exit: 1
+- error lines: 166
+- size of build/web: 24M
 - published: no (build failed; the last good build stays live)
