@@ -125,6 +125,38 @@ if os.path.exists(idx):
   })();
 </script>
 """
+    js += """<script>
+  // QServe web test build: copy the app's console lines to the test dashboard's log table (insert-only),
+  // so problems seen in anyone's browser can be read later. Lines that mention a password are not sent.
+  (function () {
+    var URL_ = 'https://iswxmlqbhndhhetvicfy.supabase.co/rest/v1/webapp_logs';
+    var KEY = 'sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ';
+    var sid = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    window.__qlogSession = sid;
+    var q = [], sent = 0, MAX = 400;
+    function str(a) { try { return typeof a === 'string' ? a : (a && a.stack) ? String(a.stack) : JSON.stringify(a); } catch (e) { return String(a); } }
+    function add(level, args) {
+      if (sent + q.length >= MAX) return;
+      var m = Array.prototype.map.call(args, str).join(' ');
+      if (/pass(word)?|"PS"|pwd/i.test(m)) m = '[line not sent: it mentions a password]';
+      q.push({ session: sid, level: level, msg: m.slice(0, 3900) });
+    }
+    ['log', 'info', 'warn', 'error'].forEach(function (lv) {
+      var o = console[lv];
+      console[lv] = function () { add(lv, arguments); return o.apply(console, arguments); };
+    });
+    window.addEventListener('error', function (e) { add('error', ['window error: ' + (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')]); });
+    window.addEventListener('unhandledrejection', function (e) { add('error', ['unhandled promise: ' + str(e.reason)]); });
+    add('info', ['page open ' + location.href.split('?')[0] + ' · ' + navigator.userAgent]);
+    setInterval(function () {
+      if (!q.length) return;
+      var batch = q.splice(0, 50); sent += batch.length;
+      fetch(URL_, { method: 'POST', headers: { apikey: KEY, Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+        body: JSON.stringify(batch) }).catch(function () {});
+    }, 2000);
+  })();
+</script>
+"""
     if "QServe web test build" not in h:
         h = h.replace("</head>", js + "</head>", 1)
         open(idx, "w").write(h)
