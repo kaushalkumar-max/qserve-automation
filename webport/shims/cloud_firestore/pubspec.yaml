@@ -1,0 +1,9 @@
+name: cloud_firestore
+description: Web stand-in for cloud_firestore - test builds keep cart backups in memory and never write to the real Firebase.
+version: 6.0.0+web
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter

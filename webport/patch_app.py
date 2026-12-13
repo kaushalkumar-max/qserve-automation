@@ -13,7 +13,7 @@ app, shims = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 report = []
 
 # 1. pubspec: web stand-ins via dependency_overrides
-SHIMS = ["objectbox", "objectbox_flutter_libs", "path_provider", "firebase_crashlytics"]
+SHIMS = ["objectbox", "objectbox_flutter_libs", "path_provider", "firebase_crashlytics", "cloud_firestore"]
 p = os.path.join(app, "pubspec.yaml")
 y = open(p).read()
 lines = y.split("\n")
