@@ -142,7 +142,9 @@ export function realDriver(frame) {
         if (inside.length > 1) break;
       }
       const t = inside.join(" · ");
-      if (t && !NOT_ANSWER.test(t)) return t;
+      // 8.10's signature pad is itself a pop-up ("Clear · Submit") - it is the form, not the app's answer
+      const sigPad = /\bClear\b/.test(t) && /\bSubmit\b/.test(t) && inside.length <= 5;
+      if (t && !NOT_ANSWER.test(t) && !sigPad) return t;
     }
     return "";
   }
