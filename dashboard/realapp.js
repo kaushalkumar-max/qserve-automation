@@ -317,13 +317,18 @@ export function realDriver(frame) {
       const sb = secBoxes();
       if (!sb.length) throw new StepFailed(`${option}: no size boxes under ${label(m0)}`);
       const n = Math.min(sizes, sb.length);
-      for (let i = 0; i < n; i++) if (String(secBoxes()[i].value) !== String(pcs)) await typeInto(secBoxes()[i], pcs);
+      // always type (clear first): a pre-filled ratio is shown but may not be counted until typed
+      for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
       // the other sizes may be pre-filled (8.10): set them to 0 so the booking is what the step asks for
       for (let i = n; i < secBoxes().length; i++) if (+secBoxes()[i].value > 0) await typeInto(secBoxes()[i], 0);
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
       const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
       for (let k = 0; k < 10 && total0() !== want; k++) await sleep(300);
+      if (total0() != null && total0() !== want) {   // retype once - a pre-filled ratio may not have counted
+        for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
+        for (let k = 0; k < 10 && total0() !== want; k++) await sleep(300);
+      }
       const shown = total0();
       if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
       const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
@@ -334,12 +339,20 @@ export function realDriver(frame) {
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
     }
     const n = Math.min(sizes, boxes.length);
-    for (let i = 0; i < n; i++) if (String(sizeBoxes()[i].value) !== String(pcs)) await typeInto(sizeBoxes()[i], pcs);
+    for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
     for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
     let hasMonth = false;
     for (let s = 0; s < sets; s++) { const p = monthPlus(); if (!p) break; hasMonth = true; p.click(); await sleep(350); }
     const want = n * pcs * (hasMonth ? sets : 1);
-    const shown = sheetTotal();
+    // the total can lag behind the boxes: wait for it, and type the sizes once more if it still disagrees
+    let shown = sheetTotal();
+    for (let k = 0; k < 10 && shown != null && shown !== want; k++) { await sleep(300); shown = sheetTotal(); }
+    if (shown != null && shown !== want) {
+      for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
+      for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
+      for (let k = 0; k < 10 && sheetTotal() !== want; k++) await sleep(300);
+      shown = sheetTotal();
+    }
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
     await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 4, 5000).catch(() => {});
     if (sheetOpen()) throw new StepFailed(`${option}: Add to cart did nothing - the size boxes show ${sizeBoxes().map((b) => b.value || "·").join("/")}` +
