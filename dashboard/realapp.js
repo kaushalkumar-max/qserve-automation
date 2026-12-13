@@ -54,7 +54,8 @@ export function realDriver(frame) {
   async function tapUntil(getEl, ok, what, tries = 4, wait = 3500) {
     for (let i = 0; i < tries; i++) {
       const e = getEl(); if (!e) { if (ok()) return true; await sleep(800); continue; }
-      if (i % 2 === 0) tapEl(e); else pressEl(e);
+      // the screen can be mid-update (the dashboard shares this browser thread): a missed tap is just another try
+      try { if (i % 2 === 0) tapEl(e); else pressEl(e); } catch { await sleep(800); continue; }
       const end = Date.now() + wait;
       while (Date.now() < end) { if (ok()) return true; await sleep(200); }
     }
@@ -202,7 +203,7 @@ export function realDriver(frame) {
     const want = String(brand).toLowerCase();
     const row = list.find((t) => t.toLowerCase().startsWith(want + " ")) || list.find((t) => t.toLowerCase().startsWith(want));
     if (!row) throw new StepFailed(`no "${brand}" brand in this retailer's catalogue (has: ${list.map((t) => t.replace(/ \d+ options$/, "")).join(", ")})`);
-    await tapUntil(() => find(row), () => productTiles().length > 0, `the ${row.replace(/ \d+ options$/, "")} brand`, 5, 5000);
+    await tapUntil(() => find(row), () => productTiles().length > 0, `the ${row.replace(/ \d+ options$/, "")} brand`, 6, 5000);
     return row.replace(/ \d+ options$/, "");
   }
   // product grid tiles: a tappable area holding a picture with "NAME PRICE"
