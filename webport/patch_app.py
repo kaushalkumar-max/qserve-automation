@@ -167,6 +167,28 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_pf += n
 report.append(f"phone-type checks answered as Android on the web: {n_pf}")
 
+# 3h. Internet checks via InternetAddress.lookup (DNS) cannot run in a browser and always say "offline".
+#     In the web build the enclosing Future<bool> check returns true (a real outage still fails the API call).
+n_net, n_left = 0, 0
+HDR = re.compile(r"Future<bool>\s+\w+\s*\([^)]*\)\s*async\s*\{")
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s0 = open(f, errors="ignore").read()
+    if "InternetAddress.lookup" not in s0:
+        continue
+    ins = set()
+    for m in re.finditer(r"InternetAddress\.lookup", s0):
+        hs = [h for h in HDR.finditer(s0, 0, m.start())]
+        if hs:
+            ins.add(hs[-1].end())
+        else:
+            n_left += 1
+    s1 = s0
+    for pos in sorted(ins, reverse=True):
+        s1 = s1[:pos] + "\n    if (identical(0, 0.0)) return true; // web test build: no DNS lookups in a browser\n" + s1[pos:]
+    if ins:
+        open(f, "w").write(s1); n_net += len(ins)
+report.append(f"internet checks answered online on the web: {n_net} (lookups not covered: {n_left})")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
