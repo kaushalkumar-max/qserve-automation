@@ -80,10 +80,18 @@ export function realDriver(frame) {
     for (let i = 1; i <= 12; i++) { await sleep(16); pointer("pointermove", x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * i / 12); }
     pointer("pointerup", x1, y1); await sleep(120);
   }
-  function wheel(dy, x, y) {
-    const host = D().querySelector("flutter-view") || D().body;
-    host.dispatchEvent(new (Win().WheelEvent)("wheel", { bubbles: true, cancelable: true, deltaY: dy, deltaMode: 0, clientX: x, clientY: y }));
+  // With the accessibility layer on, Flutter turns scrolling of its scrollable containers into scroll actions
+  // (wheel events are ignored). Scroll the biggest one on screen by most of its height.
+  function scrollDown() {
+    const sc = nodes().filter((e) => { const s = Win().getComputedStyle(e); return /(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 4; })
+      .sort((a, b) => b.clientHeight - a.clientHeight)[0];
+    if (!sc) return false;
+    const before = sc.scrollTop;
+    sc.scrollTop = before + Math.round(sc.clientHeight * 0.8);
+    sc.dispatchEvent(new (Win().Event)("scroll"));
+    return sc.scrollTop > before;
   }
+  const wheel = () => scrollDown();
   // a message box the app shows (title + text), if any
   function dialogText() {
     const dlg = nodes().find((e) => label(e) === "Dialog" || e.getAttribute("role") === "dialog" || e.getAttribute("role") === "alertdialog");
@@ -192,13 +200,15 @@ export function realDriver(frame) {
     return below ? +label(below) : null;
   }
 
-  async function bookOne(sizes, pcs, sets) {
+  async function bookOne(sizes, pcs, sets, seen = new Set()) {
     await waitFor(() => sheetOpen() || null, 15000, "booking sheet");
-    await sleep(500);
+    // the sheet slides up: wait until its option code and size boxes are on screen
+    await waitFor(() => (sheetOption() && sizeBoxes().length) || null, 15000, "size boxes on the booking sheet");
+    await sleep(400);
     const option = sheetOption();
     const boxes = sizeBoxes();
     if (!boxes.length) throw new StepFailed(`${option}: the booking sheet has no size boxes`);
-    if (boxes.some((b) => +b.value > 0) || (sheetTotal() || 0) > 0) return { option, skipped: true };   // already booked
+    if (seen.has(option) || boxes.some((b) => +b.value > 0) || (sheetTotal() || 0) > 0) return { option, skipped: true };   // already booked
     const n = Math.min(sizes, boxes.length);
     for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
     let hasMonth = false;
@@ -244,7 +254,7 @@ export function realDriver(frame) {
     await waitFor(() => has("Welcome Back!") || null, 60000, "login screen after Logout");
   }
 
-  return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, back, wheel, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -260,20 +270,21 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
 
   async function book(b) {
     const brand = await d.openBrand(b.brand);
-    const tried = (st.tried[brand] ||= new Set());
-    let booked = 0, pcs = 0, scrolls = 0;
+    const seen = (st.tried[brand] ||= new Set());   // option codes already handled in this test
+    let booked = 0, pcs = 0, scrolls = 0, idx = 0, idle = 0;
     const out = [];
     while (booked < b.options) {
-      const tile = d.productTiles().find((t) => !tried.has(d.tileName(t)));
-      if (!tile) {
-        if (scrolls++ > 25) break;
-        const r = d.productTiles().at(-1)?.getBoundingClientRect();
-        d.wheel(400, (r?.left ?? 100) + 10, (r?.top ?? 300) + 10); await d.sleep(900); continue;
+      const tiles = d.productTiles();
+      if (idx >= tiles.length || idle >= tiles.length + 2) {
+        // every tile on screen is done: scroll the grid down and start again from its top
+        if (scrolls++ > 40 || !d.scrollDown()) break;
+        await d.sleep(1200);
+        idx = 0; idle = 0; continue;
       }
-      tried.add(d.tileName(tile));
-      d.tapEl(tile);
-      const r = await d.bookOne(b.sizes, b.pcs, b.sets);
-      if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); }
+      d.tapEl(tiles[idx++]);
+      const r = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
+      if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
+      if (r.option) seen.add(r.option);
       await d.closeToGrid();
     }
     st.expected += pcs; st.options += booked;
