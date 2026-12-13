@@ -1,0 +1,1880 @@
+{
+ "repos": [
+  {
+   "name": "NewPostQvenueLib",
+   "default_branch": "main",
+   "size": 695004,
+   "branches": [
+    {
+     "branch": "dev-flutter",
+     "commit": "d50c7fd1f7",
+     "date": "2026-10-22T06:22:08Z",
+     "message": "Added sample mages and uploading images indicator"
+    },
+    {
+     "branch": "service_connect_ashu",
+     "commit": "ee66e0e9cb",
+     "date": "2026-05-04T13:36:28Z",
+     "message": "Added ai suggestion in raise ticket form"
+    },
+    {
+     "branch": "service_connect",
+     "commit": "d1878a8483",
+     "date": "2025-03-25T06:17:17Z",
+     "message": "Service connect bug resolved"
+    },
+    {
+     "branch": "qserve_bug_ashutosh",
+     "commit": "4588689d91",
+     "date": "2024-07-26T06:24:37Z",
+     "message": "Service connect color and size merge"
+    },
+    {
+     "branch": "qserve",
+     "commit": "d95face374",
+     "date": "2024-04-29T12:59:29Z",
+     "message": "fix: otp page routing issue fix"
+    },
+    {
+     "branch": "dev",
+     "commit": "fdf40b5343",
+     "date": "2023-11-21T08:26:08Z",
+     "message": "fix: common lib ref changed"
+    },
+    {
+     "branch": "qstream",
+     "commit": "bd9169b025",
+     "date": "2023-10-30T15:18:02Z",
+     "message": "feat: qstream feature developed"
+    },
+    {
+     "branch": "tarundev/postqvenue",
+     "commit": "aeab18a08e",
+     "date": "2023-09-04T10:06:39Z",
+     "message": "feat: fabric and mood report for rating, size deactivation implemented"
+    },
+    {
+     "branch": "main",
+     "commit": "79a4f6e53c",
+     "date": "2023-08-16T02:19:39Z",
+     "message": "fixes : reports bugs fixed in fit, color and gender. general report button in drawer was n"
+    }
+   ],
+   "branch_count": 9,
+   "pubspec": [
+    {
+     "branch": "main",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "dev-flutter",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "service_connect_ashu",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "service_connect",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "qserve_bug_ashutosh",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "qserve",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "dev",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "Qvenue",
+   "default_branch": "master",
+   "size": 45707458,
+   "branches": [
+    {
+     "branch": "r2b_qvenue",
+     "commit": "c92873a306",
+     "date": "2026-02-01T14:50:34Z",
+     "message": "updated & Fixed QPS"
+    },
+    {
+     "branch": "ral_qps_l2l",
+     "commit": "ece30ff9cf",
+     "date": "2025-08-12T06:24:58Z",
+     "message": "Net Qty issue solved with l2l"
+    },
+    {
+     "branch": "version_705001_dummy",
+     "commit": "10fa998cbc",
+     "date": "2025-02-14T06:04:57Z",
+     "message": "7 break build"
+    },
+    {
+     "branch": "6.08.001",
+     "commit": "02e4d4a0bd",
+     "date": "2024-08-28T09:21:27Z",
+     "message": "geolocation and refresh in q stream qvenue code"
+    },
+    {
+     "branch": "6.09.001",
+     "commit": "39a9c4cc1a",
+     "date": "2024-06-22T12:16:41Z",
+     "message": "fix: remove syncing check."
+    },
+    {
+     "branch": "sparsh_dev",
+     "commit": "2c01e7df86",
+     "date": "2024-06-10T08:00:29Z",
+     "message": "analytics changes"
+    },
+    {
+     "branch": "monte_carlo",
+     "commit": "a71683576b",
+     "date": "2024-05-06T06:42:58Z",
+     "message": "feat: version bumped and default url changed to ios."
+    },
+    {
+     "branch": "old_qvenue_bug_ashutosh",
+     "commit": "dee842a422",
+     "date": "2024-04-15T06:48:36Z",
+     "message": "brand selection done and working as per config"
+    },
+    {
+     "branch": "develop",
+     "commit": "57a8e3a0ad",
+     "date": "2024-04-01T05:15:56Z",
+     "message": "brands checkbox and get brand api hit"
+    },
+    {
+     "branch": "6.06.001",
+     "commit": "44f69022a9",
+     "date": "2024-02-23T15:39:50Z",
+     "message": "fix: ajio footwear check added"
+    },
+    {
+     "branch": "blackberrys_feedback+6.08.001",
+     "commit": "d0d6af87fb",
+     "date": "2024-02-20T10:08:15Z",
+     "message": "feat: local properties added"
+    },
+    {
+     "branch": "6.04.001",
+     "commit": "314a6b2302",
+     "date": "2024-01-13T10:39:16Z",
+     "message": "fix: version changed"
+    },
+    {
+     "branch": "6.03.001",
+     "commit": "ceee9e0484",
+     "date": "2023-09-15T14:17:03Z",
+     "message": "feat: added check for purple panda"
+    },
+    {
+     "branch": "6.02.001",
+     "commit": "3ec5be0b1c",
+     "date": "2023-07-03T05:13:08Z",
+     "message": "related product added"
+    },
+    {
+     "branch": "related_products",
+     "commit": "3ec5be0b1c",
+     "date": "2023-07-03T05:13:08Z",
+     "message": "related product added"
+    },
+    {
+     "branch": "5.07.001",
+     "commit": "b45b21613b",
+     "date": "2023-06-30T04:50:35Z",
+     "message": "Merge remote-tracking branch 'origin/5.07.001' into 5.07.001"
+    },
+    {
+     "branch": "506XXX/tarun",
+     "commit": "7418c9c728",
+     "date": "2023-04-03T10:47:31Z",
+     "message": "update button fixed now app is routing to play store if less than minimum version"
+    },
+    {
+     "branch": "5.06.001",
+     "commit": "cd64f18b41",
+     "date": "2023-03-20T12:29:22Z",
+     "message": "version bumped"
+    },
+    {
+     "branch": "505XXX/tarun",
+     "commit": "dc8d4f16ed",
+     "date": "2023-03-17T10:42:03Z",
+     "message": "mrp summary bugs fixed"
+    },
+    {
+     "branch": "5.05.001",
+     "commit": "f1abd81131",
+     "date": "2023-03-03T07:49:33Z",
+     "message": "v5.05.007 released"
+    },
+    {
+     "branch": "505XXX/sparsh",
+     "commit": "f1abd81131",
+     "date": "2023-03-03T07:49:33Z",
+     "message": "v5.05.007 released"
+    },
+    {
+     "branch": "504XXX/tarun",
+     "commit": "46b396f9a4",
+     "date": "2023-02-27T06:47:13Z",
+     "message": "refresh bug fixed"
+    },
+    {
+     "branch": "5.04.001",
+     "commit": "12ea706900",
+     "date": "2023-01-31T06:47:40Z",
+     "message": "Prepared for release"
+    },
+    {
+     "branch": "501XXX/tarun",
+     "commit": "6ab5f81e11",
+     "date": "2023-01-18T12:06:15Z",
+     "message": "mrpwise summary brand level bug fixed"
+    },
+    {
+     "branch": "503XXX/sparsh",
+     "commit": "808b681121",
+     "date": "2023-01-17T16:23:21Z",
+     "message": "Bar code scanner issue fixed"
+    },
+    {
+     "branch": "503XXX/tarun",
+     "commit": "2c9ae2a5e3",
+     "date": "2023-01-16T12:05:59Z",
+     "message": "Pubspec refactored with git ref"
+    },
+    {
+     "branch": "5.03.001",
+     "commit": "58bad1c35d",
+     "date": "2023-01-13T16:38:21Z",
+     "message": "version bumped"
+    },
+    {
+     "branch": "501XXX/bestseller_issue",
+     "commit": "33e26a0093",
+     "date": "2023-01-13T06:11:24Z",
+     "message": "mrpwise summary added"
+    },
+    {
+     "branch": "501XXX/sparsh",
+     "commit": "c51b1bfec9",
+     "date": "2022-12-27T08:48:06Z",
+     "message": "version number bumped"
+    },
+    {
+     "branch": "4.10.XXX",
+     "commit": "87e96e10e6",
+     "date": "2022-12-22T05:29:33Z",
+     "message": "bundle id changed"
+    },
+    {
+     "branch": "5.01.XXX",
+     "commit": "eaed634f0e",
+     "date": "2022-12-21T05:53:03Z",
+     "message": "keystore properties added"
+    },
+    {
+     "branch": "410XXX/tarun",
+     "commit": "fe3d431514",
+     "date": "2022-12-20T07:03:07Z",
+     "message": "multiscan ratig bugs fixed"
+    },
+    {
+     "branch": "410XXX/sparsh",
+     "commit": "4d45b2bc5d",
+     "date": "2022-12-20T06:30:00Z",
+     "message": "crashlytics added"
+    },
+    {
+     "branch": "409XXX/new_release",
+     "commit": "2c307fa755",
+     "date": "2022-12-14T08:33:09Z",
+     "message": "keystore changed"
+    },
+    {
+     "branch": "409XXX/sparsh_ag",
+     "commit": "086f7886b7",
+     "date": "2022-12-08T12:18:47Z",
+     "message": "dependence added"
+    },
+    {
+     "branch": "409XXX/tarun",
+     "commit": "a5fc8374b6",
+     "date": "2022-11-30T11:21:53Z",
+     "message": "color switcher"
+    },
+    {
+     "branch": "409XXX/crashlytics",
+     "commit": "598e434176",
+     "date": "2022-11-30T10:32:36Z",
+     "message": "base url issue fixed"
+    },
+    {
+     "branch": "409XXX/sparsh",
+     "commit": "66cadf8f3a",
+     "date": "2022-11-07T17:11:37Z",
+     "message": "Rating type user enabled for post venue"
+    },
+    {
+     "branch": "4.08.XXX",
+     "commit": "0685bd3d9b",
+     "date": "2022-10-14T11:54:59Z",
+     "message": "Version change"
+    },
+    {
+     "branch": "4.09.XXX",
+     "commit": "305db08a0a",
+     "date": "2022-10-13T09:13:56Z",
+     "message": "4.08.xxx sprint end"
+    }
+   ],
+   "branch_count": 56,
+   "pubspec": [
+    {
+     "branch": "master",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "r2b_qvenue",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "ral_qps_l2l",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "version_705001_dummy",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "6.08.001",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "6.09.001",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "sparsh_dev",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "QartAi",
+   "default_branch": "main",
+   "size": 51123,
+   "branches": [
+    {
+     "branch": "main",
+     "commit": "eb22788696",
+     "date": "2025-12-03T18:28:15Z",
+     "message": "docker file added"
+    }
+   ],
+   "branch_count": 1
+  },
+  {
+   "name": "open_portal_qstream_for_qserve",
+   "default_branch": "main",
+   "size": 72772272,
+   "branches": [
+    {
+     "branch": "dev-flutter",
+     "commit": "160b9b30f1",
+     "date": "2026-12-07T09:53:23Z",
+     "message": "Added deleted and updated product events"
+    },
+    {
+     "branch": "env/testing",
+     "commit": "2cb8dfa4c3",
+     "date": "2026-10-01T09:06:58Z",
+     "message": "Testing env"
+    },
+    {
+     "branch": "sanskar_flutter_upgrade",
+     "commit": "e0a70e6171",
+     "date": "2026-05-20T09:34:51Z",
+     "message": "Fixed filter bug for blackberry"
+    },
+    {
+     "branch": "sanskar_b2b_replica_new",
+     "commit": "379d720866",
+     "date": "2026-02-16T16:48:27Z",
+     "message": "added flavor & fixed OTP issue"
+    },
+    {
+     "branch": "newZip",
+     "commit": "699cc437b2",
+     "date": "2025-09-18T07:50:29Z",
+     "message": "merging deeplink and b2b changes"
+    },
+    {
+     "branch": "sanskar_new_replica_new_clone",
+     "commit": "fdfe2366ff",
+     "date": "2025-09-16T11:17:22Z",
+     "message": "confilct resloved"
+    },
+    {
+     "branch": "qserve_new_api_op_qst",
+     "commit": "b6c168720d",
+     "date": "2025-09-09T08:22:45Z",
+     "message": "deep link added"
+    },
+    {
+     "branch": "open_portal_qserve",
+     "commit": "6dabe47689",
+     "date": "2025-05-22T09:16:10Z",
+     "message": "bug solve for refresh retailer status"
+    },
+    {
+     "branch": "sanskar_op_qstream",
+     "commit": "4de89b5adb",
+     "date": "2025-04-25T09:29:53Z",
+     "message": "first commit with new ui and features"
+    },
+    {
+     "branch": "open_portal_qstream_for_qserve_main",
+     "commit": "abe9ef3b50",
+     "date": "2025-03-25T06:33:46Z",
+     "message": "initial commit for open portal and Qstream for Qserve"
+    },
+    {
+     "branch": "main",
+     "commit": "e57adca66b",
+     "date": "2025-03-25T06:25:15Z",
+     "message": "Added README.md"
+    }
+   ],
+   "branch_count": 11,
+   "pubspec": [
+    {
+     "branch": "dev-flutter",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "env/testing",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "sanskar_flutter_upgrade",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "sanskar_b2b_replica_new",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "newZip",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "sanskar_new_replica_new_clone",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "Service connect",
+   "default_branch": "main",
+   "size": 60857778,
+   "branches": [
+    {
+     "branch": "s_connect_ashutosh",
+     "commit": "f55757a699",
+     "date": "2026-09-24T05:32:05Z",
+     "message": "Pod install"
+    },
+    {
+     "branch": "service_connect_main",
+     "commit": "8f5acf5f5b",
+     "date": "2025-03-25T08:02:33Z",
+     "message": "Brach Manage by ashutosh"
+    },
+    {
+     "branch": "main",
+     "commit": "ae3a536a94",
+     "date": "2024-09-30T07:21:15Z",
+     "message": "Added README.md"
+    }
+   ],
+   "branch_count": 3,
+   "pubspec": [
+    {
+     "branch": "s_connect_ashutosh",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "service_connect_main",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "QArt.AppAPI.Core",
+   "default_branch": "main",
+   "size": 276610,
+   "branches": [
+    {
+     "branch": "develop",
+     "commit": "0557095508",
+     "date": "2025-05-28T13:21:10Z",
+     "message": "Save order API Optimized"
+    },
+    {
+     "branch": "main",
+     "commit": "79a1fd7dc3",
+     "date": "2025-05-19T07:15:47Z",
+     "message": "Set up CI with Azure Pipelines"
+    }
+   ],
+   "branch_count": 2
+  },
+  {
+   "name": "CommnLib",
+   "default_branch": "master",
+   "size": 49473,
+   "branches": [
+    {
+     "branch": "merge_app_new",
+     "commit": "d7f6f9bf5b",
+     "date": "2026-06-29T05:46:41Z",
+     "message": "Added user properties in analytics"
+    },
+    {
+     "branch": "5.05.001",
+     "commit": "8634c6206a",
+     "date": "2023-02-21T11:31:03Z",
+     "message": "firebase callback support added"
+    },
+    {
+     "branch": "analytics",
+     "commit": "8634c6206a",
+     "date": "2023-02-21T11:31:03Z",
+     "message": "firebase callback support added"
+    },
+    {
+     "branch": "tarun/dev",
+     "commit": "0fd898ded2",
+     "date": "2022-11-30T10:26:53Z",
+     "message": "color switcher added"
+    },
+    {
+     "branch": "master",
+     "commit": "826d526d87",
+     "date": "2022-07-05T13:35:07Z",
+     "message": "Cache bug fix"
+    },
+    {
+     "branch": "main",
+     "commit": "aa0217c0f3",
+     "date": "2022-06-17T12:36:38Z",
+     "message": "Added README.md"
+    }
+   ],
+   "branch_count": 6,
+   "pubspec": [
+    {
+     "branch": "master",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "merge_app_new",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "5.05.001",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "analytics",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "tarun/dev",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "master",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "NewQVenue",
+   "default_branch": "master",
+   "size": 284802800,
+   "branches": [
+    {
+     "branch": "remove-new-post-qvenue-dependency",
+     "commit": "c59449992e",
+     "date": "2026-12-04T11:23:18Z",
+     "message": "Added some open portal features eg banner tites et"
+    },
+    {
+     "branch": "oldCode",
+     "commit": "0a20d9d62f",
+     "date": "2026-11-25T07:38:21Z",
+     "message": "Added read me file for developer understanding"
+    },
+    {
+     "branch": "refactor/project-restructure",
+     "commit": "493a1a65b2",
+     "date": "2026-11-25T07:29:14Z",
+     "message": "Fixed booking sheet offer month issues and updated delete product ui"
+    },
+    {
+     "branch": "env/testing",
+     "commit": "f9b7ad9022",
+     "date": "2026-10-01T09:04:25Z",
+     "message": "Testing env"
+    },
+    {
+     "branch": "v809003",
+     "commit": "3a22e5199a",
+     "date": "2026-06-23T15:32:18Z",
+     "message": "v809003"
+    },
+    {
+     "branch": "feature/export",
+     "commit": "2d0a500a18",
+     "date": "2026-06-23T15:20:57Z",
+     "message": "Commented out export functionality from save button in cart screen"
+    },
+    {
+     "branch": "v809001",
+     "commit": "5f92698cac",
+     "date": "2026-06-23T05:39:22Z",
+     "message": "v809001"
+    },
+    {
+     "branch": "v808002",
+     "commit": "a10d946300",
+     "date": "2026-06-23T05:38:31Z",
+     "message": "Added timeout in firestore syncing"
+    },
+    {
+     "branch": "sanskar_flutter_upgrade",
+     "commit": "5a568b2ab4",
+     "date": "2026-04-02T07:59:02Z",
+     "message": "Merged PR 1981: Fixed bugs"
+    },
+    {
+     "branch": "dev-flutter",
+     "commit": "a490fef514",
+     "date": "2026-03-31T07:30:23Z",
+     "message": "Merged PR 1975: Catalog view restructure"
+    },
+    {
+     "branch": "sanskar_b2b_replica_new",
+     "commit": "0176e376d0",
+     "date": "2026-02-18T05:41:15Z",
+     "message": "before updating flutter version"
+    },
+    {
+     "branch": "newZip",
+     "commit": "318431d89d",
+     "date": "2025-09-18T07:47:12Z",
+     "message": "merging deeplink and b2b changes"
+    },
+    {
+     "branch": "ral_home_cd",
+     "commit": "b329c0ada1",
+     "date": "2025-09-09T08:21:57Z",
+     "message": "deeplink add finishing pending"
+    },
+    {
+     "branch": "qserve_opt_new",
+     "commit": "b996464bf2",
+     "date": "2025-06-03T06:40:58Z",
+     "message": "catalogue development done"
+    },
+    {
+     "branch": "sanskar_qserve2",
+     "commit": "f1160df0f7",
+     "date": "2025-06-02T08:24:52Z",
+     "message": "Initial clean version without large files"
+    },
+    {
+     "branch": "sanskar_qserve",
+     "commit": "57c8e1bdbe",
+     "date": "2025-05-23T04:58:04Z",
+     "message": "fixed some bugs in filteration"
+    },
+    {
+     "branch": "open_portal_develop",
+     "commit": "bd76c5d409",
+     "date": "2025-04-25T09:27:45Z",
+     "message": "wop gereric flow done"
+    },
+    {
+     "branch": "qserve_new_api",
+     "commit": "bd76c5d409",
+     "date": "2025-04-25T09:27:45Z",
+     "message": "wop gereric flow done"
+    },
+    {
+     "branch": "core_summary_qserve",
+     "commit": "8f68750721",
+     "date": "2025-03-25T10:09:59Z",
+     "message": "qserve stable without open portal"
+    },
+    {
+     "branch": "dev_qserve_core",
+     "commit": "d130522cc8",
+     "date": "2024-12-03T10:11:02Z",
+     "message": "core implemeted without loader handling"
+    },
+    {
+     "branch": "blackberrys_stable_without_core",
+     "commit": "e36305daee",
+     "date": "2024-11-04T06:38:14Z",
+     "message": "detailed size number keyboard on"
+    },
+    {
+     "branch": "dewashish_blackberrys_stable",
+     "commit": "061f9061fd",
+     "date": "2024-10-23T04:44:16Z",
+     "message": "qr trim use for soktas"
+    },
+    {
+     "branch": "new_qvenue_bug_ashutosh",
+     "commit": "3506a30fea",
+     "date": "2024-07-29T04:56:41Z",
+     "message": "blackberrys levis without core summary now"
+    },
+    {
+     "branch": "multi_scan_issue_without_opt",
+     "commit": "a8e35c375a",
+     "date": "2024-06-25T12:54:16Z",
+     "message": "fix: multi scan issue fix and home page summary issue fix"
+    },
+    {
+     "branch": "optimized_without_ui_ashutosh",
+     "commit": "a8e35c375a",
+     "date": "2024-06-25T12:54:16Z",
+     "message": "fix: multi scan issue fix and home page summary issue fix"
+    },
+    {
+     "branch": "multi_scan_issue",
+     "commit": "24b7169688",
+     "date": "2024-06-21T13:32:05Z",
+     "message": "fix: multi scan issue fix."
+    },
+    {
+     "branch": "load_lag_issue",
+     "commit": "d1ff3d7345",
+     "date": "2024-06-21T08:44:52Z",
+     "message": "feat: run and store transaction in background."
+    },
+    {
+     "branch": "sparsh_new",
+     "commit": "ecf86b571f",
+     "date": "2024-06-10T07:44:58Z",
+     "message": "Order export feature added"
+    },
+    {
+     "branch": "merge_app",
+     "commit": "b25edc52c9",
+     "date": "2024-05-22T07:27:31Z",
+     "message": "feat: cosmetic changes"
+    },
+    {
+     "branch": "release",
+     "commit": "ed26b4a86d",
+     "date": "2024-05-01T13:48:07Z",
+     "message": "feat: version release"
+    },
+    {
+     "branch": "develop",
+     "commit": "1b66f3370d",
+     "date": "2024-03-07T07:02:26Z",
+     "message": "feat: ios app published"
+    },
+    {
+     "branch": "release_app",
+     "commit": "1340183520",
+     "date": "2023-12-04T08:27:07Z",
+     "message": "feat: app icon added for ios for release"
+    },
+    {
+     "branch": "dev",
+     "commit": "68b4c6585e",
+     "date": "2023-10-11T07:36:33Z",
+     "message": "fix: total option added for width summary."
+    },
+    {
+     "branch": "post_venue",
+     "commit": "8780d5b29c",
+     "date": "2023-09-04T10:04:57Z",
+     "message": "bug : size deactivation implemented for open portal"
+    },
+    {
+     "branch": "tarun/dev",
+     "commit": "b604069c8a",
+     "date": "2023-08-22T01:42:44Z",
+     "message": "fixes: offer month report quantity and option count bug fixed"
+    },
+    {
+     "branch": "master",
+     "commit": "5a0757b3fd",
+     "date": "2023-08-17T06:26:24Z",
+     "message": "fix: qty change fixed for blackberrys."
+    },
+    {
+     "branch": "tarun/dev_2",
+     "commit": "328e6e7b42",
+     "date": "2023-06-28T11:52:33Z",
+     "message": "fix: rating delete issue fixed again"
+    },
+    {
+     "branch": "main",
+     "commit": "0136ffec12",
+     "date": "2023-03-14T07:42:45Z",
+     "message": "Added README.md"
+    }
+   ],
+   "branch_count": 38,
+   "pubspec": [
+    {
+     "branch": "master",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "remove-new-post-qvenue-dependency",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "oldCode",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "refactor/project-restructure",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "env/testing",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "v809003",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "feature/export",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "QArt.Mcp.Server",
+   "default_branch": "main",
+   "size": 724,
+   "branches": [
+    {
+     "branch": "main",
+     "commit": "043c40893e",
+     "date": "2026-08-21T03:50:41Z",
+     "message": "Initial commit: QArt MCP server"
+    }
+   ],
+   "branch_count": 1
+  },
+  {
+   "name": "QArt-IDs",
+   "default_branch": "master",
+   "size": 2681028,
+   "branches": [
+    {
+     "branch": "master",
+     "commit": "a883df62b0",
+     "date": "2024-08-20T04:21:42Z",
+     "message": "Merged PR 955: dev to master"
+    },
+    {
+     "branch": "develop",
+     "commit": "94b91fa3f4",
+     "date": "2024-08-20T04:21:09Z",
+     "message": "Merged PR 954: not responsive link"
+    },
+    {
+     "branch": "develop#Manish",
+     "commit": "71fe05dacd",
+     "date": "2024-08-20T04:19:58Z",
+     "message": "not responsive link"
+    },
+    {
+     "branch": "91aa8a2a-revert-from-develop",
+     "commit": "0cfc31c10a",
+     "date": "2023-04-02T15:48:53Z",
+     "message": "Revert \"nuget package updated for f2k string helper\""
+    }
+   ],
+   "branch_count": 4
+  },
+  {
+   "name": "PostQvenueLib",
+   "default_branch": "master",
+   "size": 661789,
+   "branches": [
+    {
+     "branch": "r2b_aftergeolocator",
+     "commit": "c5c051f6ca",
+     "date": "2026-02-01T14:52:19Z",
+     "message": "Updated & fixed QPS"
+    },
+    {
+     "branch": "ral_qps_op",
+     "commit": "837d8d321f",
+     "date": "2025-08-01T09:33:17Z",
+     "message": "raymond developments liketolike and qps"
+    },
+    {
+     "branch": "version_705001_post",
+     "commit": "8d70631699",
+     "date": "2025-01-02T18:25:53Z",
+     "message": "distributor stock implemented"
+    },
+    {
+     "branch": "post_qvenue_lib_ashutosh",
+     "commit": "6d497032ae",
+     "date": "2024-08-28T11:53:15Z",
+     "message": "geolocation without sending latlong on config off"
+    },
+    {
+     "branch": "5.09.001",
+     "commit": "af00288bf9",
+     "date": "2024-04-29T12:57:49Z",
+     "message": "feat: otp page routing issue fixed."
+    },
+    {
+     "branch": "5.08.001",
+     "commit": "305a6bf187",
+     "date": "2024-04-16T08:16:31Z",
+     "message": "Merge remote-tracking branch 'origin/post_qvenue_lib_ashutosh' into 5.08.001"
+    },
+    {
+     "branch": "5.07.001",
+     "commit": "9542f4b1b7",
+     "date": "2024-04-04T06:49:07Z",
+     "message": "fix: brandlist save fix"
+    },
+    {
+     "branch": "5.07.001_stable",
+     "commit": "f5cbe303c7",
+     "date": "2024-02-20T10:09:17Z",
+     "message": "fix: common lib ref changed"
+    },
+    {
+     "branch": "507001/tarun",
+     "commit": "fa52a6b33b",
+     "date": "2023-08-17T06:13:37Z",
+     "message": "bugs: size wise summary fixed"
+    },
+    {
+     "branch": "506XXX/tarun",
+     "commit": "486abe0dee",
+     "date": "2023-07-16T12:23:52Z",
+     "message": "Pack Slip added for Qstream for child retailer. new screen pack slip created"
+    },
+    {
+     "branch": "5.06.001",
+     "commit": "1f388adf08",
+     "date": "2023-03-17T10:42:53Z",
+     "message": "products not booked bug fixed"
+    },
+    {
+     "branch": "505XXX/tarun",
+     "commit": "1f388adf08",
+     "date": "2023-03-17T10:42:53Z",
+     "message": "products not booked bug fixed"
+    },
+    {
+     "branch": "5.05.005",
+     "commit": "60f1d194b4",
+     "date": "2023-02-24T08:37:44Z",
+     "message": "5.05.005 version code updated"
+    },
+    {
+     "branch": "505XXX/sparsh",
+     "commit": "60f1d194b4",
+     "date": "2023-02-24T08:37:44Z",
+     "message": "5.05.005 version code updated"
+    },
+    {
+     "branch": "504XXX/tarun",
+     "commit": "41ca9be2ec",
+     "date": "2023-02-24T07:32:22Z",
+     "message": "summary bugs fixed"
+    },
+    {
+     "branch": "501XXX/summaries",
+     "commit": "fcd5444b51",
+     "date": "2023-02-13T08:38:38Z",
+     "message": "color summary changes impelemented"
+    },
+    {
+     "branch": "504XXX/sparsh",
+     "commit": "a9bfa9f2fb",
+     "date": "2023-02-10T08:45:15Z",
+     "message": "feature: target vs booking summary implemented"
+    },
+    {
+     "branch": "503XXX/summaries",
+     "commit": "c7b97915a9",
+     "date": "2023-01-31T05:36:15Z",
+     "message": "Summary UI fixed"
+    },
+    {
+     "branch": "5.03.001",
+     "commit": "ca73e4e81d",
+     "date": "2023-01-18T16:28:03Z",
+     "message": "Scan QR buttons area fixed"
+    },
+    {
+     "branch": "501XXX/sparsh",
+     "commit": "c52c4263e4",
+     "date": "2023-01-13T07:47:43Z",
+     "message": "Revert \"Revert \"analytics added for PostQvenue app\"\""
+    },
+    {
+     "branch": "410XXX/tarun",
+     "commit": "8649998c0c",
+     "date": "2023-01-03T11:17:38Z",
+     "message": "routing to home page in rating open portal fixed"
+    },
+    {
+     "branch": "410XXX/sparsh",
+     "commit": "aed6353c6e",
+     "date": "2022-12-19T10:58:37Z",
+     "message": "analytics added for PostQvenue app"
+    },
+    {
+     "branch": "5.01.XXX",
+     "commit": "aed6353c6e",
+     "date": "2022-12-19T10:58:37Z",
+     "message": "analytics added for PostQvenue app"
+    },
+    {
+     "branch": "409XXX/tarun",
+     "commit": "9d58ad96d7",
+     "date": "2022-12-08T12:19:04Z",
+     "message": "qstream order detail page changes"
+    },
+    {
+     "branch": "409XXX/rating",
+     "commit": "ead4632584",
+     "date": "2022-12-08T08:53:06Z",
+     "message": "deeplink dialog removed from after confirmation page"
+    },
+    {
+     "branch": "4.08.XXX",
+     "commit": "6b1bc97778",
+     "date": "2022-10-14T11:52:18Z",
+     "message": "deeplink issue fixed"
+    },
+    {
+     "branch": "4.09.XXX",
+     "commit": "6e998446cc",
+     "date": "2022-10-13T08:56:47Z",
+     "message": "Changes revert"
+    },
+    {
+     "branch": "409XXX/sparsh",
+     "commit": "6e998446cc",
+     "date": "2022-10-13T08:56:47Z",
+     "message": "Changes revert"
+    },
+    {
+     "branch": "4.07.XXX",
+     "commit": "42a325b5c0",
+     "date": "2022-10-03T06:13:16Z",
+     "message": "Merge remote-tracking branch 'origin/4.07.XXX' into 4.07.XXX"
+    },
+    {
+     "branch": "4.07.XXX_looks",
+     "commit": "806e77e209",
+     "date": "2022-09-20T07:24:52Z",
+     "message": "Merge branch '4.07.XXX' into 4.07.XXX_looks"
+    },
+    {
+     "branch": "407XXX/tarun",
+     "commit": "1c34105d0a",
+     "date": "2022-09-05T12:53:30Z",
+     "message": "prefil issue fixed"
+    },
+    {
+     "branch": "406001/tarun",
+     "commit": "95b89bcd9c",
+     "date": "2022-09-01T10:20:06Z",
+     "message": "fixing submit button pause"
+    },
+    {
+     "branch": "4.06.001",
+     "commit": "538c4d98c3",
+     "date": "2022-08-23T06:07:31Z",
+     "message": "Merge branch 'multiscan_bugs' into sparsh/dev"
+    },
+    {
+     "branch": "406001/sparsh",
+     "commit": "538c4d98c3",
+     "date": "2022-08-23T06:07:31Z",
+     "message": "Merge branch 'multiscan_bugs' into sparsh/dev"
+    },
+    {
+     "branch": "multiscan_bugs",
+     "commit": "e5894e2113",
+     "date": "2022-08-22T15:10:57Z",
+     "message": "multi scan booking issue fixed"
+    },
+    {
+     "branch": "qstream",
+     "commit": "5abc98e074",
+     "date": "2022-08-19T10:18:59Z",
+     "message": "Merge branch 'multiscan_bugs' into qstream"
+    },
+    {
+     "branch": "tarun/dev",
+     "commit": "b7e97db19d",
+     "date": "2022-08-17T09:46:04Z",
+     "message": "multiscan bugs fixed"
+    },
+    {
+     "branch": "sparsh/dev",
+     "commit": "60612a654a",
+     "date": "2022-08-04T17:31:14Z",
+     "message": "order saving issue fixed"
+    },
+    {
+     "branch": "master",
+     "commit": "0e2250f80b",
+     "date": "2022-07-18T09:11:54Z",
+     "message": "merge branch"
+    },
+    {
+     "branch": "main",
+     "commit": "44e73f0460",
+     "date": "2022-06-17T12:35:58Z",
+     "message": "Added README.md"
+    }
+   ],
+   "branch_count": 40,
+   "pubspec": [
+    {
+     "branch": "master",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "r2b_aftergeolocator",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "ral_qps_op",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "version_705001_post",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "post_qvenue_lib_ashutosh",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "5.09.001",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "5.08.001",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "DAM",
+   "default_branch": "master",
+   "size": 983195,
+   "branches": [
+    {
+     "branch": "develop#ManishSeptDAM",
+     "commit": "3a61ec440e",
+     "date": "2024-09-13T10:35:54Z",
+     "message": "request resolver added"
+    },
+    {
+     "branch": "develop",
+     "commit": "12adddf978",
+     "date": "2024-09-12T03:49:07Z",
+     "message": "build error 2"
+    },
+    {
+     "branch": "c5cc250e-on-develop",
+     "commit": "2d148f87e3",
+     "date": "2024-09-10T22:44:13Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#Manish4",
+     "commit": "b32380c4ac",
+     "date": "2024-09-10T22:26:57Z",
+     "message": "Merge branch 'develop' of https://dev.azure.com/QartClub/QFAR/_git/DAM into develop"
+    },
+    {
+     "branch": "4f7c093a-revert-from-develop",
+     "commit": "575bfbfdff",
+     "date": "2024-09-10T12:12:26Z",
+     "message": "Revert \"ok\""
+    },
+    {
+     "branch": "5c09007a-revert-from-develop",
+     "commit": "45279e6d92",
+     "date": "2024-09-10T12:11:23Z",
+     "message": "Revert \"added nuget package\""
+    },
+    {
+     "branch": "64ae4201-revert-from-develop",
+     "commit": "d768d21ceb",
+     "date": "2024-09-10T12:10:53Z",
+     "message": "Revert \"ok\""
+    },
+    {
+     "branch": "861394fe-revert-from-develop",
+     "commit": "1049c6a5a1",
+     "date": "2024-09-10T12:10:30Z",
+     "message": "Revert \"Merged PR 977: Request Resolver bug\""
+    },
+    {
+     "branch": "ceaf974f-revert-from-develop",
+     "commit": "1461451db5",
+     "date": "2024-09-10T12:09:59Z",
+     "message": "Revert \"removed duplicate\""
+    },
+    {
+     "branch": "afaa305e-revert-from-develop",
+     "commit": "e8fbb8feda",
+     "date": "2024-09-10T12:09:23Z",
+     "message": "Revert \"revert 1\""
+    },
+    {
+     "branch": "9c4c8b3e-revert-from-develop",
+     "commit": "baea3c8b17",
+     "date": "2024-09-10T12:08:51Z",
+     "message": "Revert \"ok\""
+    },
+    {
+     "branch": "fa85fcbe-revert-from-develop",
+     "commit": "2fea2a68d2",
+     "date": "2024-09-10T12:08:00Z",
+     "message": "Revert \"merge conflict\""
+    },
+    {
+     "branch": "a3bd647c-revert-from-develop",
+     "commit": "bcf5a556c2",
+     "date": "2024-09-10T12:06:46Z",
+     "message": "Revert \"removed RR\""
+    },
+    {
+     "branch": "develop#Manish",
+     "commit": "64ae4201fd",
+     "date": "2024-09-10T07:46:13Z",
+     "message": "ok"
+    },
+    {
+     "branch": "fix-pont",
+     "commit": "64ae4201fd",
+     "date": "2024-09-10T07:46:13Z",
+     "message": "ok"
+    },
+    {
+     "branch": "f2a69987-revert-from-develop",
+     "commit": "f20802543c",
+     "date": "2024-09-08T09:42:10Z",
+     "message": "Revert \"Merged PR 976: added rr"
+    },
+    {
+     "branch": "fixpoint",
+     "commit": "31dea47c30",
+     "date": "2024-05-09T11:46:17Z",
+     "message": "Merged PR 675: dev to master"
+    },
+    {
+     "branch": "master",
+     "commit": "31dea47c30",
+     "date": "2024-05-09T11:46:17Z",
+     "message": "Merged PR 675: dev to master"
+    },
+    {
+     "branch": "fix-point2",
+     "commit": "384f693fe1",
+     "date": "2024-05-03T18:53:19Z",
+     "message": "login pg"
+    }
+   ],
+   "branch_count": 19
+  },
+  {
+   "name": "po_app",
+   "default_branch": "main",
+   "size": 889427070,
+   "branches": [
+    {
+     "branch": "feature/order_history",
+     "commit": "fd34885e9a",
+     "date": "2026-07-11T09:22:57Z",
+     "message": "Integrated field curson shift functionality and created size wise report ui"
+    },
+    {
+     "branch": "main",
+     "commit": "13fccf79fc",
+     "date": "2026-07-03T05:39:31Z",
+     "message": "Added internet permission"
+    }
+   ],
+   "branch_count": 2,
+   "pubspec": [
+    {
+     "branch": "main",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "feature/order_history",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "main",
+     "name": null,
+     "version": null
+    }
+   ]
+  },
+  {
+   "name": "QartCallSupport",
+   "default_branch": "master",
+   "size": 6059210,
+   "branches": [
+    {
+     "branch": "master",
+     "commit": "a479fe7200",
+     "date": "2020-10-01T11:24:20Z",
+     "message": "leecooper apparel added to the manager app"
+    },
+    {
+     "branch": "develop",
+     "commit": "d029756c06",
+     "date": "2019-07-13T04:09:41Z",
+     "message": "null check"
+    },
+    {
+     "branch": "developKC#AsanaBug_CallDetailsError",
+     "commit": "29ba298ed9",
+     "date": "2019-07-12T09:49:09Z",
+     "message": "key null check"
+    },
+    {
+     "branch": "masterML#AsanBug",
+     "commit": "6620425b98",
+     "date": "2019-04-26T10:29:17Z",
+     "message": "[Callsupport] Not able to create bug issues resolved by replacing deactivated follower wit"
+    },
+    {
+     "branch": "developML#UpdatedPackage",
+     "commit": "305f8d1763",
+     "date": "2019-04-24T07:35:16Z",
+     "message": "[call_support] package updated"
+    },
+    {
+     "branch": "TCPC",
+     "commit": "7775536da2",
+     "date": "2018-11-25T16:13:14Z",
+     "message": "[dashboard] tc pc start day end day"
+    }
+   ],
+   "branch_count": 6
+  },
+  {
+   "name": "Dashboard",
+   "default_branch": "master",
+   "size": 313207342,
+   "branches": [
+    {
+     "branch": "master",
+     "commit": "2bd49bcc16",
+     "date": "2026-12-12T07:03:42Z",
+     "message": "Merged PR 2334: Develop to master"
+    },
+    {
+     "branch": "develop",
+     "commit": "4484aacdcc",
+     "date": "2026-12-12T07:03:13Z",
+     "message": "Merged PR 2333: Develop#october26m"
+    },
+    {
+     "branch": "develop#october26m",
+     "commit": "c9e49aff71",
+     "date": "2026-12-12T07:02:24Z",
+     "message": "fix: partial chck and green flag logic defect api"
+    },
+    {
+     "branch": "develop#Oct2026",
+     "commit": "1afec3ffe3",
+     "date": "2026-11-05T07:47:56Z",
+     "message": "dump rtb retailer"
+    },
+    {
+     "branch": "develop#july2026",
+     "commit": "5f43a534ea",
+     "date": "2026-09-30T09:06:05Z",
+     "message": "updated model"
+    },
+    {
+     "branch": "develop#August",
+     "commit": "4826818ac1",
+     "date": "2026-09-23T13:37:40Z",
+     "message": "fix: read invoice api"
+    },
+    {
+     "branch": "feat/app-tickets-freshdesk-sync",
+     "commit": "0d4efe4517",
+     "date": "2026-08-18T22:19:12Z",
+     "message": "feat: App Tickets report with verified Freshdesk field mapping"
+    },
+    {
+     "branch": "develop#April2026",
+     "commit": "5097cc8acc",
+     "date": "2026-07-16T10:41:51Z",
+     "message": "feat: updated linenclub specific report auto emailer"
+    },
+    {
+     "branch": "develop#April2026-revert-from-master",
+     "commit": "7cecc2d21f",
+     "date": "2026-07-13T12:02:16Z",
+     "message": "Revert \"Merged PR 2149: feat: RetailerList  updated to show WSP amount and retailername fi"
+    },
+    {
+     "branch": "develop#ManishJan2026-1",
+     "commit": "a549019291",
+     "date": "2026-02-20T08:54:47Z",
+     "message": "Made; Create an API for Saving the Selected Tag"
+    },
+    {
+     "branch": "develop#Farmaan",
+     "commit": "3139e7f2f7",
+     "date": "2026-01-09T09:46:35Z",
+     "message": "Add regex-based fallback for RetailerCode extraction to handle escaped JSON strings and in"
+    },
+    {
+     "branch": "develop#december2025",
+     "commit": "4f8b99ee7b",
+     "date": "2026-01-03T12:45:35Z",
+     "message": "exsiting orders"
+    },
+    {
+     "branch": "develop#mufti-custom-report",
+     "commit": "1059711296",
+     "date": "2025-12-15T06:34:38Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#Nov205-2",
+     "commit": "2e18914de4",
+     "date": "2025-12-12T00:22:48Z",
+     "message": "color coding fixed"
+    },
+    {
+     "branch": "develop#August3",
+     "commit": "fa5f8a9512",
+     "date": "2025-09-12T13:38:43Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#August3-revert-from-master",
+     "commit": "8d6e67a8ab",
+     "date": "2025-08-29T04:56:50Z",
+     "message": "Revert \"Merged PR 1709: dev to master\""
+    },
+    {
+     "branch": "develop#QPSdev",
+     "commit": "6bdc9f3a4f",
+     "date": "2025-07-26T10:05:53Z",
+     "message": "migration added"
+    },
+    {
+     "branch": "develop#ManishJune12",
+     "commit": "18a2e0375e",
+     "date": "2025-06-23T05:22:27Z",
+     "message": "conditional coloring of Grand total column"
+    },
+    {
+     "branch": "develop#ManishJune11",
+     "commit": "8a6c5d6762",
+     "date": "2025-06-13T13:23:43Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishJune2",
+     "commit": "887822dba1",
+     "date": "2025-06-09T09:18:11Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishMay25",
+     "commit": "215bd25c57",
+     "date": "2025-06-02T12:20:29Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishApril",
+     "commit": "ccdcdcbf9b",
+     "date": "2025-04-12T06:34:08Z",
+     "message": "minor chnage"
+    },
+    {
+     "branch": "develop#ManishMarch2025",
+     "commit": "bff687d7c5",
+     "date": "2025-04-05T04:28:56Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishFeb2",
+     "commit": "48c651fd69",
+     "date": "2025-02-27T07:52:31Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishFeb1",
+     "commit": "361bee8d2f",
+     "date": "2025-02-05T08:28:37Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishDec",
+     "commit": "d250b34325",
+     "date": "2025-01-14T17:48:27Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishJuly7",
+     "commit": "508c485b98",
+     "date": "2024-07-09T11:54:41Z",
+     "message": "segemnetation added"
+    },
+    {
+     "branch": "develop#ManishJuly2",
+     "commit": "be1be41adf",
+     "date": "2024-07-07T02:18:25Z",
+     "message": "merge conflict"
+    },
+    {
+     "branch": "develop#NewReplicaTable",
+     "commit": "23f6479911",
+     "date": "2024-07-01T14:24:34Z",
+     "message": "Merge branch 'develop' of https://dev.azure.com/QartClub/QFAR/_git/Dashboard into develop#"
+    },
+    {
+     "branch": "develop#manishMaybug",
+     "commit": "37ed4b8adf",
+     "date": "2024-05-29T11:12:23Z",
+     "message": "other color issue"
+    },
+    {
+     "branch": "develop#ManishMay4",
+     "commit": "4448936f8d",
+     "date": "2024-05-29T04:47:50Z",
+     "message": "image issue"
+    },
+    {
+     "branch": "develop#ManishMay",
+     "commit": "4e444b40d7",
+     "date": "2024-05-23T06:10:05Z",
+     "message": "ok"
+    },
+    {
+     "branch": "develop#ManishNew",
+     "commit": "97a77a5917",
+     "date": "2024-05-01T06:44:19Z",
+     "message": "bug fix for calculation option grading percentage"
+    },
+    {
+     "branch": "develop#ManishMarch",
+     "commit": "95da16a12d",
+     "date": "2024-04-03T05:23:23Z",
+     "message": "Merge branch 'develop' of https://dev.azure.com/QartClub/QFAR/_git/Dashboard into develop#"
+    },
+    {
+     "branch": "develop#ManishMarch2",
+     "commit": "9ae7d858c7",
+     "date": "2024-04-02T05:39:51Z",
+     "message": "Merge branch 'develop' of https://dev.azure.com/QartClub/QFAR/_git/Dashboard into develop#"
+    },
+    {
+     "branch": "develop#IDSTest",
+     "commit": "6d316f3a76",
+     "date": "2024-03-05T08:58:25Z",
+     "message": "minor fix"
+    },
+    {
+     "branch": "develop#ManishJan5",
+     "commit": "1f1154512e",
+     "date": "2024-01-25T13:52:14Z",
+     "message": "pepe changes rating"
+    },
+    {
+     "branch": "develop#ManishJan2",
+     "commit": "b9fb690649",
+     "date": "2024-01-14T19:43:34Z",
+     "message": "cart"
+    },
+    {
+     "branch": "develop#Test",
+     "commit": "e4d827cd55",
+     "date": "2024-01-12T08:48:14Z",
+     "message": "Revert \"retailer portal\""
+    },
+    {
+     "branch": "develop#MSFUI",
+     "commit": "d2c6cbaab5",
+     "date": "2024-01-11T21:05:12Z",
+     "message": "Merged PR 271: select all offer month"
+    }
+   ],
+   "branch_count": 54
+  },
+  {
+   "name": "NewManagersFlutterApp",
+   "default_branch": "master",
+   "size": 1298617,
+   "branches": [
+    {
+     "branch": "flutter-dev",
+     "commit": "be2929fbc0",
+     "date": "2026-09-14T07:57:45Z",
+     "message": "Shorebird integrated"
+    },
+    {
+     "branch": "manager_app_bug_ashutosh",
+     "commit": "056eb1e173",
+     "date": "2026-07-30T05:50:52Z",
+     "message": "Fixed ai appbar"
+    },
+    {
+     "branch": "sanskar_managerApp",
+     "commit": "97647ba240",
+     "date": "2025-06-23T07:00:35Z",
+     "message": "channel dropdown functionality done"
+    },
+    {
+     "branch": "dewashish_dev_managers_app",
+     "commit": "a86997fbd4",
+     "date": "2024-11-13T05:28:38Z",
+     "message": "manager application deeplink and gallery picker ongoing"
+    },
+    {
+     "branch": "7.04.001",
+     "commit": "0ce586dec7",
+     "date": "2024-04-17T09:29:38Z",
+     "message": "feat: version bumped"
+    },
+    {
+     "branch": "7.03.001",
+     "commit": "45e6bf855c",
+     "date": "2024-01-28T06:59:35Z",
+     "message": "Copy order hidden"
+    },
+    {
+     "branch": "7.02.002",
+     "commit": "175d9f61cb",
+     "date": "2024-01-18T08:37:58Z",
+     "message": "fix: firebase issue fixed"
+    },
+    {
+     "branch": "603001/tarun",
+     "commit": "ee89179784",
+     "date": "2023-08-03T11:06:02Z",
+     "message": "feat : copy order for rating retailer is added in the copy order"
+    },
+    {
+     "branch": "7.02.001",
+     "commit": "ee89179784",
+     "date": "2023-08-03T11:06:02Z",
+     "message": "feat : copy order for rating retailer is added in the copy order"
+    },
+    {
+     "branch": "6.03.001",
+     "commit": "988c8e83d5",
+     "date": "2023-05-08T06:41:39Z",
+     "message": "ios build development fixes"
+    },
+    {
+     "branch": "6.01.001",
+     "commit": "10a7bce31b",
+     "date": "2023-04-11T17:19:43Z",
+     "message": "version updated"
+    },
+    {
+     "branch": "601XXX/tarun",
+     "commit": "3f667be0c6",
+     "date": "2023-03-23T08:57:54Z",
+     "message": "invalid phone number bug fixed and dropdown bug"
+    },
+    {
+     "branch": "501XXX/tarun",
+     "commit": "1bac754556",
+     "date": "2023-03-10T06:43:31Z",
+     "message": "target summary implementation and bugs fixed"
+    },
+    {
+     "branch": "5.01.001",
+     "commit": "d37bd84371",
+     "date": "2023-03-03T03:23:59Z",
+     "message": "Merge branch '4.03.001' into 5.01.001"
+    },
+    {
+     "branch": "4.03.001",
+     "commit": "94e40275f9",
+     "date": "2023-02-08T06:59:52Z",
+     "message": "Merge remote-tracking branch 'origin/4.03.001' into 4.03.001"
+    },
+    {
+     "branch": "4.02.XXX",
+     "commit": "c78bc51bf0",
+     "date": "2023-01-20T11:50:50Z",
+     "message": "Copy order reverted"
+    },
+    {
+     "branch": "4.00.XXX",
+     "commit": "28756d71da",
+     "date": "2023-01-12T06:44:09Z",
+     "message": "Edit order functionality improvement"
+    },
+    {
+     "branch": "tarun/dev",
+     "commit": "95390a43b3",
+     "date": "2023-01-05T09:36:20Z",
+     "message": "send excel and pdf email added to retailer details screen"
+    },
+    {
+     "branch": "3.01.XXX",
+     "commit": "1c839f79c2",
+     "date": "2022-12-27T08:12:03Z",
+     "message": "Unnecessary code removed"
+    },
+    {
+     "branch": "qstream",
+     "commit": "b4800373b2",
+     "date": "2022-10-09T12:08:43Z",
+     "message": "retailer details UI fixes"
+    },
+    {
+     "branch": "2.01.XXX",
+     "commit": "41a0de4dc8",
+     "date": "2022-09-30T06:20:39Z",
+     "message": "bug fixes in manager app"
+    },
+    {
+     "branch": "master",
+     "commit": "c22a2be413",
+     "date": "2022-07-23T15:13:07Z",
+     "message": "Retailer summary live fix"
+    },
+    {
+     "branch": "main",
+     "commit": "e196e1168c",
+     "date": "2022-06-02T15:44:10Z",
+     "message": "Added README.md"
+    }
+   ],
+   "branch_count": 23,
+   "pubspec": [
+    {
+     "branch": "master",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "flutter-dev",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "manager_app_bug_ashutosh",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "sanskar_managerApp",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "dewashish_dev_managers_app",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "7.04.001",
+     "name": null,
+     "version": null
+    },
+    {
+     "branch": "7.03.001",
+     "name": null,
+     "version": null
+    }
+   ]
+  }
+ ]
+}
