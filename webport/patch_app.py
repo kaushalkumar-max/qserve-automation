@@ -106,6 +106,27 @@ if not n_qr:
                         if pat.search(ln):
                             out.write(f"{i}: {ln.rstrip()[:160]}\n")
 
+
+# 3d. The app's step logs use dart:developer log(), which is silent in a web release build.
+#     Point them at a tiny print-based log() so they reach the console (and the log relay).
+pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
+open(os.path.join(app, "lib", "web_log.dart"), "w").write(
+    "// web test build: dart:developer log() made visible\n"
+    "void log(String message, {DateTime? time, int? sequenceNumber, int level = 0, String name = '', Object? zone, Object? error, StackTrace? stackTrace}) {\n"
+    "  // ignore: avoid_print\n"
+    "  print('[log${name.isEmpty ? '' : ' ' + name}] ' + (message.length > 600 ? message.substring(0, 600) + '...' : message) + (error != null ? ' | error: ' + error.toString() : ''));\n"
+    "}\n")
+n_log = 0
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    if f.endswith("web_log.dart"):
+        continue
+    s0 = open(f, errors="ignore").read()
+    s1 = re.sub(r"^import\s+'dart:developer'\s*;", f"import 'dart:developer' hide log;\nimport 'package:{pkg}/web_log.dart';", s0, flags=re.M)
+    s1 = re.sub(r"^import\s+'dart:developer'\s+show\s+log\s*;", f"import 'package:{pkg}/web_log.dart';", s1, flags=re.M)
+    if s1 != s0:
+        open(f, "w").write(s1); n_log += 1
+report.append(f"step logs made visible on the web: {n_log} files")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
@@ -115,13 +136,33 @@ if os.path.exists(idx):
   (function () {
     var HOSTS = /^https?:\\/\\/(debug\\.qartsolutions\\.com|debug\\.qart\\.fashion)(?=\\/api\\/)/i;
     function fix(u) { return typeof u === 'string' ? u.replace(HOSTS, '') : u; }
+    // trace: method, path, query keys only (no values, no bodies), status, time, size
+    function short(u) { try { var x = new URL(u, location.href); var k = []; x.searchParams.forEach(function (v, n) { k.push(n); });
+      return (x.host === location.host ? '' : x.host) + x.pathname + (k.length ? '?' + k.join(',') : ''); } catch (e) { return String(u).split('?')[0]; } }
     var open = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (m, u) { arguments[1] = fix(u); return open.apply(this, arguments); };
+    XMLHttpRequest.prototype.open = function (m, u) {
+      arguments[1] = fix(u);
+      var x = this, t0 = Date.now(), d = m + ' ' + short(arguments[1]);
+      if (!/supabase\\.co/.test(String(u))) {
+        console.log('[net] start ' + d);
+        x.addEventListener('loadend', function () {
+          var n = 0; try { n = x.responseType === '' || x.responseType === 'text' ? (x.responseText || '').length : (x.response && x.response.byteLength) || 0; } catch (e) {}
+          console.log('[net] ' + d + ' -> ' + x.status + ' in ' + (Date.now() - t0) + ' ms, ' + n + ' bytes');
+        });
+      }
+      return open.apply(this, arguments);
+    };
     var f = window.fetch;
     window.fetch = function (r, o) {
       if (typeof r === 'string') r = fix(r); else if (r && r.url && HOSTS.test(r.url)) r = new Request(fix(r.url), r);
-      return f.call(this, r, o);
+      var u = typeof r === 'string' ? r : (r && r.url) || '';
+      if (/supabase\\.co/.test(u)) return f.call(this, r, o);
+      var t0 = Date.now(), d = ((o && o.method) || (r && r.method) || 'GET') + ' ' + short(u);
+      return f.call(this, r, o).then(function (res) { console.log('[net] ' + d + ' -> ' + res.status + ' in ' + (Date.now() - t0) + ' ms'); return res; },
+        function (e) { console.log('[net] ' + d + ' -> failed: ' + e); throw e; });
     };
+    // heartbeat: if these stop, the page is frozen (busy loop) rather than waiting
+    var hb = 0, hbT = setInterval(function () { console.log('[alive] ' + (++hb * 5) + ' s'); if (hb >= 60) clearInterval(hbT); }, 5000);
   })();
 </script>
 """
@@ -133,7 +174,7 @@ if os.path.exists(idx):
     var KEY = 'sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ';
     var sid = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     window.__qlogSession = sid;
-    var q = [], sent = 0, MAX = 400;
+    var q = [], sent = 0, MAX = 2000;
     function str(a) { try { return typeof a === 'string' ? a : (a && a.stack) ? String(a.stack) : JSON.stringify(a); } catch (e) { return String(a); } }
     function add(level, args) {
       if (sent + q.length >= MAX) return;
@@ -158,7 +199,8 @@ if os.path.exists(idx):
 </script>
 """
     if "QServe web test build" not in h:
-        h = h.replace("</head>", js + "</head>", 1)
+        parts = js.split("</script>\n")
+        h = h.replace("</head>", parts[1] + "</script>\n" + parts[0] + "</script>\n" + "</head>", 1)
         open(idx, "w").write(h)
     report.append("web/index.html: debug API calls routed to same-origin /api")
 
