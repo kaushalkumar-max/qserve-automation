@@ -41,12 +41,16 @@ class ToOne<EntityT> {
     return _target;
   }
 
-  set target(EntityT? object) {
+  set target(EntityT? object) => obxGuard('ToOne<$EntityT>.target = ${object.runtimeType}', () => _setTarget(object));
+
+  void _setTarget(EntityT? object) {
     _target = object;
     _targetId = object == null ? 0 : (_idOf(object) ?? 0);
   }
 
-  int get targetId {
+  int get targetId => obxGuard('ToOne<$EntityT>.targetId', _getTargetId);
+
+  int _getTargetId() {
     if (_target != null) {
       final id = _idOf(_target as EntityT);
       if (id != null && id != 0) _targetId = id;
@@ -63,7 +67,9 @@ class ToOne<EntityT> {
 
   bool get hasValue => _target != null || _targetId != 0;
 
-  void attach(Store store) {
+  void attach(Store store) => obxGuard('ToOne<$EntityT>.attach', () => _attach(store));
+
+  void _attach(Store store) {
     _store = store;
   }
 
@@ -105,9 +111,9 @@ class ToMany<EntityT> extends ListBase<EntityT> {
   @override
   void operator []=(int index, EntityT value) => _items[index] = value;
   @override
-  void add(EntityT element) => _items.add(element);
+  void add(EntityT element) => obxGuard('ToMany<$EntityT>.add', () => _items.add(element));
   @override
-  void addAll(Iterable<EntityT> iterable) => _items.addAll(iterable);
+  void addAll(Iterable<EntityT> iterable) => obxGuard('ToMany<$EntityT>.addAll', () => _items.addAll(iterable));
 
   bool get hasPendingDbChanges => false;
 

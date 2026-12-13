@@ -177,15 +177,19 @@ class Store {
     _open.remove(directoryPath);
   }
 
-  EntityDefinition<T> entityDef<T>() {
+  EntityDefinition<T> entityDef<T>() => obxGuard('entityDef<$T>', () => _entityDef<T>());
+
+  EntityDefinition<T> _entityDef<T>() {
     final d = _defs.bindings[T];
     if (d == null) throw ArgumentError('$T is not an ObjectBox entity');
     return d as EntityDefinition<T>;
   }
 
-  Box<T> box<T>() => (_boxes[T] ??= Box<T>._(this)) as Box<T>;
+  Box<T> box<T>() => obxGuard('box<$T>', () => (_boxes[T] ??= Box<T>._(this)) as Box<T>);
 
-  int? idOf<T>(T object) {
+  int? idOf<T>(T object) => obxGuard('idOf<$T>(${object.runtimeType})', () => _idOf<T>(object));
+
+  int? _idOf<T>(T object) {
     final d = _defs.bindings[T];
     if (d == null) return null;
     return (d as EntityDefinition<T>).getId(object);
