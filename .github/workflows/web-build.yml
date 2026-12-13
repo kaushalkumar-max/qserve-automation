@@ -51,11 +51,14 @@ jobs:
           cd work/app
           flutter pub get > $R 2>&1; pg=$?
           echo "## build web" >> $R
-          flutter build web --release --base-href /app/ --no-tree-shake-icons --no-web-resources-cdn >> $R 2>&1; code=$?
+          # the QServe flavor entry point (sets FlavorConfig); falls back to lib/main.dart
+          T=$(find lib -name 'main_qserve.dart' | head -1); T=${T:-lib/main.dart}
+          flutter build web --release -t "$T" --base-href /app/ --no-tree-shake-icons --no-web-resources-cdn >> $R 2>&1; code=$?
           {
             echo "# Web build (summary - details are encrypted)"
             echo "- app: $APP_BRANCH @ ${{ steps.app.outputs.commit }} · version ${{ steps.app.outputs.version }} · Flutter ${{ steps.app.outputs.flutter }}"
             echo "- patches:"; sed 's/^/  - /' ../../report/patch.txt
+            echo "- entry point: $T"
             echo "- pub get exit: $pg"
             echo "- build web exit: $code"
             echo "- error lines: $(grep -c 'Error:' $R)"
