@@ -42,7 +42,8 @@ export function realDriver(frame) {
   }
   function tapEl(e) { const r = box(e); tapAt(r.left + r.width / 2, r.top + r.height / 2); }
   async function tap(text, ms = 15000, exact = true) { const e = await waitFor(() => find(text, exact), ms, `"${text}"`); tapEl(e); await sleep(300); }
-  const back = async () => { tapAt(20, 20); await sleep(1200); };
+  // the top-left back arrow of a pushed page (tab pages have none there: then nothing happens)
+  const back = async () => { try { tapAt(20, 20); } catch { return false; } await sleep(1200); return true; };
   const navButtons = () => nodes().filter((e) => e.getAttribute("role") === "button" && e.hasAttribute("flt-tappable") && box(e).top > H() * 0.8 && box(e).width < 120)
     .sort((a, b) => box(a).x - box(b).x);
 
