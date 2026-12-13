@@ -7,3 +7,4 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  firebase_core: any

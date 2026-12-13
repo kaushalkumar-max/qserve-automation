@@ -4,6 +4,8 @@ library cloud_firestore;
 
 import 'dart:async';
 
+export 'package:firebase_core/firebase_core.dart' show FirebaseException;
+
 typedef FromFirestore<T> = T Function(DocumentSnapshot<Map<String, dynamic>> snapshot, SnapshotOptions? options);
 typedef ToFirestore<T> = Map<String, Object?> Function(T value, SetOptions? options);
 
