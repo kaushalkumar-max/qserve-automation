@@ -189,6 +189,19 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_net += len(ins)
 report.append(f"internet checks answered online on the web: {n_net} (lookups not covered: {n_left})")
 
+# 3i. Screens that block on "NetworkStatus.Offline" (e.g. Submit on the signature page): the browser
+#     reports its connection type differently from a phone, so never treat the web build as offline.
+n_off = 0
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s0 = open(f, errors="ignore").read()
+    if "NetworkStatus.Offline" not in s0 or re.search(r"enum\s+NetworkStatus", s0):
+        continue
+    s1, n1 = re.subn(r"([\w.?!()]+)\s*==\s*NetworkStatus\.Offline", r"(!identical(0, 0.0) && \1 == NetworkStatus.Offline)", s0)
+    s1, n2 = re.subn(r"([\w.?!()]+)\s*!=\s*NetworkStatus\.Online", r"(!identical(0, 0.0) && \1 != NetworkStatus.Online)", s1)
+    if n1 + n2:
+        open(f, "w").write(s1); n_off += n1 + n2
+report.append(f"offline checks off on the web: {n_off}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
