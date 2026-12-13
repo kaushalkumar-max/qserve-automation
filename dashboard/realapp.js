@@ -5,6 +5,8 @@
 import { StepFailed, normalizeSteps, blockSteps, retailerName } from "./sim.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// pop-ups that only say the app is busy (or that a step went fine) - wait through these
+const PROGRESS = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Saved Successfully|Uploading|Processing/i;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 async function portalAdmin(action, body) {
@@ -159,7 +161,7 @@ export function realDriver(frame) {
       semantics();
       if (has("Quantity Summary")) break;
       const msg = dialogText();
-      if (msg && !/Logging in|Fetching/i.test(msg)) throw new StepFailed("login: the app said " + msg.slice(0, 200));
+      if (msg && !PROGRESS.test(msg)) throw new StepFailed("login: the app said " + msg.slice(0, 200));
       await sleep(400);
     }
     if (!has("Quantity Summary")) throw new StepFailed("login: the home screen did not appear within 120s");
@@ -280,7 +282,7 @@ export function realDriver(frame) {
       semantics();
       if (has(/submitted successfully/i)) return { how };
       const msg = dialogText();
-      if (msg && !/Submitting|Loading|Please wait/i.test(msg)) throw new StepFailed("submit: the app said " + msg.slice(0, 200));
+      if (msg && !PROGRESS.test(msg)) throw new StepFailed("submit: the app said " + msg.slice(0, 200));
       await sleep(400);
     }
     throw new StepFailed("submit: \"Booking has been submitted successfully\" did not appear within 120s");
