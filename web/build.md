@@ -8,10 +8,11 @@
   - files mentioning hooks.slack.com: 1 (lib/app/core/utils/slack_logger.dart)
   - lib/view/splash/presentation/bloc/splash_bloc.dart: QR screen skipped, debug server, ID/password login
   - step logs made visible on the web: 23 files
+  - connect timeouts raised to 3 min for the web: 2
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 48M
-- published: yes · https://qserve-webapp-1pxp1pkvd-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-in1x8sq4f-kaushalkumar-max.vercel.app · dashboard /app
