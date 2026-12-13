@@ -1,0 +1,97 @@
+# Trial Flutter web build of the QServe app (NewQVenue) - step 2 of the web build plan.
+# Read-only on Azure DevOps (git clone with the Code: Read token). Builds the UNCHANGED code for the web
+# to list what breaks in a browser. Nothing is published.
+# This repo is public, so: no source or compiler output is printed to the log. The detailed report is
+# encrypted with a public key (only the matching private key, kept outside this repo, can read it) and
+# saved to the ci-azure branch as web/trial.enc + web/trial.key.enc; web/trial.md has only counts.
+name: Web build trial (read-only)
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/free-emulator]
+    paths: [".github/workflows/web-build-trial.yml"]
+permissions:
+  contents: write
+env:
+  APP_BRANCH: remove-new-post-qvenue-dependency   # 8.10.002 (newest version on NewQVenue)
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Git access to Azure DevOps (read-only token)
+        env:
+          PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          P=$(printf '%s' "$PAT" | tr -d '\r\n ')
+          echo "::add-mask::$P"
+          git config --global url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://QartClub@dev.azure.com/QartClub/"
+          git config --global --add url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://dev.azure.com/QartClub/"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Clone, pub get, build web (all output goes to the encrypted report)
+        run: |
+          set +e
+          mkdir -p work report; R=$PWD/report/detail.txt; S=$PWD/report/trial.md
+          cd work
+          git clone -q --depth 1 -b "$APP_BRANCH" https://dev.azure.com/QartClub/QFAR/_git/NewQVenue app >>$R 2>&1
+          cd app || { echo "clone failed" >> $S; exit 0; }
+          {
+            echo "# NewQVenue @ $APP_BRANCH ($(git rev-parse --short HEAD), $(git log -1 --format=%cs))"
+            echo "## pubspec"; sed -n '/^name:/,/^flutter:/p' pubspec.yaml
+            echo "## .flutter-plugins-dependencies (versions)"; grep -o '"flutter_version":"[^"]*"\|"version":"[^"]*"' .flutter-plugins-dependencies 2>/dev/null | head -3
+            echo "## .fvm"; cat .fvmrc .fvm/fvm_config.json 2>/dev/null
+            echo "## objectbox files: $(grep -rl objectbox lib | wc -l)  dart:io files: $(grep -rl 'dart:io' lib | wc -l)  web/: $([ -d web ] && echo yes || echo no)"
+          } >> $R 2>&1
+          echo "## path dependencies" >> $R
+          for d in $(grep -E '^\s*path:\s*\.\./' pubspec.yaml | grep -v '^\s*#' | sed -E 's/.*\.\.\/([^/ ]+).*/\1/' | sort -u); do
+            if git clone -q --depth 1 -b dev-flutter "https://dev.azure.com/QartClub/QFAR/_git/$d" "../$d" >>$R 2>&1; then echo "$d @ dev-flutter" >> $R
+            elif git clone -q --depth 1 "https://dev.azure.com/QartClub/QFAR/_git/$d" "../$d" >>$R 2>&1; then echo "$d @ default" >> $R
+            else echo "$d MISSING" >> $R; fi
+          done
+          flutter --version >> $R 2>&1
+          echo "## pub get" >> $R; flutter pub get >> $R 2>&1; pg=$?
+          echo "## build web" >> $R; flutter build web --release --no-tree-shake-icons >> $R 2>&1; code=$?
+          {
+            echo "# Web build trial (summary - details are encrypted)"
+            echo "- app branch: $APP_BRANCH"
+            echo "- pub get exit: $pg"
+            echo "- build web exit: $code"
+            echo "- error lines: $(grep -c 'Error:' $R)"
+            echo "- files with errors: $(grep -oE '(lib|\.\./[^/]+/lib)/[^:]+\.dart:[0-9]+' $R | cut -d: -f1 | sort -u | wc -l)"
+            echo "- packages with errors: $(grep -oE 'pub-cache/hosted/pub.dev/[^/]+' $R | sort -u | sed 's#.*/##' | tr '\n' ' ')"
+          } > $S
+          cat $S
+          exit 0
+      - name: Encrypt the detailed report
+        run: |
+          cat > pub.pem <<'KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAr6MW+JUyApoFbSIK7eFt
+          3zzLht7hSvQEevhc0kBi2a/LK6Xw5rhRBcbveQZrc3dgxMxp0siTJL4urJlxj1vf
+          6uFCdBq9yzHEvhDAUfatEy4QOTge1bdiCv3IMORy0TN3WbE+H/ARlM8hM4BprvC/
+          cvcDLNN02/QFXXJmCe14ETRfm0tP5pMucxJhD7ujtCMZsZGVNgPSIvXwgAmR5ct3
+          31EgcgYMRSZNhcp8YVIzoHKbDltABW0ZoGqxPzfB3NJc3l2jAcy+zIIzCwk2rHtq
+          d4JTgLlQnp71Ri6aVLBhcTHDZJ0Z/rY/oFs8KuYpA0Ox1lLg/uqyaJODl/uJ2foj
+          +YSlhCrHP5E1Csm/KZcPrlc91LHHUNFbETgtOhTXUySb9mgAYLcloUcFkFgyFbMJ
+          /bS0FR6zik9DP6G8G55zvU2kTedB2rKv8c24SDA5Kj9jzijuiMc91XFSJSNi+NPd
+          fd33vAi6v93YCNvdXRw3mCuadBMDUSoS910xr/lnQwp5AgMBAAE=
+          -----END PUBLIC KEY-----
+          KEY
+          sed -i 's/^ *//' pub.pem
+          openssl rand -out k.bin 32
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in report/detail.txt -out report/trial.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/trial.key.enc
+          rm -f k.bin report/detail.txt
+          ls -la report
+      - name: Save to ci-azure
+        if: always()
+        run: |
+          git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
+          git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
+          cd repo
+          if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
+          mkdir -p web && cp ../report/trial.md ../report/trial.enc ../report/trial.key.enc web/ 2>/dev/null
+          git add web && git commit -qm "Web build trial $(date -u +%FT%TZ)" && git push -q origin ci-azure
