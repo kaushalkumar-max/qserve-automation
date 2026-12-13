@@ -123,12 +123,22 @@ export function realDriver(frame) {
   }
   const wheel = () => scrollDown();
   // a message box the app shows (title + text), if any
+  // the app's pop-up answer (topmost first). Not answers: the 8.10 start-up QR panel (it stays underneath the
+  // login page in the web build) and the "Welcome Back!" login sheet.
+  const NOT_ANSWER = /Scan QR Code here|Scan QR from gallery|INNOVATION \| AUTOMATION|Welcome Back!/;
   function dialogText() {
-    const dlg = nodes().find((e) => ["Dialog", "Alert"].includes(label(e)) || e.getAttribute("role") === "dialog" || e.getAttribute("role") === "alertdialog");
-    if (!dlg) return "";
-    const inside = [...dlg.querySelectorAll("flt-semantics")].map(label).filter((t) => t && t !== "Dismiss");
-    // an "Alert" title is its own node: the message is the rest of the screen
-    return (inside.length ? inside : texts().filter((t) => t !== "Dismiss")).join(" · ");
+    const dlgs = nodes().filter((e) => ["Dialog", "Alert"].includes(label(e)) || e.getAttribute("role") === "dialog" || e.getAttribute("role") === "alertdialog");
+    for (const dlg of dlgs.reverse()) {
+      let box = dlg, inside = [];
+      // an "Alert" title can be its own node: climb until the message is inside too
+      for (let k = 0; k < 6 && box; k++, box = box.parentElement) {
+        inside = [box, ...box.querySelectorAll("flt-semantics")].map(label).filter((t) => t && t !== "Dismiss");
+        if (inside.length > 1) break;
+      }
+      const t = inside.join(" · ");
+      if (t && !NOT_ANSWER.test(t)) return t;
+    }
+    return "";
   }
 
   async function load() {
