@@ -1,14 +1,14 @@
 # Web build (summary - details are encrypted)
-- app: oldCode @ 0a20d9d · version 8.10.002+810002 · Flutter 3.29.2
+- app: remove-new-post-qvenue-dependency @ c594499 · version 8.10.002+810002 · Flutter 3.44.4
 - patches:
   - pubspec: 5 web stand-ins in dependency_overrides
-  - lib/objectbox.g.dart: 287 64-bit ids set to 0
-  - lib/utils/slack_logger.dart: Slack logger off on the web (4 methods)
+  - lib/objectbox.g.dart: 299 64-bit ids set to 0
+  - lib/app/core/utils/slack_logger.dart: Slack logger off on the web (4 methods)
   - Slack webhook addresses blanked: 6
-  - files mentioning hooks.slack.com: 1 (lib/utils/slack_logger.dart)
-  - lib/view/splash/splash_screen.dart: QR screen skipped, debug server, ID/password login
-  - step logs made visible on the web: 21 files
-  - connect timeouts raised to 3 min for the web: 1
+  - files mentioning hooks.slack.com: 1 (lib/app/core/utils/slack_logger.dart)
+  - lib/view/splash/presentation/bloc/splash_bloc.dart: QR screen skipped, debug server, ID/password login
+  - step logs made visible on the web: 23 files
+  - connect timeouts raised to 3 min for the web: 2
   - catalogue error stack printed: 1
   - phone-type checks answered as Android on the web: 8
   - internet checks answered online on the web: 1 (lookups not covered: 0)
@@ -18,7 +18,7 @@
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
-- build web exit: 1
-- error lines: 166
-- size of build/web: 24M
-- published: no (build failed; the last good build stays live)
+- build web exit: 0
+- error lines: 0
+- size of build/web: 53M
+- published: yes · https://qserve-webapp-zrwfqq7gw-kaushalkumar-max.vercel.app · dashboard /app
