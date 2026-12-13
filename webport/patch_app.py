@@ -123,6 +123,30 @@ if not n_qr:
                             out.write(f"{i}: {ln.rstrip()[:160]}\n")
 
 
+# 3c2. Some branches still open the QR panel at start-up. The browser cannot scan a QR, so when the panel
+#      builds, do what a successful scan does: debug server, then the ID / password login page.
+n_qr2 = 0
+for f in dart_files():
+    s = open(f, errors="ignore").read()
+    m = re.search(r"class\s+ScanQRBottomSheet\b", s)
+    if not m or "LoginPage.route" not in s or "ApiList" not in s:
+        continue
+    b = re.compile(r"Widget\s+build\(BuildContext\s+context\)\s*\{").search(s, m.end())
+    if not b:
+        continue
+    inj = ('\n    // web test build: no QR scanning in a browser - go to the ID/password login on the debug server\n'
+           '    if (DateTime.now().millisecondsSinceEpoch - _webQrSkipAt > 3000) {\n'
+           '      _webQrSkipAt = DateTime.now().millisecondsSinceEpoch;\n'
+           '      WidgetsBinding.instance.addPostFrameCallback((_) {\n'
+           '        ApiList.setBaseURL = "https://debug.qartsolutions.com";\n'
+           '        Navigator.of(context).pushNamed(LoginPage.route);\n'
+           '      });\n'
+           '    }\n')
+    s = s[:b.end()] + inj + s[b.end():] + "\nint _webQrSkipAt = 0; // web test build\n"
+    open(f, "w").write(s); n_qr2 += 1
+    report.append(f"{os.path.relpath(f, app)}: QR panel opens the ID/password login (debug server)")
+
+
 # 3d. The app's step logs use dart:developer log(), which is silent in a web release build.
 #     Point them at a tiny print-based log() so they reach the console (and the log relay).
 pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)

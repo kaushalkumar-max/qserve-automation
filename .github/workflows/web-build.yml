@@ -19,7 +19,8 @@ on:
 permissions:
   contents: write
 env:
-  APP_BRANCH: ${{ github.event.inputs.app_branch }}
+  # oldCode: the 8.10.002 branch that still has the Open Portal library (loads earlier orders at login, like the phone app)
+  APP_BRANCH: ${{ github.event.inputs.app_branch || 'oldCode' }}
 jobs:
   build:
     runs-on: ubuntu-latest
