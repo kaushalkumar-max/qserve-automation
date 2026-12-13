@@ -13,7 +13,7 @@
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
-- build web exit: 1
-- error lines: 3
-- size of build/web: 37M
-- published: no (build failed; the last good build stays live)
+- build web exit: 0
+- error lines: 0
+- size of build/web: 53M
+- published: yes · https://qserve-webapp-6zws22n25-kaushalkumar-max.vercel.app · dashboard /app
