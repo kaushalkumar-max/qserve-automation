@@ -11,10 +11,11 @@
   - connect timeouts raised to 3 min for the web: 2
   - catalogue error stack printed: 1
   - phone-type checks answered as Android on the web: 8
+  - internet checks answered online on the web: 1 (lookups not covered: 0)
   - web/index.html: debug API calls routed to same-origin /api
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 53M
-- published: yes · https://qserve-webapp-3czumo6xz-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-1pgxmfju1-kaushalkumar-max.vercel.app · dashboard /app
