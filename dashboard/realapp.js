@@ -49,13 +49,17 @@ export function realDriver(frame) {
   async function typeInto(input, value) {
     // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
     // (the app needs ~1.5 s after focus to connect its keyboard; a value set earlier is dropped when focus moves on)
+    // A real tap gesture on the app surface focuses the field the way a finger does (a DOM focus alone is not enough).
     let ed = null;
     for (let i = 0; i < 3 && !ed; i++) {
-      Win().focus(); input.focus(); input.click();
+      Win().focus();
+      const r = box(input), x = r.left + Math.min(r.width * 0.4, 120), y = r.top + r.height / 2;
+      pointer("pointerdown", x, y, "mouse"); await sleep(60); pointer("pointerup", x, y, "mouse");
       for (let k = 0; k < 12 && !ed; k++) {
         await sleep(150);
-        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 10 ? input : null);
+        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 9 ? input : null);
       }
+      if (!ed) { input.focus(); input.click(); await sleep(1500); if (D().activeElement === input) ed = input; }
     }
     if (!ed) throw new StepFailed("couldn't type into a text box on screen");
     ed.focus();
@@ -66,9 +70,9 @@ export function realDriver(frame) {
     await sleep(350);
     D().activeElement?.blur?.(); await sleep(250);
   }
-  function pointer(type, x, y) {
+  function pointer(type, x, y, kind = "touch") {
     const host = D().querySelector("flutter-view") || D().querySelector("flt-glass-pane") || D().body;
-    host.dispatchEvent(new (Win().PointerEvent)(type, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true,
+    host.dispatchEvent(new (Win().PointerEvent)(type, { bubbles: true, cancelable: true, composed: true, pointerId: kind === "touch" ? 7 : 9, pointerType: kind, isPrimary: true,
       clientX: x, clientY: y, buttons: type === "pointerup" ? 0 : 1, button: 0, pressure: type === "pointerup" ? 0 : 0.5 }));
   }
   async function stroke(x0, y0, x1, y1) {
@@ -98,8 +102,10 @@ export function realDriver(frame) {
 
   async function login(code, pw) {
     if (!has("Welcome Back!")) await load();
-    const codeBox = () => D().querySelector("flt-semantics input:not([type=password])");
-    const passBox = () => D().querySelector("flt-semantics input[type=password]");
+    // the two login fields, top to bottom (the password box turns into a text box when its eye icon is on)
+    const fields = () => [...D().querySelectorAll("flt-semantics input")].sort((a, b) => box(a).top - box(b).top);
+    const codeBox = () => fields()[0] || null;
+    const passBox = () => fields()[1] || null;
     await waitFor(() => codeBox() && passBox(), 20000, "login form");
     await typeInto(codeBox(), code);
     await sleep(600);
