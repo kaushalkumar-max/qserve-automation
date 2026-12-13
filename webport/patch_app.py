@@ -261,6 +261,19 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_io += n
 report.append(f"device folder/file objects made browser-safe: {n_io}")
 
+# 3k. Keep Flutter's accessibility layer on for the whole session, so the dashboard's test driver can read
+#     every screen (by default the framework can stop updating it after a route change, e.g. after login).
+mq = os.path.join(app, "lib", "main_qserve.dart")
+n_sem = 0
+if os.path.exists(mq):
+    s0 = open(mq).read()
+    if "ensureSemantics" not in s0:
+        s1 = "import 'package:flutter/widgets.dart' as web_w;\nimport 'package:flutter/semantics.dart' as web_s;\n" + s0
+        s1 = s1.replace("void main() {", "web_s.SemanticsHandle? webSemanticsHandle;\n\nvoid main() {\n  web_w.WidgetsFlutterBinding.ensureInitialized();\n  webSemanticsHandle = web_s.SemanticsBinding.instance.ensureSemantics(); // web test build: keep semantics on\n", 1)
+        if s1.count("ensureSemantics") == 1:
+            open(mq, "w").write(s1); n_sem = 1
+report.append(f"accessibility layer kept on for the test driver: {'yes' if n_sem else 'NOT FOUND'}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
