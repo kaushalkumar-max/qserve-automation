@@ -104,6 +104,12 @@ class RecordingBuilder extends fb.Builder {
   int writeListBool(List<bool> values) => _keep(List<bool>.from(values));
 }
 
+/// Web stand-in: count-only trace of bulk saves and wipes (no data), to follow the app's local orders.
+void obxTrace(String msg) {
+  // ignore: avoid_print
+  print('[objectbox-web] ' + msg);
+}
+
 /// Web stand-in: name the table and operation when something fails inside the stand-in.
 R obxGuard<R>(String what, R Function() f) {
   try {
@@ -147,6 +153,7 @@ class Store {
         queriesCaseSensitiveDefault = queriesCaseSensitiveDefault {
     _open[directoryPath] = this;
     lastOpened = this;
+    obxTrace('open store $directoryPath');
   }
 
   factory Store.attach(ModelDefinition modelDefinition, String? directoryPath,
@@ -156,9 +163,10 @@ class Store {
     return Store(modelDefinition, directory: directoryPath, queriesCaseSensitiveDefault: queriesCaseSensitiveDefault);
   }
 
+  // the reference IS the store (see `reference` below) - hand back that same store, not whichever opened last
   factory Store.fromReference(ModelDefinition modelDefinition, Object reference,
           {bool queriesCaseSensitiveDefault = true}) =>
-      lastOpened ?? Store(modelDefinition);
+      reference is Store ? reference : (lastOpened ?? Store(modelDefinition));
 
   static bool isOpen(String? directoryPath) {
     final s = _open[directoryPath ?? 'objectbox'];
@@ -173,6 +181,7 @@ class Store {
   Object get reference => this;
   bool isClosed() => _closed;
   void close() {
+    obxTrace('close store $directoryPath');
     _closed = true;
     _open.remove(directoryPath);
   }
@@ -226,7 +235,12 @@ class Box<T> {
     return b.fields;
   }
 
-  int put(T object, {PutMode mode = PutMode.put}) => obxGuard('put ${_def.model.name}', () => _put(object, mode));
+  int put(T object, {PutMode mode = PutMode.put}) {
+    final id = obxGuard('put ${_def.model.name}', () => _put(object, mode));
+    if (_def.model.name.contains('Order') && !_bulk) obxTrace('put ${_def.model.name} -> ${_rows.length} rows (store ${_store.directoryPath})');
+    return id;
+  }
+  static bool _bulk = false;
 
   int _put(T object, PutMode mode) {
     final def = _def;
@@ -263,8 +277,13 @@ class Box<T> {
 
   int putQueued(T object, {PutMode mode = PutMode.put}) => put(object, mode: mode);
 
-  List<int> putMany(List<T> objects, {PutMode mode = PutMode.put}) =>
-      [for (final o in objects) put(o, mode: mode)];
+  List<int> putMany(List<T> objects, {PutMode mode = PutMode.put}) {
+    _bulk = true;
+    final List<int> ids;
+    try { ids = [for (final o in objects) put(o, mode: mode)]; } finally { _bulk = false; }
+    obxTrace('putMany ${_def.model.name} x${objects.length} -> ${_rows.length} rows (store ${_store.directoryPath})');
+    return ids;
+  }
 
   Future<List<int>> putManyAsync(List<T> objects, {PutMode mode = PutMode.put}) async =>
       putMany(objects, mode: mode);
@@ -296,6 +315,7 @@ class Box<T> {
   int removeAll() {
     final n = _rows.length;
     _rows.clear();
+    obxTrace('removeAll ${_def.model.name}: $n rows cleared (store ${_store.directoryPath})');
     return n;
   }
 
