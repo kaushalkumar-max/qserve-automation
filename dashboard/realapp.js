@@ -287,11 +287,24 @@ export function realDriver(frame) {
     return { option, pcs: shown ?? want, sizes: n };
   }
 
+  // the top-left back arrow of a pushed page, if there is one
+  const backButton = () => tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 20 && q.right >= 20 && q.top <= 20 && q.bottom >= 20; })
+    .sort((x, y) => box(x).width * box(x).height - box(y).width * box(y).height)[0] || null;
+  // back to the product grid from a booking card or a product's own page - each step confirmed
   async function closeToGrid() {
-    for (let k = 0; k < 3 && !productTiles().length; k++) {
-      if (sheetOpen()) { const d = find("Dismiss"); if (d) tapEl(d); else await back(); await sleep(800); continue; }
-      await back();
+    for (let k = 0; k < 8; k++) {
+      if (productTiles().length) return true;
+      if (sheetOpen()) {
+        await tapUntil(() => find("Dismiss") || backButton(), () => !sheetOpen(), "Dismiss", 3, 3000).catch(() => {});
+        continue;
+      }
+      if (find(/Options \(Tap to book\)/)) {
+        await tapUntil(backButton, () => productTiles().length > 0 || !find(/Options \(Tap to book\)/), "back to the products", 3, 4000).catch(() => {});
+        continue;
+      }
+      await sleep(800);   // the screen is still changing
     }
+    return productTiles().length > 0;
   }
 
   async function confirmOrder() {
