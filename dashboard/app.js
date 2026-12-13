@@ -301,6 +301,7 @@ function setPhoneMode(mode) {
   if (mode === "real") {
     f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";
     f.src = "/app/";
+    renderLive();
   } else if (!/\/debug-app/.test(f.src)) {
     f.src = "/debug-app?t=" + Date.now();
   }
@@ -325,7 +326,7 @@ function renderLive() {
   const el = ensureLiveShell(); if (!el) return;
   const r = S.run;
   const mine = r && S.local.ids.has(r.run_id);
-  const showSim = !r || mine;
+  const showSim = !r || mine || (S.phoneMode === "real" && !S.local.running);
   $("#simClip").style.visibility = showSim ? "visible" : "hidden";
   $("#simGuard").style.display = S.local.running && showSim ? "block" : "none";
   const alt = $("#phAlt");
