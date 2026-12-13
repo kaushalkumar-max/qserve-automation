@@ -94,7 +94,13 @@ export function realDriver(frame) {
     if (!ed) throw new StepFailed("couldn't type into a text box on screen");
     ed.focus();
     const proto = ed.tagName === "TEXTAREA" ? Win().HTMLTextAreaElement.prototype : Win().HTMLInputElement.prototype;
-    Object.getOwnPropertyDescriptor(proto, "value").set.call(ed, String(value));
+    const setv = (v) => Object.getOwnPropertyDescriptor(proto, "value").set.call(ed, v);
+    if (ed.value) {   // 8.10 pre-fills the size ratios: clear the box first, or "1" + "1" becomes "11"
+      try { ed.setSelectionRange(0, ed.value.length); } catch { /* number boxes */ }
+      setv(""); ed.dispatchEvent(new (Win().InputEvent)("input", { bubbles: true, inputType: "deleteContentBackward" }));
+      await sleep(200);
+    }
+    setv(String(value));
     try { ed.setSelectionRange(String(value).length, String(value).length); } catch { /* number boxes */ }
     ed.dispatchEvent(new (Win().InputEvent)("input", { bubbles: true, inputType: "insertText", data: String(value) }));
     await sleep(350);
@@ -296,7 +302,9 @@ export function realDriver(frame) {
     const option = sheetOption();
     const boxes = sizeBoxes();
     if (!boxes.length) throw new StepFailed(`${option}: the booking sheet has no size boxes`);
-    if (seen.has(option) || boxes.some((b) => +b.value > 0) || (sheetTotal() || 0) > 0) return { option, skipped: true };   // already booked
+    // already booked = picked earlier in this test, or the sheet offers "Update" instead of "Add to cart"
+    // (8.10 pre-fills every size ratio with 1, so a filled box alone means nothing)
+    if (seen.has(option) || find(/^Update/i)) return { option, skipped: true };
     // Layout 2 (some retailers): one section per offer month, each with its own size boxes, "Total: N" and "Add to Cart"
     const adds = nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top);
     if (adds.length > 1) {
@@ -307,7 +315,9 @@ export function realDriver(frame) {
       const sb = secBoxes();
       if (!sb.length) throw new StepFailed(`${option}: no size boxes under ${label(m0)}`);
       const n = Math.min(sizes, sb.length);
-      for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
+      for (let i = 0; i < n; i++) if (String(secBoxes()[i].value) !== String(pcs)) await typeInto(secBoxes()[i], pcs);
+      // the other sizes may be pre-filled (8.10): set them to 0 so the booking is what the step asks for
+      for (let i = n; i < secBoxes().length; i++) if (+secBoxes()[i].value > 0) await typeInto(secBoxes()[i], 0);
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
       const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
@@ -315,17 +325,23 @@ export function realDriver(frame) {
       const shown = total0();
       if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
       const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
-      await tapUntil(add, () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add()))), `Add to Cart (${label(m0)})`, 2, 4000).catch(() => {});
+      const added = () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add())));
+      await tapUntil(add, added, `Add to Cart (${label(m0)})`, 3, 4000).catch(() => {});
+      if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => b.value || "·").join("/")} in the size boxes` +
+        (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
     }
     const n = Math.min(sizes, boxes.length);
-    for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
+    for (let i = 0; i < n; i++) if (String(sizeBoxes()[i].value) !== String(pcs)) await typeInto(sizeBoxes()[i], pcs);
+    for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
     let hasMonth = false;
     for (let s = 0; s < sets; s++) { const p = monthPlus(); if (!p) break; hasMonth = true; p.click(); await sleep(350); }
     const want = n * pcs * (hasMonth ? sets : 1);
     const shown = sheetTotal();
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
-    await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 4, 5000);
+    await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 4, 5000).catch(() => {});
+    if (sheetOpen()) throw new StepFailed(`${option}: Add to cart did nothing - the size boxes show ${sizeBoxes().map((b) => b.value || "·").join("/")}` +
+      (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
     return { option, pcs: shown ?? want, sizes: n };
   }
 
