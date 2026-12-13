@@ -27,8 +27,17 @@ jobs:
           echo "::add-mask::$P"
           git config --global url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://QartClub@dev.azure.com/QartClub/"
           git config --global --add url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://dev.azure.com/QartClub/"
+      - name: Clone the app and read its Flutter version (.fvmrc)
+        id: app
+        run: |
+          mkdir -p work report
+          git clone -q --depth 1 -b "$APP_BRANCH" https://dev.azure.com/QartClub/QFAR/_git/NewQVenue work/app > /dev/null 2>&1 || true
+          v=$(python3 -c "import json;print(json.load(open('work/app/.fvmrc'))['flutter'])" 2>/dev/null || echo "")
+          echo "flutter=${v:-3.44.4}" >> "$GITHUB_OUTPUT"
+          echo "Flutter version for this app: ${v:-3.44.4 (default)}"
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: ${{ steps.app.outputs.flutter }}
           channel: stable
           cache: true
       - name: Clone, pub get, build web (all output goes to the encrypted report)
@@ -36,7 +45,6 @@ jobs:
           set +e
           mkdir -p work report; R=$PWD/report/detail.txt; S=$PWD/report/trial.md
           cd work
-          git clone -q --depth 1 -b "$APP_BRANCH" https://dev.azure.com/QartClub/QFAR/_git/NewQVenue app >>$R 2>&1
           cd app || { echo "clone failed" >> $S; exit 0; }
           {
             echo "# NewQVenue @ $APP_BRANCH ($(git rev-parse --short HEAD), $(git log -1 --format=%cs))"
@@ -57,6 +65,7 @@ jobs:
           {
             echo "# Web build trial (summary - details are encrypted)"
             echo "- app branch: $APP_BRANCH"
+            echo "- flutter: ${{ steps.app.outputs.flutter }}"
             echo "- pub get exit: $pg"
             echo "- build web exit: $code"
             echo "- error lines: $(grep -c 'Error:' $R)"
