@@ -202,6 +202,65 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_off += n1 + n2
 report.append(f"offline checks off on the web: {n_off}")
 
+# 3j. dart:io Directory(path) / File(path) throw "_Namespace" in a browser (e.g. logout clearing caches).
+#     In the web build they become path-only stand-ins: exists -> false, create/delete/write -> no-op.
+open(os.path.join(app, "lib", "web_io.dart"), "w").write("""// web test build: browser-safe Directory/File
+import 'dart:io' as io;
+
+io.Directory webDirectory(String path) => identical(0, 0.0) ? _WebDir(path) : io.Directory(path);
+io.File webFile(String path) => identical(0, 0.0) ? _WebFile(path) : io.File(path);
+
+dynamic _common(Object self, Invocation i) {
+  final n = i.memberName.toString();
+  if (n.contains('exists')) return n.contains('Sync') ? false : Future.value(false);
+  if (n.contains('Sync')) return null;
+  if (n.contains('create') || n.contains('delete') || n.contains('write') || n.contains('rename') || n.contains('copy')) {
+    return Future.value(self);
+  }
+  if (n.contains('list')) return const Stream<io.FileSystemEntity>.empty();
+  throw UnsupportedError('no device files in the web test build: ' + n);
+}
+
+class _WebDir implements io.Directory {
+  @override
+  final String path;
+  _WebDir(this.path);
+  @override
+  Uri get uri => Uri.parse(path);
+  @override
+  String toString() => "Directory: '$path'";
+  @override
+  dynamic noSuchMethod(Invocation i) => _common(this, i);
+}
+
+class _WebFile implements io.File {
+  @override
+  final String path;
+  _WebFile(this.path);
+  @override
+  Uri get uri => Uri.parse(path);
+  @override
+  String toString() => "File: '$path'";
+  @override
+  dynamic noSuchMethod(Invocation i) => _common(this, i);
+}
+""")
+n_io = 0
+CTOR = re.compile(r"(?<![\w.$])(Directory|File)\(")
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    if f.endswith(("web_io.dart", "web_log.dart")) or f.endswith(".g.dart"):
+        continue
+    s0 = open(f, errors="ignore").read()
+    if "dart:io" not in s0:
+        continue
+    s1, n = CTOR.subn(lambda m: "webDirectory(" if m.group(1) == "Directory" else "webFile(", s0)
+    if n:
+        imp = f"import 'package:{pkg}/web_io.dart';\n"
+        m0 = re.search(r"^import\s", s1, re.M)
+        s1 = s1[:m0.start()] + imp + s1[m0.start():] if m0 else imp + s1
+        open(f, "w").write(s1); n_io += n
+report.append(f"device folder/file objects made browser-safe: {n_io}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
@@ -249,7 +308,7 @@ if os.path.exists(idx):
     var KEY = 'sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ';
     var sid = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     window.__qlogSession = sid;
-    var q = [], sent = 0, MAX = 2000;
+    var q = [], sent = 0, MAX = 8000;
     function str(a) { try { return typeof a === 'string' ? a : (a && a.stack) ? String(a.stack) : JSON.stringify(a); } catch (e) { return String(a); } }
     function add(level, args) {
       if (sent + q.length >= MAX) return;
