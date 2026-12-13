@@ -127,6 +127,16 @@ for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
         open(f, "w").write(s1); n_log += 1
 report.append(f"step logs made visible on the web: {n_log} files")
 
+# 3e. In a browser, Dio's connect timeout runs until the server starts answering; the catalogue
+#     (GetProductsWithSizes, ~7 MB) takes about 5 s to start, so a 5 s limit cuts it off. Allow 3 minutes.
+n_to = 0
+for f in glob.glob(os.path.join(app, "lib", "**", "*.dart"), recursive=True):
+    s0 = open(f, errors="ignore").read()
+    s1, n = re.subn(r"connectTimeout(\s*[:=]\s*)(?:const\s+)?Duration\([^)]*\)", r"connectTimeout\1const Duration(minutes: 3)", s0)
+    if n:
+        open(f, "w").write(s1); n_to += n
+report.append(f"connect timeouts raised to 3 min for the web: {n_to}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
