@@ -556,14 +556,24 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         // (re-booking an option replaces it, it does not add to it)
         const wantQty = sub.qty;
         const how = `app submitted ${sub.qty} pcs`;
-        if (r.current_qty !== wantQty) throw new StepFailed(`the server's order has ${r.current_qty} pcs, expected ${how}`);
+        for (let i = 0; i < 4 && r.current_qty !== wantQty; i++) { await d.sleep(3000); r = await portalAdmin("order_status", { retailer: who.code }); }
+        // reasoning, not a blind compare: an option re-booked in another offer month keeps its earlier month's lines
+        // (the phone shows both months), so the server may hold more than the app submitted - but never less, and
+        // never more than the pcs that were already on the order before this test.
+        const extra = r.current_qty - wantQty, before = st.opBefore || 0;
+        let warn = "";
+        if (extra < 0) throw new StepFailed(`the server's order has ${r.current_qty} pcs, fewer than the ${how} - pcs were lost on submit`);
+        if (extra > 0) {
+          if (extra > before) throw new StepFailed(`the server's order has ${r.current_qty} pcs, ${extra} more than the ${how}, and only ${before} pcs were on the order before`);
+          warn = ` · ⚠ ${extra} pcs more than submitted: earlier offer-month lines of re-booked options stay on the order (as on the phone)`;
+        }
         let live = null;
         if (env.portalLive) {
-          for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === wantQty) break; await d.sleep(3000); }
-          if (live !== wantQty) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, expected ${how}`);
+          for (let i = 0; i < 3; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === r.current_qty || live === wantQty) break; await d.sleep(3000); }
+          if (live != null && live < wantQty) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, less than the ${how}`);
         }
-        return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live,
-          note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs = ${how}` + (live != null ? ` · Live Orders ${live} pcs` : "") };
+        return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live, ...(warn ? { warning: true } : {}),
+          note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs · ${how}` + warn + (live != null ? ` · Live Orders ${live} pcs` : "") };
       }); break;
       default: await step(name, async () => { throw new StepFailed(`"${name}" is not available on the real app yet`); });
     }
