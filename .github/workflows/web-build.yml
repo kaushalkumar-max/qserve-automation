@@ -86,6 +86,7 @@ jobs:
           # the QServe flavor entry point (sets FlavorConfig); falls back to lib/main.dart
           T=$(find lib -name 'main_qserve.dart' | head -1); T=${T:-lib/main.dart}
           flutter build web --release -t "$T" --base-href /app/ --no-tree-shake-icons --no-web-resources-cdn --source-maps >> $R 2>&1; code=$?
+          [ "$code" = 0 ] && python3 ../../webport/js_diag.py build/web/main.dart.js >> ../../report/patch.txt 2>&1
           {
             echo "# Web build (summary - details are encrypted)"
             echo "- app: $APP_BRANCH @ ${{ steps.app.outputs.commit }} · version ${{ steps.app.outputs.version }} · Flutter ${{ steps.app.outputs.flutter }}"
