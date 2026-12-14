@@ -7,6 +7,8 @@ import { StepFailed, normalizeSteps, blockSteps, retailerName } from "./sim.js";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // pop-ups that only say the app is busy (or that a step went fine) - wait through these
 const PROGRESS = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Saved Successfully|Uploading|Processing/i;
+// polls (150 ms) before typing into a focused box; tuned on the 8.10 web build (lower = faster booking)
+let FOCUS_WAIT = 9;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 async function portalAdmin(action, body) {
@@ -109,7 +111,8 @@ export function realDriver(frame) {
       input.focus(); input.dispatchEvent(new (Win().MouseEvent)("click", { bubbles: true, clientX: x, clientY: y }));
       for (let k = 0; k < 12 && !ed; k++) {
         await sleep(150);
-        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= 9 ? input : null);
+        // the focused accessibility input is usable once the app has attached its keyboard (FOCUS_WAIT polls, 150 ms each)
+        ed = D().querySelector("input.flt-text-editing, textarea.flt-text-editing") || (D().activeElement === input && k >= FOCUS_WAIT ? input : null);
       }
       if (!ed) { pointer("pointerdown", x, y, "mouse"); await sleep(60); pointer("pointerup", x, y, "mouse"); await sleep(1500); if (D().activeElement === input) ed = input; }
     }
@@ -295,6 +298,9 @@ export function realDriver(frame) {
     .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
   const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
 
+  // the option tiles on a product's own page: label "CODE CODE PRICE" (picture + code + MRP)
+  const pageOptions = () => tappables().map((e) => ({ el: e, m: label(e).match(/^(\S+)\s+\1\s+[\d.]+$/) })).filter((x) => x.m)
+    .map((x) => ({ el: x.el, code: x.m[1] })).sort((a, b) => box(a.el).top - box(b.el).top || box(a.el).left - box(b.el).left);
   // the booking sheet that opens on a product
   // (an option already in the cart opens with "Update" instead of "Add to cart")
   const sheetOpen = () => !!(find(/^Add to cart$/i) || find(/^Update( Cart)?$/i));
@@ -521,7 +527,7 @@ export function realDriver(frame) {
     await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
   }
 
-  return { removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -569,6 +575,20 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
       if (r.option) seen.add(r.option);
+      // still on the product's own page ("N Options (Tap to book)"): book its other options from here, one after another,
+      // instead of going back to the grid for each (much faster)
+      for (let k = 0; k < 40 && booked < b.options && d.find(/Options \(Tap to book\)/); k++) {
+        if (d.sheetOpen()) { await d.sleep(500); if (d.sheetOpen()) break; }
+        const next = d.pageOptions().find((t) => !seen.has(t.code));
+        if (!next) break;
+        await d.tapUntil(() => (next.el.isConnected ? next.el : null), () => d.sheetOpen(), `option ${next.code}`, 3, 4000).catch(() => {});
+        if (!d.sheetOpen()) { seen.add(next.code); continue; }
+        const r2 = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
+        trace.push(`${r2.option || next.code}${r2.skipped ? " skipped" : ` ${r2.pcs} pcs`}`);
+        if (!r2.skipped) { booked++; pcs += r2.pcs; out.push(r2.option); idle = 0; }
+        seen.add(r2.option || next.code);
+        if (d.sheetOpen()) { const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(500); }
+      }
       await d.closeToGrid();
     }
     st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs;
