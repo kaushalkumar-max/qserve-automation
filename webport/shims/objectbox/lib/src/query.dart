@@ -40,12 +40,23 @@ class _Any<E> extends Condition<E> {
 String? obxLastRetailerAsked;
 int obxEmptyTraces = 0;
 
+/// names of the fields whose condition failed (web diagnostics for empty queries)
+final List<String> obxFailed = [];
+bool obxDiag = false;
+
 class _Fn<E> extends Condition<E> {
   final bool Function(Map<int, Object?> f, bool csDefault) fn;
-  _Fn(this.fn);
+  final String? name;
+  _Fn(this.fn, [this.name]);
+  _Fn.n(this.name, this.fn);
   @override
-  bool test(Map<int, Object?> f, bool d) => fn(f, d);
+  bool test(Map<int, Object?> f, bool d) {
+    final r = fn(f, d);
+    if (obxDiag && !r && name != null) obxFailed.add('$name=${f[_slotOf[name] ?? -1]}');
+    return r;
+  }
 }
+final Map<String, int> _slotOf = {};
 
 /// Scalars: a missing (null) value reads as zero/false, like a FlatBuffers default.
 num? _num(Object? v) => v is num ? v : (v is bool ? (v ? 1 : 0) : null);
@@ -56,10 +67,11 @@ class QueryProperty<EntityT, DartType> {
   final ModelProperty _model;
   QueryProperty(this._model);
   int get _slot => _model.slot;
+  String get _nm { _slotOf[_model.name] = _model.slot; return _model.name; }
   Object? _v(Map<int, Object?> f) => f[_slot];
 
-  Condition<EntityT> isNull({String? alias}) => _Fn<EntityT>((f, d) => _v(f) == null);
-  Condition<EntityT> notNull({String? alias}) => _Fn<EntityT>((f, d) => _v(f) != null);
+  Condition<EntityT> isNull({String? alias}) => _Fn<EntityT>.n(_nm, (f, d) => _v(f) == null);
+  Condition<EntityT> notNull({String? alias}) => _Fn<EntityT>.n(_nm, (f, d) => _v(f) != null);
 }
 
 class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
@@ -68,7 +80,7 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
   bool _cs(bool? caseSensitive, bool d) => caseSensitive ?? d;
   String _n(Object? v, bool cs) => cs ? v.toString() : v.toString().toLowerCase();
 
-  Condition<EntityT> _str(bool Function(String v, bool cs) t, bool? caseSensitive) => _Fn<EntityT>((f, d) {
+  Condition<EntityT> _str(bool Function(String v, bool cs) t, bool? caseSensitive) => _Fn<EntityT>.n(_nm, (f, d) {
         final v = _v(f);
         if (v is! String) return false;
         return t(v, _cs(caseSensitive, d));
@@ -78,7 +90,7 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
     if (_model.name == 'retailerCode') obxLastRetailerAsked = p;
     return _str((v, cs) => _n(v, cs) == _n(p, cs), caseSensitive);
   }
-  Condition<EntityT> notEquals(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>((f, d) {
+  Condition<EntityT> notEquals(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>.n(_nm, (f, d) {
         final v = _v(f);
         final cs = _cs(caseSensitive, d);
         return v is! String || _n(v, cs) != _n(p, cs);
@@ -105,7 +117,7 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
 
 class _NumProperty<EntityT, T extends num> extends QueryProperty<EntityT, T> {
   _NumProperty(super.model);
-  Condition<EntityT> _n(bool Function(num v) t) => _Fn<EntityT>((f, d) => t(_num(_v(f)) ?? 0));
+  Condition<EntityT> _n(bool Function(num v) t) => _Fn<EntityT>.n(_nm, (f, d) => t(_num(_v(f)) ?? 0));
 
   Condition<EntityT> equals(T p, {String? alias}) => _n((v) => v == p);
   Condition<EntityT> notEquals(T p, {String? alias}) => _n((v) => v != p);
@@ -128,13 +140,13 @@ class QueryDoubleProperty<EntityT> extends _NumProperty<EntityT, double> {
 
 class QueryBooleanProperty<EntityT> extends QueryProperty<EntityT, bool> {
   QueryBooleanProperty(super.model);
-  Condition<EntityT> equals(bool p, {String? alias}) => _Fn<EntityT>((f, d) => ((_v(f) as bool?) ?? false) == p);
-  Condition<EntityT> notEquals(bool p, {String? alias}) => _Fn<EntityT>((f, d) => ((_v(f) as bool?) ?? false) != p);
+  Condition<EntityT> equals(bool p, {String? alias}) => _Fn<EntityT>.n(_nm, (f, d) => ((_v(f) as bool?) ?? false) == p);
+  Condition<EntityT> notEquals(bool p, {String? alias}) => _Fn<EntityT>.n(_nm, (f, d) => ((_v(f) as bool?) ?? false) != p);
 }
 
 class QueryStringVectorProperty<EntityT> extends QueryProperty<EntityT, List<String>> {
   QueryStringVectorProperty(super.model);
-  Condition<EntityT> containsElement(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>((f, d) {
+  Condition<EntityT> containsElement(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>.n(_nm, (f, d) {
         final v = _v(f);
         if (v is! List) return false;
         final cs = caseSensitive ?? d;
@@ -207,7 +219,10 @@ class Query<T> {
           final p = _box.modelProps.where((x) => x.name == n).toList();
           return p.isEmpty ? '(no field)' : '${f[p.first.id.id - 1]}';
         }
-        obxTrace('query OrderItem found 0 of ${all.length} stored; asked retailerCode=$obxLastRetailerAsked; stored: ' +
+        obxFailed.clear(); obxDiag = true;
+        if (cond != null && all.isNotEmpty) cond.test(all.first.value, d);
+        obxDiag = false;
+        obxTrace('query OrderItem found 0 of ${all.length}; first stored fails on: ${obxFailed.toSet().join(", ")}; asked retailerCode=$obxLastRetailerAsked; stored: ' +
             all.take(3).map((e) => '{option ${val(e.value, 'option')}, retailerCode ${val(e.value, 'retailerCode')}, deleted ${val(e.value, 'deleted')}}').join(' '));
       }
     }
