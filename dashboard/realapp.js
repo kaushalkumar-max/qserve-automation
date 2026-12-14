@@ -326,10 +326,11 @@ export function realDriver(frame) {
   }
 
   async function bookOne(sizes, pcs, sets, seen = new Set()) {
-    await waitFor(() => sheetOpen() || null, 15000, "booking sheet");
+    const T0 = Date.now(), tm = (s) => { try { (globalThis.__bookTrace ||= []).push(s + " " + (Date.now() - T0)); } catch { /* */ } };
+    await waitFor(() => sheetOpen() || null, 15000, "booking sheet"); tm("sheet");
     // the sheet slides up: wait until its option code and size boxes are on screen
     await waitFor(() => (sheetOption() && sizeBoxes().length) || null, 15000, "size boxes on the booking sheet");
-    await sleep(400);
+    await sleep(400); tm("boxes");
     const option = sheetOption();
     const boxes = sizeBoxes();
     if (!boxes.length) throw new StepFailed(`${option}: the booking sheet has no size boxes`);
@@ -375,11 +376,13 @@ export function realDriver(frame) {
     }
     const n = Math.min(sizes, boxes.length);
     // fast path as above: pre-filled boxes that already match, and a Total that agrees (sets are added below)
+    tm("layoutA");
     const preA = sizeBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && sheetTotal() === n * pcs;
     if (!preA) {
       for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
       for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
     }
+    tm("typed");
     let hasMonth = false;
     for (let s = 0; s < sets; s++) { const p = monthPlus(); if (!p) break; hasMonth = true; p.click(); await sleep(350); }
     const want = n * pcs * (hasMonth ? sets : 1);
@@ -392,8 +395,10 @@ export function realDriver(frame) {
       for (let k = 0; k < 10 && sheetTotal() !== want; k++) await sleep(300);
       shown = sheetTotal();
     }
+    tm("total " + shown + "/" + want);
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
     await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 4, 5000).catch(() => {});
+    tm("added");
     if (sheetOpen()) throw new StepFailed(`${option}: Add to cart did nothing - the size boxes show ${sizeBoxes().map((b) => b.value || "·").join("/")}` +
       (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
     return { option, pcs: shown ?? want, sizes: n };
