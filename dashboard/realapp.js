@@ -320,6 +320,29 @@ export function realDriver(frame) {
     return v ? label(v) : "";
   }
   const sizeBoxes = () => [...D().querySelectorAll("flt-semantics input")].filter((e) => e.type !== "password");
+  // one offer-month row of the sheet: its "−" and "+" buttons and the sets it shows (the sizes are multiplied by it)
+  function monthRow(m) {
+    const y = box(m).top + box(m).height / 2;
+    const btns = tappables().filter((e) => e.getAttribute("role") === "button" && Math.abs(box(e).top + box(e).height / 2 - y) < 20 && box(e).left > box(m).right)
+      .sort((a, b) => box(a).left - box(b).left);
+    const num = nodes().filter((e) => /^\d+$/.test(label(e)) && Math.abs(box(e).top + box(e).height / 2 - y) < 20 && box(e).left > box(m).right)[0];
+    return { minus: btns.length > 1 ? btns[0] : null, plus: btns[btns.length - 1] || null, value: num ? +label(num) : null };
+  }
+  const monthLabels = () => nodes().filter((e) => MONTHS.includes(label(e))).sort((a, b) => box(a).top - box(b).top);
+  // set the first month to `sets` and every other month to 0 - by reading the number, never by counting taps
+  // (8.10 pre-fills the sets from the last booking: blind "+" taps doubled them)
+  async function setMonths(sets) {
+    const ms = monthLabels(); if (!ms.length) return false;
+    for (let i = 0; i < ms.length; i++) {
+      const want = i === 0 ? sets : 0;
+      for (let k = 0; k < 12; k++) {
+        const r = monthRow(ms[i]); if (r.value == null || r.value === want) break;
+        const b = r.value < want ? r.plus : r.minus; if (!b) break;
+        await reveal(b); b.click(); await sleep(300);
+      }
+    }
+    return true;
+  }
   function monthPlus() {
     const m = nodes().find((e) => MONTHS.includes(label(e)));
     if (!m) return null;
@@ -410,7 +433,7 @@ export function realDriver(frame) {
     }
     tm("typed");
     let hasMonth = false;
-    for (let s = 0; s < sets; s++) { const p = monthPlus(); if (!p) break; hasMonth = true; p.click(); await sleep(350); }
+    hasMonth = await setMonths(sets);
     const want = n * pcs * (hasMonth ? sets : 1);
     // the total can lag behind the boxes: wait for it, and type the sizes once more if it still disagrees
     let shown = sheetTotal();
