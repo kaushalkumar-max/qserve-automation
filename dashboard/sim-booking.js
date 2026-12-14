@@ -755,13 +755,14 @@
     ".qa-msheet .qa-sheet-in{padding:0 15px}.qa-mtop{display:flex;justify-content:space-around;align-items:center;margin:4px 0 20px}" +
     ".qop-secs{margin:14px -16px 0}.qop-sec{border-top:1px solid #e3e6ee}.qop-head{display:flex;align-items:center;gap:6px;padding:12px 16px;border-bottom:1.5px solid " + PRIMARY + ";cursor:pointer}" +
     ".qop-m{font:italic 600 16px 'Nunito Sans';color:" + PRIMARY + "}.qop-ok .qa-ic,.qop-ok svg{width:16px;height:16px}.qop-ok{display:inline-flex;color:#22a05b}" +
-    ".qop-chev svg{transition:transform .15s}.qop-chev:not(.up) svg{transform:rotate(-90deg)}" +
+    ".qop-chev svg{transition:transform .15s}.qop-chev.up svg{transform:rotate(180deg)}" +
     ".qop-body{padding:12px 16px 4px}.qop-digits{display:flex;gap:14px;align-items:center;margin-bottom:12px}" +
     ".qop-digits button{border:0;border-radius:5px;padding:5px 10px;background:" + BG + ";color:" + PRIMARY + ";font:400 14px 'Nunito Sans';box-shadow:0 1px 3px rgba(0,0,0,.25);cursor:pointer}" +
     ".qop-digits button.on{background:" + SUB + "}.qop-digits .qop-del{margin-left:auto;background:none;box-shadow:none;color:#e5484d;font-size:13px}" +
     ".qop-sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 12px}.qop-size{position:relative;display:block}" +
     ".qop-size i{position:absolute;top:-9px;left:6px;font:normal 11px 'Nunito Sans';color:#6b7280;background:#fff;padding:0 2px}" +
-    ".qop-size input{width:100%;height:46px;border:1px solid #c9cfdb;border-radius:6px;text-align:center;font:400 15px 'Nunito Sans';color:#111}" +
+    ".qa-sizes.qop-sizes .qop-size input,.qa-sizes.qop-sizes .qop-size input:not(:placeholder-shown){width:100%;height:46px;border:1px solid #c9cfdb!important;border-radius:6px;text-align:center;font:400 15px 'Nunito Sans';color:#111!important;background:#fff!important;box-shadow:none!important;padding:0}" +
+    ".qa-sizes.qop-sizes .qop-size input:focus{border-color:#4E5F7E!important;outline:0}" +
     ".qop-size input::placeholder{color:#6b7280}.qop-size span{display:none}" +
     ".qop-foot{position:sticky;bottom:0;background:#fff;display:flex;align-items:center;gap:14px;padding:14px 0 18px;border-top:1px solid #eef0f4;margin-top:14px}" +
     ".qop-tot{display:flex;flex-direction:column;line-height:1.1}.qop-tot span{font:400 13px 'Nunito Sans';color:#333}.qop-tot b{font:700 20px 'Nunito Sans'}" +
