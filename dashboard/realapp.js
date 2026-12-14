@@ -392,7 +392,10 @@ export function realDriver(frame) {
       const updates = () => nodes().filter((e) => /^Update( cart)?$/i.test(label(e))).length;
       const upd0 = updates();
       const added = () => !sheetOpen() || updates() > upd0 || !addEl || !addEl.isConnected || !/^Add to cart$/i.test(label(addEl)) || has(/Added|Saved Successfully|Updated/i);
-      await tapUntil(() => (addEl && addEl.isConnected && /^Add to cart$/i.test(label(addEl)) ? addEl : null), added, `Add to Cart (${label(m0)})`, 6, 1500).catch(() => {}); tm("addedB open=" + sheetOpen());
+      await tapUntil(() => (addEl && addEl.isConnected && /^Add to cart$/i.test(label(addEl)) ? addEl : null), added, `Add to Cart (${label(m0)})`, 6, 1500).catch(() => {});
+      // the sheet closes by itself after an add: let it, so the next "back" does not leave the product grid too
+      for (let k = 0; k < 10 && sheetOpen(); k++) await sleep(200);
+      tm("addedB open=" + sheetOpen());
       if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => b.value || "·").join("/")} in the size boxes` +
         (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
@@ -435,7 +438,11 @@ export function realDriver(frame) {
     for (let k = 0; k < 8; k++) {
       if (productTiles().length) return true;
       if (sheetOpen()) {
-        await tapUntil(() => find("Dismiss") || backButton(), () => !sheetOpen(), "Dismiss", 3, 3000).catch(() => {});
+        // give a closing sheet a moment first; then prefer the sheet's own Dismiss (back would leave the grid if the
+        // sheet closed in between)
+        for (let w = 0; w < 5 && sheetOpen(); w++) await sleep(200);
+        if (!sheetOpen()) continue;
+        await tapUntil(() => (sheetOpen() ? find("Dismiss") || backButton() : null), () => !sheetOpen(), "Dismiss", 3, 3000).catch(() => {});
         continue;
       }
       if (find(/Options \(Tap to book\)/)) {
@@ -577,6 +584,8 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     while (booked < b.options) {
       let tiles = d.productTiles();
       if (!tiles.length) { await d.closeToGrid(); tiles = d.productTiles(); }
+      // backed out past the grid to the brand list: open the brand again (tiles already handled are skipped below)
+      if (!tiles.length && d.find(/ \d+ options$/)) { await d.openBrand(b.brand); await d.sleep(800); tiles = d.productTiles(); idx = 0; idle = 0; trace.push("grid reopened"); }
       if (idx >= tiles.length || idle >= tiles.length + 2) {
         // every tile on screen is done: scroll the grid down and start again from its top
         // scroll, then judge by what is on screen: the grid moved if the tiles changed (the scroll call's own answer is
