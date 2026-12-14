@@ -567,10 +567,14 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       if (!tiles.length) { await d.closeToGrid(); tiles = d.productTiles(); }
       if (idx >= tiles.length || idle >= tiles.length + 2) {
         // every tile on screen is done: scroll the grid down and start again from its top
-        const moved = scrolls++ <= 40 && d.scrollDown();
-        trace.push(`scroll ${moved ? "ok" : "stopped"} (tiles ${tiles.length})`);
-        if (!moved) break;
-        await d.sleep(1200);
+        // scroll, then judge by what is on screen: the grid moved if the tiles changed (the scroll call's own answer is
+        // not reliable on the 8.10 grid). Two scrolls that change nothing = the end of the brand.
+        const names = () => d.productTiles().map((t) => d.tileName(t)).join("|");
+        const before = names();
+        let moved = false;
+        for (let tries = 0; tries < 2 && !moved && scrolls++ <= 400; tries++) { d.scrollDown(); await d.sleep(900); moved = names() !== before; }
+        if (!moved) { trace.push(`end of the grid (tiles ${tiles.length})`); break; }
+        // carry on from the first tile not handled yet
         idx = 0; idle = 0; continue;
       }
       const tile = tiles[idx++];
