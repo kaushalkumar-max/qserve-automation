@@ -340,10 +340,16 @@ export function realDriver(frame) {
       const sb = secBoxes();
       if (!sb.length) throw new StepFailed(`${option}: no size boxes under ${label(m0)}`);
       const n = Math.min(sizes, sb.length);
-      // always type (clear first): a pre-filled ratio is shown but may not be counted until typed
-      for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
-      // the other sizes may be pre-filled (8.10): set them to 0 so the booking is what the step asks for
-      for (let i = n; i < secBoxes().length; i++) if (+secBoxes()[i].value > 0) await typeInto(secBoxes()[i], 0);
+      // fast path: 8.10 pre-fills the first month from the last booking of this brand + category. When the first n boxes
+      // already hold the pcs, the rest are empty and the app's own Total agrees, there is nothing to type: just Add.
+      const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
+      const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && t0() === n * pcs;
+      if (!pre) {
+        // type (clear first): a pre-filled ratio is shown but may not be counted until typed
+        for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
+        // the other sizes may be pre-filled (8.10): set them to 0 so the booking is what the step asks for
+        for (let i = n; i < secBoxes().length; i++) if (+secBoxes()[i].value > 0) await typeInto(secBoxes()[i], 0);
+      }
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
       const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
@@ -362,8 +368,12 @@ export function realDriver(frame) {
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
     }
     const n = Math.min(sizes, boxes.length);
-    for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
-    for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
+    // fast path as above: pre-filled boxes that already match, and a Total that agrees (sets are added below)
+    const preA = sizeBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && sheetTotal() === n * pcs;
+    if (!preA) {
+      for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
+      for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
+    }
     let hasMonth = false;
     for (let s = 0; s < sets; s++) { const p = monthPlus(); if (!p) break; hasMonth = true; p.click(); await sleep(350); }
     const want = n * pcs * (hasMonth ? sets : 1);
@@ -403,6 +413,89 @@ export function realDriver(frame) {
     return productTiles().length > 0;
   }
 
+  /* ---------- cart: delete options (Detailed Brand Report: swipe the table left, trash per row) ---------- */
+  const backArrow = () => tappables().filter((e) => { const q = box(e); return q.top <= 8 && q.left <= 8 && q.width <= 64; })[0] || null;
+  async function goBackOnce() { const b = backArrow(); if (b) { tapEl(b); await sleep(1200); return true; } return false; }
+  // categories in the cart: their name cell + the tappable "options" cell on the same row
+  function cartCategoryCells(brand) {
+    const cells = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)));
+    const names = nodes().filter((e) => /^[A-Za-z].*-.+/.test(label(e)) && !e.matches("[flt-tappable]"));
+    return names.filter((n) => !brand || brand === "Any" || label(n).toLowerCase().startsWith(String(brand).toLowerCase().replace(/s?$/, "")))
+      .map((n) => ({ name: label(n), cell: cells.filter((c) => Math.abs(box(c).top + box(c).height / 2 - (box(n).top + box(n).height / 2)) < 20).sort((a, b) => box(a).left - box(b).left)[0] }))
+      .filter((x) => x.cell);
+  }
+  async function removeOptions(count, brand) {
+    let removed = 0, pcs = 0; const gone = [];
+    for (let round = 0; round < 60 && (count === 0 || removed < count); round++) {
+      await tab(4); await sleep(700);
+      const cats = cartCategoryCells(brand);
+      if (!cats.length) break;
+      tapEl(cats[0].cell); await sleep(1800);
+      if (!has(/Option \| /)) await waitFor(() => has(/\d+ Option/) || null, 8000, "the category's options").catch(() => {});
+      // the trash icons sit in the last column: swipe the table left once
+      const W = Win().innerWidth;
+      await stroke(W * 0.9, 300, W * 0.15, 300); await sleep(500);
+      let page = 0;
+      while ((count === 0 || removed < count) && page < 200) {
+        const rows = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6 && box(e).top > 150 && box(e).top < H() - 120)
+          .sort((a, b) => box(a).top - box(b).top);
+        if (!rows.length) break;
+        const top = box(rows[0]).top;
+        const qtyCell = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)) && Math.abs(box(e).top - top) < 6).sort((a, b) => box(a).left - box(b).left)[0];
+        const optLbl = nodes().filter((e) => /^\w+[-_ ]?\w*/.test(label(e)) && Math.abs(box(e).top + box(e).height / 2 - (top + 24)) < 14 && !e.matches("[flt-tappable]"))[0];
+        const before = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6).length;
+        tapEl(rows[0]); await sleep(900);
+        const after = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6).length;
+        if (after >= before && has(/Option \|/)) { await sleep(800); if (nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6).length >= before) throw new StepFailed("tapping the trash icon did not remove the option"); }
+        removed++; pcs += qtyCell ? +label(qtyCell) || 0 : 0; if (optLbl) gone.push(label(optLbl));
+        page++;
+      }
+      await goBackOnce();
+    }
+    return { removed, pcs, options: gone };
+  }
+
+  /* ---------- Reports: Size at Category / Size at Fit - select options for one size, Edit Size, Save Changes ---------- */
+  async function openReport(re) {
+    await tab(3); await sleep(1000);
+    let el = null;
+    for (let i = 0; i < 10 && !el; i++) { el = find(re); if (!el) { scrollDown(); await sleep(700); } }
+    if (!el) throw new StepFailed(`no "${re.source}" report in the Reports tab`);
+    await reveal(el);
+    await tapUntil(() => find(re), () => !find(re) || has(/ \/ /), `the ${label(el)}`, 3, 4000);
+    await sleep(1500);
+  }
+  async function sizeEdit(kind, size, options, value) {
+    const re = kind === "Size at Fit" ? /^Size.*Fit/i : /^Size.*Categ/i;
+    await openReport(re);
+    // the first size row of the first group (or the size asked for)
+    const sizeRows = () => nodes().filter((e) => e.matches("[flt-tappable]") && label(e) && !/^\d+$/.test(label(e)) && box(e).left < Win().innerWidth * 0.4 && box(e).top > 120);
+    const row = (size ? sizeRows().find((e) => label(e).trim().toLowerCase() === String(size).trim().toLowerCase()) : null) || sizeRows().sort((a, b) => box(a).top - box(b).top)[0];
+    if (!row) throw new StepFailed(`${kind}: no size rows on the report (empty cart?)`);
+    const theSize = label(row).trim();
+    await tapUntil(() => row.isConnected ? row : null, () => has(/Edit Size/), `size ${theSize}`, 3, 4000);
+    await sleep(800);
+    const boxes = () => nodes().filter((e) => e.getAttribute("role") === "checkbox").sort((a, b) => box(a).top - box(b).top);
+    const rows = boxes().slice(1);
+    if (!rows.length) throw new StepFailed(`${kind} ${theSize}: no options listed`);
+    const pick = options && options < rows.length ? rows.slice(0, options) : rows;
+    if (pick.length === rows.length) { tapEl(boxes()[0]); await sleep(600); }
+    else for (const c of pick) { tapEl(c); await sleep(250); }
+    const ticked = boxes().slice(1).filter((c) => c.getAttribute("aria-checked") === "true").length;
+    if (!ticked) throw new StepFailed(`${kind} ${theSize}: no option could be ticked`);
+    // quantities of the ticked options before the edit (Qty column, same row as the checkbox)
+    const qtyOf = (c) => { const t = box(c).top + box(c).height / 2; const q = nodes().filter((e) => /^\d+$/.test(label(e)) && Math.abs(box(e).top + box(e).height / 2 - t) < 14).sort((a, b) => box(b).left - box(a).left)[0]; return q ? +label(q) : 0; };
+    const oldQty = boxes().slice(1).filter((c) => c.getAttribute("aria-checked") === "true").reduce((a, c) => a + qtyOf(c), 0);
+    const edit = () => find(/^Edit Size/);
+    await tapUntil(edit, () => has(/for \d+ options?/i), "Edit Size", 3, 4000);
+    const inp = await waitFor(() => nodes().map((e) => e.querySelector(":scope > input")).filter(Boolean)[0] || null, 6000, "the size box");
+    if (String(value).length >= 2) { const dd = find(/^Double Digit$/); if (dd && String(value).length === 2) { tapEl(dd); await sleep(300); } }
+    await typeInto(inp, value);
+    await tapUntil(() => find(/Save Changes/), () => !has(/for \d+ options?/i), "Save Changes", 3, 5000);
+    await sleep(1200);
+    return { size: theSize, ticked, oldQty, value: +value, kind };
+  }
+
   async function confirmOrder() {
     await tab(4);
     const btn = await waitFor(() => find("SAVE") || find("CONFIRM ORDER"), 15000, "SAVE button");
@@ -428,7 +521,7 @@ export function realDriver(frame) {
     await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
   }
 
-  return { reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -525,6 +618,27 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         else await d.logoutAfterSubmit();
         st.loggedIn = false; st.expected = 0; st.options = 0; break;
       }
+      case "remove": await step(name, async () => {
+        const want = +b.count || 0;
+        const r = await d.removeOptions(want, b.brand || "Any");
+        if (want && r.removed < want) throw new StepFailed(`removed only ${r.removed} of ${want} options (the cart ran out or the trash icon stopped responding)`);
+        st.expected -= r.pcs; st.options -= r.removed;
+        return { removed: r.removed, pcs: r.pcs, note: `removed ${r.removed} option(s), ${r.pcs} pcs (cart → trash per option)${r.options.length ? " · " + r.options.slice(0, 5).join(", ") + (r.options.length > 5 ? "…" : "") : ""}` };
+      }); break;
+      case "app_report": await step(name, async () => {
+        const re = /fit/i.test(b.name || "") ? /^Size.*Fit/i : /categ/i.test(b.name || "") ? /^Size.*Categ/i : new RegExp("^" + String(b.name || "Brand").replace(/[^\w ]/g, ".") , "i");
+        await d.openReport(re);
+        const rows = d.nodes().filter((e) => e.matches("[flt-tappable]") && d.label(e)).length;
+        if (!rows) throw new StepFailed(`${b.name || "the report"} opened empty`);
+        return { report: b.name, rows, note: `${b.name || "report"} opened · ${rows} row(s)` };
+      }); break;
+      case "app_edit_size": await step(name, async () => {
+        const r = await d.sizeEdit(b.report || "Size at Category", b.size || "", +b.options || 0, b.value == null ? 1 : +b.value);
+        // each ticked option now holds the new value in that size (1 set per offer month after the venue)
+        const delta = r.ticked * r.value - r.oldQty;
+        st.expected += delta;
+        return { ...r, delta, note: `${r.kind}: size ${r.size} set to ${r.value} on ${r.ticked} option(s) · cart ${delta >= 0 ? "+" : ""}${delta} pcs expected` };
+      }); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
       case "sync": await step(name, async () => { await d.sleep(60000); return "waited 60s for the app's own sync"; }); break;
       case "use_retailer": await step(name, async () => {
