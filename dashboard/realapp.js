@@ -579,7 +579,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       }
       const tile = tiles[idx++];
       const tname = d.tileName(tile);
-      if (seen.has("tile:" + tname)) { idle++; continue; }
+      if (seen.has("tile:" + tname) || seen.has(String(tname).split(/\s+/)[0])) { idle++; continue; }
       // the sheet can open empty: the app hit an error building it (grey screen). That is an app finding, not a
       // reason to stop - note it, close the sheet and book the next option.
       const broken = () => !!d.find("Dismiss") && !d.sheetOpen() && !d.find(/Options \(Tap to book\)/) && d.texts().filter((t) => !/^(Dialog|Dismiss)$/.test(t)).length === 0;
