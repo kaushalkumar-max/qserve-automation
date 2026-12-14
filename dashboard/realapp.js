@@ -45,6 +45,26 @@ export function realDriver(frame) {
     t.click();
   }
   function tapEl(e) { const r = box(e); tapAt(r.left + r.width / 2, r.top + r.height / 2); }
+  // bring an element that sits below/above the phone screen into view, the way a finger scrolls the sheet
+  async function reveal(e) {
+    if (!e || !e.isConnected) return e;
+    const vh = H(), r0 = box(e);
+    if (r0.top >= 40 && r0.bottom <= vh - 10) return e;
+    for (let p = e.parentElement; p && p.tagName; p = p.parentElement) {
+      if (p.scrollHeight > p.clientHeight + 4) {
+        const pr = p.getBoundingClientRect();
+        p.scrollTop += (r0.top + r0.height / 2) - (Math.max(pr.top, 0) + Math.min(pr.height, vh) / 2);
+        p.dispatchEvent(new (Win().Event)("scroll"));
+        await sleep(600);
+        const r1 = box(e); if (r1.top >= 40 && r1.bottom <= vh - 10) return e;
+      }
+    }
+    // fallback: drag the screen with a finger
+    const r = box(e), up = r.top > vh;
+    await stroke(Win().innerWidth / 2, up ? vh * 0.75 : vh * 0.3, Win().innerWidth / 2, up ? vh * 0.3 : vh * 0.75);
+    await sleep(700);
+    return e;
+  }
   // a tap as pointer events on the element itself (the other way Flutter's accessibility layer takes a tap)
   function pressEl(e) {
     const r = box(e), x = r.left + r.width / 2, y = r.top + r.height / 2;
@@ -57,7 +77,8 @@ export function realDriver(frame) {
   // tap and confirm the effect; a tap that did not land is tried again another way
   async function tapUntil(getEl, ok, what, tries = 4, wait = 3500) {
     for (let i = 0; i < tries; i++) {
-      const e = getEl(); if (!e) { if (ok()) return true; await sleep(800); continue; }
+      let e = getEl(); if (!e) { if (ok()) return true; await sleep(800); continue; }
+      { const r = box(e); if (r.top < 40 || r.bottom > H() - 10) { await reveal(e); e = getEl() || e; } }
       // the screen can be mid-update (the dashboard shares this browser thread): a missed tap is just another try
       try { if (i % 2 === 0) tapEl(e); else pressEl(e); } catch { await sleep(800); continue; }
       const end = Date.now() + wait;
@@ -73,6 +94,7 @@ export function realDriver(frame) {
     .sort((a, b) => box(a).x - box(b).x);
 
   async function typeInto(input, value) {
+    { const r = box(input); if (r.top < 40 || r.bottom > H() - 10) await reveal(input); }
     // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
     // (the app needs ~1.5 s after focus to connect its keyboard; a value set earlier is dropped when focus moves on)
     // A real tap gesture on the app surface focuses the field the way a finger does (a DOM focus alone is not enough).
@@ -406,7 +428,7 @@ export function realDriver(frame) {
     await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
   }
 
-  return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
