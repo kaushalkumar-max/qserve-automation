@@ -143,3 +143,17 @@
 .phone-mode button span { font-family: var(--mono); font-weight: 500; opacity: .85; font-size: 11px; }
 /* the real app is a phone-sized page: show it 1:1 inside the frame */
 .phone .simclip.real { background: #fff; }
+
+/* Your test cases: delete (x) next to run; quiet dark scrollbars */
+.st-del { flex: none; width: 30px; align-self: stretch; background: none; border: none; border-left: 1px solid var(--line); color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; border-radius: 0 7px 7px 0; }
+.st-del:hover:not(:disabled) { color: #f85149; background: rgba(248,81,73,.10); }
+.st-del.armed { width: auto; padding: 0 10px; font-size: 12px; font-weight: 600; color: #fff; background: #da3633; }
+.st-del:disabled { opacity: .4; cursor: not-allowed; }
+.st-list { scrollbar-width: thin; scrollbar-color: #3a4352 transparent; }
+.st-list::-webkit-scrollbar { width: 6px; }
+.st-list::-webkit-scrollbar-track { background: transparent; }
+.st-list::-webkit-scrollbar-thumb { background: #3a4352; border-radius: 3px; }
+.st-list::-webkit-scrollbar-button { display: none; height: 0; }
+/* test case list: readable groups */
+#casePick optgroup { font-style: normal; font-weight: 700; color: #8b949e; background: #0d1117; }
+#casePick option { font-weight: 400; color: #e6edf3; background: #0d1117; padding: 4px 8px; }
