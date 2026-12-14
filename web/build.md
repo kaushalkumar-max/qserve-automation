@@ -19,9 +19,10 @@
   - accessibility layer kept on for the test driver: yes
   - web/index.html: debug API calls routed to same-origin /api
   - js_diag: null-check errors carry their stack
+  - js_diag: 2 JS null errors keep their stack
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-6oaajabyb-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-2utbpvdwc-kaushalkumar-max.vercel.app · dashboard /app
