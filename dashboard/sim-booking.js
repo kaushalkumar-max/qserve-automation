@@ -64,6 +64,12 @@
     sizesOf(p).forEach(function (s) { var r = c ? +c.ratios[s.size] || 0 : 0; B.vals[s.size] = r ? String(r) : ""; });
     monthsOf(p).forEach(function (m) { B.months[m] = c ? +c.months[m] || 0 : 0; });
     B.remark = c ? c.remark || "" : "";
+    if (S.op) {   // 8.10 post-venue sheet: one section per booked month (or the first offer month); each holds exact pcs
+      var booked = monthsOf(p).filter(function (m) { return B.months[m] > 0; });
+      B.opSecs = booked.length ? booked : monthsOf(p).slice(0, 1);
+      monthsOf(p).forEach(function (m) { B.months[m] = B.opSecs.indexOf(m) >= 0 ? 1 : 0; });
+      B.opSaved = !!c && !c.deleted;
+    }
     B.prefilled = [];
     if (prefillOn() && liveQty() === 0 && p.Deactivated !== true) {
       sizesOf(p).forEach(function (s) {
@@ -113,7 +119,7 @@
       (p.Description ? '<div class="qa-card qa-desc"><div class="g">Product Description</div><div class="v">' + e(p.Description) + '</div></div>' : "") +
       '<div style="height:90px"></div></div>' +
       '<button class="qa-fab" onclick="qapp.home()" aria-label="Home">' + ICON.home + '</button>' +
-      (B.sheet ? (B.mr ? vMultiSheet(p) : vSheet(p)) : "") + overlays() + '</div>';
+      (B.sheet ? (B.mr ? vMultiSheet(p) : (S.op ? vSheetOP(p) : vSheet(p))) : "") + overlays() + '</div>';
     return html;
   }
 
@@ -155,6 +161,48 @@
       '<div style="height:20px"></div></div></div>';
   }
 
+
+  /* ---------------- Open Portal (post-venue) size sheet - real 8.10 layout ----------------
+   * One section per offer month (header with a check when booked, collapsible), Double/Triple Digit and Delete,
+   * a box per size with the size above it, then Total and "Add to cart" / "Update cart". Each box is the exact pcs
+   * for that month. Saves through the same cart line (sizes + 1 set per month) and the same Open Portal calls. */
+  function vSheetOP(p) {
+    var lq = liveQty(), secs = B.opSecs || monthsOf(p).slice(0, 1);
+    var boxes = function (first) {
+      return sizesOf(p).map(function (s, i) {
+        var dis = p.Deactivated === true || s.dis || !first;
+        var v = B.vals[s.size] || "";
+        return '<label class="qa-size qop-size' + (dis && first ? " dis" : "") + '"><i>' + (v ? e(s.size) : "") + '</i>' +
+          '<input' + (first ? ' data-size="' + e(s.size) + '" data-i="' + i + '"' : "") + ' inputmode="numeric" maxlength="' + mode() + '" placeholder="' + e(s.size) + '"' +
+          ' value="' + e(v) + '"' + (dis ? " disabled" : "") + (first ? ' onfocus="this.select()" oninput="qapp.typed(this);qapp.opLabel(this)"' : "") + '></label>';
+      }).join("");
+    };
+    var sections = secs.map(function (m, k) {
+      var open = !B.collapsed["op:" + m];
+      return '<div class="qop-sec"><div class="qop-head" onclick="qapp.collapse(\'op:' + q(m) + '\')"><span class="qop-m">' + e(m) + '</span>' +
+        (B.opSaved ? '<span class="qop-ok">' + ICON.check + '</span>' : "") + '<span style="flex:1"></span>' +
+        '<span class="qop-chev' + (open ? " up" : "") + '">' + ICON.chev + '</span></div>' +
+        (open ? '<div class="qop-body">' +
+          (k === 0 ? '<div class="qop-digits"><button id="qaDouble" class="' + (B.dbl ? "on" : "") + '" onclick="qapp.digit(2)">Double Digit</button>' +
+            '<button id="qaTriple" class="' + (B.tri ? "on" : "") + '" onclick="qapp.digit(3)">Triple Digit</button>' +
+            (B.opSaved ? '<button class="qop-del" onclick="qapp.opDelete()">🗑 Delete</button>' : "") + '</div>' : "") +
+          '<div class="qa-sizes qop-sizes">' + boxes(k === 0) + '</div></div>' : "") + '</div>';
+    }).join("");
+    var wsp = so().WSP_Wise_Summary === true && p.WSP != null;
+    return '<div class="qa-scrim" id="qaSheetScrim" onclick="qapp.closeSheet()"></div>' +
+      '<div class="qa-sheet qop-sheet" id="qaSheet"><div class="qa-handle"></div><div class="qa-sheet-in">' +
+      '<button class="qa-remark" id="qaRemark" onclick="qapp.remarkOpen()" title="Remark"><img src="' + A + 'add_remark.svg" alt=""></button>' +
+      '<div class="qa-top"><div class="qa-simg"><img src="' + e(p.ImageThumbNail || "") + '" onerror="this.src=\'' + A + 'no_image.png\'" alt="">' +
+      '<div class="qa-badge qop-badge2" id="qaSheetBadge"' + (lq ? "" : ' style="display:none"') + '>' + ICON.check + '<b>' + lq + '</b></div></div>' +
+      '<div class="qa-info"><div class="qa-irow"><span class="g">' + e(hd("Option", "Option")) + '</span><span> ' + e(p.Option) + '</span></div>' +
+      '<div class="qa-irow"><span class="g">' + e(hd("MRP", "MRP")) + '</span><span class="pm">₹ ' + Math.trunc(+p.MRP || 0) + '</span></div>' +
+      '<div class="qa-irow"><span class="g">WSP</span><span class="pm">₹ ' + Math.trunc(+p.WSP || 0) + '</span></div>' +
+      '<div class="qa-irow"><span class="g">' + e(hd("Color", "Color")) + '</span><span> ' + e(p.Color) + '</span></div></div></div>' +
+      '<div class="qop-secs">' + sections + '</div>' +
+      '<div class="qop-foot"><div class="qop-tot"><span>Total:</span><b id="qaTotal">' + lq + '</b></div>' +
+      '<button class="qa-add qop-add" id="qaAdd" onclick="qapp.add()">' + tint("add_to_cart.svg", "#fff", 18) + '<span>' + (B.opSaved ? "Update cart" : "Add to cart") + '</span></button></div>' +
+      '</div></div>';
+  }
 
   /* ---------------- multi-retailer size sheet (multi_booking_size_modal.dart, multi_booking_bloc.dart) ---------------- */
   // shown when more than one retailer is logged in: one column of sizes and one set of month pills per retailer
@@ -254,7 +302,7 @@
   function cartShell(body) {
     return '<div class="qa-cartbar"><button class="qa-iconbtn" onclick="qapp.drawer(true)" aria-label="Menu">' + tint("drawer_menu.svg", "#fff", 24) + '</button>' +
       '<div class="qa-title">Your Cart</div><span style="flex:1"></span>' +
-      '<button class="qa-save" id="qaCartSave" onclick="saveAndSign()"><img src="' + A + 'save.svg" alt=""><span>SAVE</span></button></div>' +
+      '<button class="qa-save" id="qaCartSave" onclick="saveAndSign()"><img src="' + A + 'save.svg" alt=""><span>' + (S.op ? "CONFIRM ORDER" : "SAVE") + '</span></button></div>' +
       '<div class="appbody qa-cartbody">' + body + '</div>' +
       appNav("cart") + drawerHtml() + overlays();
   }
@@ -398,6 +446,10 @@
         var next = all.slice(i + 1).filter(function (x) { return !x.disabled; })[0];
         if (next) { next.focus(); next.select(); } else el.blur();
       }
+    },
+    opLabel: function (el) { var i = el.parentNode.querySelector("i"); if (i) i.textContent = el.value ? el.getAttribute("data-size") : ""; },
+    opDelete: function () {
+      dialog("Delete", "Remove this option from the cart?", [["Yes", function () { removeFromCart(S.detailOption); B.sheet = false; render(); }], ["No", null]]);
     },
     month: function (m, d) {
       var p = prod(); if (d > 0 && p && p.Deactivated === true) return;
@@ -701,6 +753,19 @@
     ".qa-fill td{height:48px;cursor:default}.qa-fab{border-radius:50%!important}" +
     ".qa-email input{height:44px;border:1px solid #757575;border-radius:4px;padding:0 10px}.qa-email button{height:44px;border:0;border-radius:8px;background:" + PRIMARY + ";color:#fff;font:600 15px 'Nunito Sans'}" +
     ".qa-msheet .qa-sheet-in{padding:0 15px}.qa-mtop{display:flex;justify-content:space-around;align-items:center;margin:4px 0 20px}" +
+    ".qop-secs{margin:14px -16px 0}.qop-sec{border-top:1px solid #e3e6ee}.qop-head{display:flex;align-items:center;gap:6px;padding:12px 16px;border-bottom:1.5px solid " + PRIMARY + ";cursor:pointer}" +
+    ".qop-m{font:italic 600 16px 'Nunito Sans';color:" + PRIMARY + "}.qop-ok .qa-ic,.qop-ok svg{width:16px;height:16px}.qop-ok{display:inline-flex;color:#22a05b}" +
+    ".qop-chev svg{transition:transform .15s}.qop-chev:not(.up) svg{transform:rotate(-90deg)}" +
+    ".qop-body{padding:12px 16px 4px}.qop-digits{display:flex;gap:14px;align-items:center;margin-bottom:12px}" +
+    ".qop-digits button{border:0;border-radius:5px;padding:5px 10px;background:" + BG + ";color:" + PRIMARY + ";font:400 14px 'Nunito Sans';box-shadow:0 1px 3px rgba(0,0,0,.25);cursor:pointer}" +
+    ".qop-digits button.on{background:" + SUB + "}.qop-digits .qop-del{margin-left:auto;background:none;box-shadow:none;color:#e5484d;font-size:13px}" +
+    ".qop-sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:16px 12px}.qop-size{position:relative;display:block}" +
+    ".qop-size i{position:absolute;top:-9px;left:6px;font:normal 11px 'Nunito Sans';color:#6b7280;background:#fff;padding:0 2px}" +
+    ".qop-size input{width:100%;height:46px;border:1px solid #c9cfdb;border-radius:6px;text-align:center;font:400 15px 'Nunito Sans';color:#111}" +
+    ".qop-size input::placeholder{color:#6b7280}.qop-size span{display:none}" +
+    ".qop-foot{position:sticky;bottom:0;background:#fff;display:flex;align-items:center;gap:14px;padding:14px 0 18px;border-top:1px solid #eef0f4;margin-top:14px}" +
+    ".qop-tot{display:flex;flex-direction:column;line-height:1.1}.qop-tot span{font:400 13px 'Nunito Sans';color:#333}.qop-tot b{font:700 20px 'Nunito Sans'}" +
+    ".qop-add{flex:1;justify-content:center}.qop-badge2{background:#1f1f1f}" +
     ".qa-mtop button#qaDouble,.qa-mtop button#qaTriple{border:0;border-radius:5px;padding:5px 10px;background:" + BG + ";color:" + PRIMARY + ";font:400 16px 'Nunito Sans';box-shadow:0 1px 3px rgba(0,0,0,.3);cursor:pointer}.qa-mtop button.on{background:" + SUB + "}" +
     ".qa-mcore{background:" + PRIMARY + ";color:#fff;padding:5px 10px;border-radius:0 10px 0 10px;font:500 14px 'Nunito Sans'}" +
     ".qa-mrem{width:40px;height:40px;border-radius:20px;border:0;background:" + SUB + ";box-shadow:0 2px 4px rgba(0,0,0,.3);padding:10px;cursor:pointer}.qa-mrem img{width:100%;height:100%}" +

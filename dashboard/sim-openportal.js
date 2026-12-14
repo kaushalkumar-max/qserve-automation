@@ -11,7 +11,7 @@
  *   Logout                             unchanged
  *
  * The screens stay the simulator's (booking page, cart, sign, submitted): the Open Portal app's own screens are not in
- * the APK source we have. A badge at the top shows the session is Open Portal.
+ * the APK source we have. The booking sheet is the real 8.10 post-venue sheet (sim-booking.js vSheetOP).
  */
 (function () {
   if (window.__qop) return;
@@ -165,21 +165,6 @@
     };
   }
 
-  // badge at the top of every screen of an Open Portal session
-  var prevRender = window.render;
-  window.render = function () {
-    var out = prevRender.apply(this, arguments);
-    var sc = document.getElementById("screen");
-    if (sc && S.op && S.session && S.screen !== "login" && !document.getElementById("qopBadge")) {
-      var bd = document.createElement("div");
-      bd.id = "qopBadge"; bd.className = "qop-badge"; bd.textContent = "OPEN PORTAL · post-venue booking";
-      sc.appendChild(bd);
-    }
-    return out;
-  };
-  var css = document.createElement("style");
-  css.textContent = "#screen{position:relative}.qop-badge{position:absolute;top:6px;left:50%;transform:translateX(-50%);z-index:50;pointer-events:none;" +
-    "background:#FDA769;color:#3a1d00;font:700 10px Roboto,sans-serif;letter-spacing:.4px;padding:3px 10px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.25);white-space:nowrap}";
-  document.head.appendChild(css);
+  // (no badge: the real 8.10 app shows no Open Portal marker - CONFIRM ORDER in the cart is the only sign)
   if (S.op) render();
 })();
