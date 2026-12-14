@@ -299,8 +299,9 @@ export function realDriver(frame) {
   const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
 
   // the option tiles on a product's own page: label "CODE CODE PRICE" (picture + code + MRP)
-  const pageOptions = () => tappables().map((e) => ({ el: e, m: label(e).match(/^(\S+)\s+\1\s+[\d.]+$/) })).filter((x) => x.m)
-    .map((x) => ({ el: x.el, code: x.m[1] })).sort((a, b) => box(a.el).top - box(b.el).top || box(a.el).left - box(b.el).left);
+  // (a booked option carries its quantity after the price: "CODE CODE PRICE QTY")
+  const pageOptions = () => tappables().map((e) => ({ el: e, m: label(e).match(/^(\S+)\s+\1\s+[\d.]+(?:\s+(\d+))?$/) })).filter((x) => x.m)
+    .map((x) => ({ el: x.el, code: x.m[1], booked: !!x.m[2] })).sort((a, b) => box(a.el).top - box(b.el).top || box(a.el).left - box(b.el).left);
   // the booking sheet that opens on a product
   // (an option already in the cart opens with "Update" instead of "Add to cart")
   const sheetOpen = () => !!(find(/^Add to cart$/i) || find(/^Update( Cart)?$/i));
@@ -585,7 +586,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       // instead of going back to the grid for each (much faster)
       for (let k = 0; k < 40 && booked < b.options && d.find(/Options \(Tap to book\)/); k++) {
         if (d.sheetOpen()) { await d.sleep(500); if (d.sheetOpen()) break; }
-        const next = d.pageOptions().find((t) => !seen.has(t.code));
+        const next = d.pageOptions().find((t) => !seen.has(t.code) && !t.booked);
         if (!next) break;
         await d.tapUntil(() => (next.el.isConnected ? next.el : null), () => d.sheetOpen(), `option ${next.code}`, 3, 4000).catch(() => {});
         if (!d.sheetOpen()) { seen.add(next.code); continue; }
