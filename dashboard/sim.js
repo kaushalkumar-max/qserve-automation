@@ -304,7 +304,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       if (ok) return { ok };
       const pop = one(".qa-dlg");
       if (pop && visible(pop)) return { bad: "error pop-up while saving: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"", popup: true };
-      const call = fresh.find((l) => /(POST \/api\/Order\/(Save|ConfirmOrder|UpdateWithRemarks)|(GET|POST) \/api\/Qstream\/ConfirmConfirmation)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
+      const call = fresh.find((l) => /(POST \/api\/Order\/(Save|ConfirmOrder|UpdateWithRemarks)|(GET|POST) \/api\/(Qstream\/ConfirmConfirmation|Order\/PostVenueSendMail))\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
       const bad = call || fresh.find((l) => /FAILED/i.test(l));
       return bad ? { bad, call } : null;
     }, waitS * 1000, '"ORDER CONFIRMED" in the API log');

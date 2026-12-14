@@ -185,7 +185,7 @@
       window.__opSubmit = { code: code, at: Date.now(), booked: booked, rows: [] };   // read by the test's op_check step
       S.cart = []; saveCartLocal();
       S.confirmedMsg = "Post-venue order submitted";
-      logInfo("ORDER SUBMITTED (Open Portal, PostVenueSendMail) · " + n + " line(s), " + pcs + " pcs · " + Math.round(performance.now() - t0) + " ms");
+      logInfo("ORDER CONFIRMED (Open Portal) - submitted with PostVenueSendMail · " + n + " line(s), " + pcs + " pcs · " + Math.round(performance.now() - t0) + " ms");
       S.screen = "done"; render();
     } catch (x) {
       logInfo("OP SUBMIT FAILED - " + errMsg(x));
