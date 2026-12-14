@@ -350,6 +350,7 @@ export function realDriver(frame) {
       // fast path: 8.10 pre-fills the first month from the last booking of this brand + category. When the first n boxes
       // already hold the pcs, the rest are empty and the app's own Total agrees, there is nothing to type: just Add.
       const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : sheetTotal(); };
+      tm("layoutB");
       const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && t0() === n * pcs;
       if (!pre) {
         // type (clear first): a pre-filled ratio is shown but may not be counted until typed
@@ -365,11 +366,11 @@ export function realDriver(frame) {
         for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
         for (let k = 0; k < 10 && total0() !== want; k++) await sleep(300);
       }
-      const shown = total0();
+      const shown = total0(); tm("typedB total " + shown + "/" + want);
       if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
       const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
       const added = () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add())));
-      await tapUntil(add, added, `Add to Cart (${label(m0)})`, 3, 4000).catch(() => {});
+      await tapUntil(add, added, `Add to Cart (${label(m0)})`, 3, 4000).catch(() => {}); tm("addedB open=" + sheetOpen());
       if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => b.value || "·").join("/")} in the size boxes` +
         (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
