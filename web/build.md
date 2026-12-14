@@ -9,6 +9,7 @@
   - files mentioning hooks.slack.com: 1 (lib/utils/slack_logger.dart)
   - lib/view/splash/splash_screen.dart: QR screen skipped, debug server, ID/password login
   - lib/view/splash/splash_screen.dart: QR panel opens the ID/password login (debug server)
+  - ../open_portal_qstream_for_qserve/lib/lib/helpers/res_id.dart: Edit Size buttons (edit_size*) keep their tap in the browser
   - step logs made visible on the web: 33 files
   - connect timeouts raised to 3 min for the web: 3
   - catalogue error stack printed: 1
@@ -25,4 +26,4 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-2utbpvdwc-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-835rigroc-kaushalkumar-max.vercel.app · dashboard /app
