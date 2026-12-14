@@ -29,14 +29,14 @@
         '<div class="qg-title"></div><span style="width:40px"></span>';
       bar.appendChild(h);
     }
-    var t = sc.querySelector(".qg-title"); if (t) t.textContent = brandTitle();
-    var s = body.querySelector(".searchrow input"); if (s) s.placeholder = "Search by product code";
+    var t = sc.querySelector(".qg-title"), bt = brandTitle(); if (t && t.textContent !== bt) t.textContent = bt;
+    var s = body.querySelector(".searchrow input"); if (s && s.placeholder !== "Search by product code") s.placeholder = "Search by product code";
     [].forEach.call(grid.querySelectorAll(".card"), function (c) {
       if (c.querySelector(".qg-cap")) return;
       var opt = (c.querySelector(".opt") || {}).textContent || "";
       var p = (window.S && S.prodByOption && S.prodByOption[opt.trim()]) || {};
       var img = c.querySelector(".im img");
-      if (img && (!img.getAttribute("src") || /no_image/.test(img.src))) img.src = A + "no_image.png";
+      if (img && !img.getAttribute("src")) img.src = A + "no_image.png";
       if (img) img.onerror = function () { this.onerror = null; this.src = A + "no_image.png"; };
       var cap = document.createElement("div");
       cap.className = "qg-cap";
@@ -45,9 +45,20 @@
     });
   }
 
+  // dress once per change, never in reaction to its own edits
+  var busy = false, queued = false, mo;
+  function run() {
+    queued = false; if (busy) return; busy = true;
+    if (mo) mo.disconnect();
+    try { dress(); } catch (e) { }
+    if (mo) mo.observe(document.getElementById("screen") || document.body, { childList: true, subtree: true });
+    busy = false;
+  }
+  function later() { if (!queued) { queued = true; requestAnimationFrame(run); } }
   var prev = window.render;
-  window.render = function () { var out = prev.apply(this, arguments); try { dress(); } catch (e) { } return out; };
-  new MutationObserver(function () { try { dress(); } catch (e) { } }).observe(document.getElementById("screen") || document.body, { childList: true, subtree: true });
+  window.render = function () { var out = prev.apply(this, arguments); later(); return out; };
+  mo = new MutationObserver(later);
+  mo.observe(document.getElementById("screen") || document.body, { childList: true, subtree: true });
 
   var HIDE = "position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;opacity:0!important;pointer-events:auto";
   var css = document.createElement("style");
@@ -71,5 +82,5 @@
     "#screen.qg .qg-cap{padding:6px 8px 8px;font:400 11px 'Nunito Sans';color:#222;line-height:1.35}" +
     "#screen.qg .loadmore{display:block;margin:12px auto;border:0;background:none;color:#4E5F7E;font:600 13px 'Nunito Sans'}";
   document.head.appendChild(css);
-  if (window.S) try { dress(); } catch (e) { }
+  later();
 })();
