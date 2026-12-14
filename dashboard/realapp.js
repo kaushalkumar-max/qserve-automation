@@ -80,7 +80,7 @@ export function realDriver(frame) {
   async function tapUntil(getEl, ok, what, tries = 4, wait = 3500) {
     for (let i = 0; i < tries; i++) {
       let e = getEl(); if (!e) { if (ok()) return true; await sleep(800); continue; }
-      { const r = box(e); if (r.top < 40 || r.bottom > H() - 10) { await reveal(e); e = getEl() || e; } }
+      { const r = box(e); if (r.top < 40 || r.bottom > H() - 10) { await reveal(e); await sleep(250); e = getEl() || e; } }
       // the screen can be mid-update (the dashboard shares this browser thread): a missed tap is just another try
       try { if (i % 2 === 0) tapEl(e); else pressEl(e); } catch { await sleep(800); continue; }
       const end = Date.now() + wait;
@@ -326,7 +326,7 @@ export function realDriver(frame) {
   }
 
   async function bookOne(sizes, pcs, sets, seen = new Set()) {
-    const T0 = Date.now(), tm = (s) => { try { (globalThis.__bookTrace ||= []).push(s + " " + (Date.now() - T0)); } catch { /* */ } };
+    const T0 = Date.now(), tm = (s) => { try { if (Array.isArray(globalThis.__bookTrace)) globalThis.__bookTrace.push(s + " " + (Date.now() - T0)); } catch { /* */ } };
     await waitFor(() => sheetOpen() || null, 15000, "booking sheet"); tm("sheet");
     // the sheet slides up: wait until its option code and size boxes are on screen
     await waitFor(() => (sheetOption() && sizeBoxes().length) || null, 15000, "size boxes on the booking sheet");
@@ -370,7 +370,7 @@ export function realDriver(frame) {
       if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
       const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
       const added = () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add())));
-      await tapUntil(add, added, `Add to Cart (${label(m0)})`, 3, 4000).catch(() => {}); tm("addedB open=" + sheetOpen());
+      await tapUntil(add, added, `Add to Cart (${label(m0)})`, 6, 1500).catch(() => {}); tm("addedB open=" + sheetOpen());
       if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => b.value || "·").join("/")} in the size boxes` +
         (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
@@ -398,7 +398,7 @@ export function realDriver(frame) {
     }
     tm("total " + shown + "/" + want);
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
-    await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 4, 5000).catch(() => {});
+    await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 6, 1500).catch(() => {});
     tm("added");
     if (sheetOpen()) throw new StepFailed(`${option}: Add to cart did nothing - the size boxes show ${sizeBoxes().map((b) => b.value || "·").join("/")}` +
       (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
