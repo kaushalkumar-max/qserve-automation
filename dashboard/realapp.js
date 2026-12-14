@@ -465,6 +465,38 @@ export function realDriver(frame) {
       .map((n) => ({ name: label(n), cell: cells.filter((c) => Math.abs(box(c).top + box(c).height / 2 - (box(n).top + box(n).height / 2)) < 20).sort((a, b) => box(a).left - box(b).left)[0] }))
       .filter((x) => x.cell);
   }
+  // every option in the cart with its quantity, read from each category's Detailed Brand Report (10 rows a page)
+  async function cartOptionQtys() {
+    const out = [];
+    await tab(4); await sleep(800);
+    const n = cartCategoryCells("Any").length;
+    for (let c = 0; c < n; c++) {
+      await tab(4); await sleep(700);
+      const cat = cartCategoryCells("Any")[c]; if (!cat) break;
+      tapEl(cat.cell);
+      await waitFor(() => has(/\d+ Option/) || null, 8000, "the category's options").catch(() => {});
+      await sleep(800);
+      for (let pg = 0; pg < 60; pg++) {
+        const head = nodes().find((e) => label(e) === "Qty");
+        const qx = head ? box(head).left + box(head).width / 2 : null;
+        for (const r of nodes().filter((e) => /^(\S+) \1$/.test(label(e)))) {
+          const code = label(r).split(" ")[0], y = box(r).top + box(r).height / 2;
+          const q = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)) && Math.abs(box(e).top + box(e).height / 2 - y) < 26)
+            .sort((a, b) => (qx == null ? box(a).left - box(b).left : Math.abs(box(a).left + box(a).width / 2 - qx) - Math.abs(box(b).left + box(b).width / 2 - qx)))[0];
+          if (!out.some((o) => o.code === code)) out.push({ code, qty: q ? +label(q) : null, category: cat.name });
+        }
+        const range = texts().find((t) => /^\d+[–-]\d+ of \d+$/.test(t));
+        const m = range && range.match(/[–-](\d+) of (\d+)/);
+        if (!m || +m[1] >= +m[2]) break;
+        const nx = find("Next page"); if (!nx) break;
+        const before = range; tapEl(nx);
+        await waitFor(() => (texts().find((t) => /^\d+[–-]\d+ of \d+$/.test(t)) !== before) || null, 5000, "next page").catch(() => {});
+        await sleep(400);
+      }
+      await goBackOnce();
+    }
+    return out;
+  }
   async function removeOptions(count, brand) {
     let removed = 0, pcs = 0; const gone = [];
     for (let round = 0; round < 60 && (count === 0 || removed < count); round++) {
@@ -562,7 +594,7 @@ export function realDriver(frame) {
     await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
   }
 
-  return { overallQty, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { cartOptionQtys, overallQty, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -671,8 +703,21 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         const hit = ideas.find(([ok]) => ok);
         if (hit && !/are gone/.test(hit[1])) { const was = st.expected; st.expected = t.qty; return { qty: t.qty, options: t.options, amount: t.amount, warning: true, note: `⚠ cart ${t.qty} pcs, not the ${was} first worked out: ${hit[1]}` }; }
         const optsTxt = t.options ? ` in ${t.options} options` : "";
+        // more pcs than options while every option was booked with 1 pc: open the cart's option lists and name them
+        let named = "";
+        if (t.options && t.qty > t.options && (st.bookedPcs || 0) === (st.bookedOpts || 0)) {
+          const rows = await d.cartOptionQtys().catch(() => []);
+          const odd = rows.filter((r) => r.qty > 1);
+          if (odd.length) {
+            named = ` · options holding more than 1 pc: ${odd.map((r) => `${r.code} (${r.qty})`).join(", ")}`; st.oddOptions = odd;
+            // the extra pcs are fully accounted for by named options: carry on with the app's count, flagged
+            if (odd.reduce((a, r) => a + r.qty - 1, 0) === t.qty - st.expected) { const was = st.expected; st.expected = t.qty;
+              return { qty: t.qty, options: t.options, warning: true, odd_options: odd, note: `⚠ cart ${t.qty} pcs in ${t.options} options, not ${was}: ${odd.length} option(s) got more than the 1 pc typed - ${odd.map((r) => `${r.code} (${r.qty})`).join(", ")}` }; }
+          }
+          else if (rows.length) named = ` · read ${rows.length} options in the cart's lists, none above 1 pc`;
+        }
         const more = t.options && t.qty > t.options && (st.bookedPcs || 0) === (st.bookedOpts || 0) ? ` · ${t.qty - t.options} pcs more than one per option - some options got more than the 1 pc typed` : "";
-        throw new StepFailed(`cart shows ${t.qty} pcs${optsTxt} (read from ${t.how}), expected ${st.expected} = ${st.loginCart || 0} at login + ${booked} booked` + more +
+        throw new StepFailed(`cart shows ${t.qty} pcs${optsTxt} (read from ${t.how}), expected ${st.expected} = ${st.loginCart || 0} at login + ${booked} booked` + (named || more) +
           (server != null ? ` · the server had ${server} pcs before` : "") + (hit ? ` · likely: ${hit[1]}` : ""));
       }); break;
       case "confirm":
