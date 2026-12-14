@@ -407,7 +407,7 @@ export function realDriver(frame) {
   }
 
   return { D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
-    productTiles, tileName, bookOne, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
+    productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
 // The test steps on the real app. env: { portalLive(code), caseName }
@@ -437,7 +437,19 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         idx = 0; idle = 0; continue;
       }
       const tile = tiles[idx++];
-      await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find(/^Add to cart$/i) || d.find(/Options \(Tap to book\)/), `product "${d.tileName(tile)}"`, 4, 5000);
+      const tname = d.tileName(tile);
+      if (seen.has("tile:" + tname)) { idle++; continue; }
+      // the sheet can open empty: the app hit an error building it (grey screen). That is an app finding, not a
+      // reason to stop - note it, close the sheet and book the next option.
+      const broken = () => !!d.find("Dismiss") && !d.sheetOpen() && !d.find(/Options \(Tap to book\)/) && d.texts().filter((t) => !/^(Dialog|Dismiss)$/.test(t)).length === 0;
+      await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find(/^Add to cart$/i) || d.find(/^Update/i) || d.find(/Options \(Tap to book\)/) || (broken() && d.sleep(2500).then(broken)), `product "${tname}"`, 4, 5000);
+      if (broken()) {
+        (st.appIssues ||= []).push(`"${tname}" opens an empty booking sheet (the app hit an error)`);
+        trace.push(`${tname}: empty sheet`); seen.add("tile:" + tname); idle++;
+        const x = d.find("Dismiss"); if (x) d.tapEl(x);
+        await d.sleep(1200); await d.closeToGrid();
+        continue;
+      }
       const r = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
       trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
@@ -446,7 +458,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     }
     st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs;
     if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs) · ${trace.slice(-8).join(", ")} · screen: ${d.texts().slice(0, 4).join(" / ").slice(0, 120)}`);
-    return { brand, booked, pcs, options: out, note: `${brand}: ${out.join(", ")} · ${pcs} pcs` };
+    const issues = trace.filter((t) => /empty sheet/.test(t));
+    return { brand, booked, pcs, options: out, ...(issues.length ? { warning: true } : {}),
+      note: `${brand}: ${out.join(", ")} · ${pcs} pcs` + (issues.length ? ` · ⚠ app problem: ${issues.map((t) => t.replace(": empty sheet", "")).join(", ")} opened an empty booking sheet (grey screen) - skipped` : "") };
   }
 
   for (const b of steps) {
