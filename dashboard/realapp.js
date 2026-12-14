@@ -8,7 +8,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // pop-ups that only say the app is busy (or that a step went fine) - wait through these
 const PROGRESS = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Saved Successfully|Uploading|Processing/i;
 // polls (150 ms) before typing into a focused box; tuned on the 8.10 web build (lower = faster booking)
-let FOCUS_WAIT = 9;
+let FOCUS_WAIT = 4;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 async function portalAdmin(action, body) {
@@ -57,7 +57,7 @@ export function realDriver(frame) {
         const pr = p.getBoundingClientRect();
         p.scrollTop += (r0.top + r0.height / 2) - (Math.max(pr.top, 0) + Math.min(pr.height, vh) / 2);
         p.dispatchEvent(new (Win().Event)("scroll"));
-        await sleep(600);
+        await sleep(350);
         const r1 = box(e); if (r1.top >= 40 && r1.bottom <= vh - 10) return e;
       }
     }
@@ -128,8 +128,8 @@ export function realDriver(frame) {
     setv(String(value));
     try { ed.setSelectionRange(String(value).length, String(value).length); } catch { /* number boxes */ }
     ed.dispatchEvent(new (Win().InputEvent)("input", { bubbles: true, inputType: "insertText", data: String(value) }));
-    await sleep(350);
-    D().activeElement?.blur?.(); await sleep(250);
+    await sleep(200);
+    D().activeElement?.blur?.(); await sleep(120);
   }
   function pointer(type, x, y, kind = "touch") {
     const host = D().querySelector("flutter-view") || D().querySelector("flt-glass-pane") || D().body;
@@ -331,7 +331,7 @@ export function realDriver(frame) {
     await waitFor(() => sheetOpen() || null, 15000, "booking sheet"); tm("sheet");
     // the sheet slides up: wait until its option code and size boxes are on screen
     await waitFor(() => (sheetOption() && sizeBoxes().length) || null, 15000, "size boxes on the booking sheet");
-    await sleep(400); tm("boxes");
+    await sleep(150); tm("boxes");
     const option = sheetOption();
     const boxes = sizeBoxes();
     if (!boxes.length) throw new StepFailed(`${option}: the booking sheet has no size boxes`);
