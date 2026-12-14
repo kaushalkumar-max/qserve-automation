@@ -64,11 +64,23 @@
     sizesOf(p).forEach(function (s) { var r = c ? +c.ratios[s.size] || 0 : 0; B.vals[s.size] = r ? String(r) : ""; });
     monthsOf(p).forEach(function (m) { B.months[m] = c ? +c.months[m] || 0 : 0; });
     B.remark = c ? c.remark || "" : "";
-    if (S.op) {   // 8.10 post-venue sheet: one section per booked month (or the first offer month); each holds exact pcs
-      var booked = monthsOf(p).filter(function (m) { return B.months[m] > 0; });
-      B.opSecs = booked.length ? booked : monthsOf(p).slice(0, 1);
-      monthsOf(p).forEach(function (m) { B.months[m] = B.opSecs.indexOf(m) >= 0 ? 1 : 0; });
+    if (S.op) {   // 8.10 post-venue sheet: a section for every offer month, each with the exact pcs per size
+      B.opSecs = monthsOf(p).slice();
+      var have = (window.opQ && opQ(p.Option)) || null;
+      B.opv = {};
+      B.opSecs.forEach(function (m) {
+        B.opv[m] = {};
+        sizesOf(p).forEach(function (sz) {
+          var v = have ? (have[m] && +have[m][sz.size]) || 0 : (c && !c.deleted ? (+c.ratios[sz.size] || 0) * (+c.months[m] || 0) : 0);
+          B.opv[m][sz.size] = v ? String(v) : "";
+        });
+      });
       B.opSaved = !!c && !c.deleted;
+      // nothing booked yet: the app pre-fills the first month with the last ratios of this brand + category
+      if (!B.opSaved && prefillOn() && p.Deactivated !== true && B.opSecs.length) {
+        sizesOf(p).forEach(function (sz) { var v = ls(prefKey(p, sz.size)); if (v != null && v !== "null" && v !== "0" && !sz.dis) B.opv[B.opSecs[0]][sz.size] = v; });
+      }
+      opMirror();
     }
     B.prefilled = [];
     if (prefillOn() && liveQty() === 0 && p.Deactivated !== true) {
@@ -166,29 +178,42 @@
    * One section per offer month (header with a check when booked, collapsible), Double/Triple Digit and Delete,
    * a box per size with the size above it, then Total and "Add to cart" / "Update cart". Each box is the exact pcs
    * for that month. Saves through the same cart line (sizes + 1 set per month) and the same Open Portal calls. */
+  function opTotal() { var t = 0; for (var m in (B.opv || {})) for (var k in B.opv[m]) t += ratioOf(B.opv[m][k]); return t; }
+  // keep the venue-style fields (B.vals = first booked month, B.months = 1 per booked month) in step, for the tests' state()
+  function opMirror() {
+    B.vals = {}; B.months = {};
+    var first = null;
+    (B.opSecs || []).forEach(function (m) {
+      var t = 0; for (var k in B.opv[m]) t += ratioOf(B.opv[m][k]);
+      B.months[m] = t ? 1 : 0; if (t && !first) first = m;
+    });
+    var src = B.opv[first || (B.opSecs || [])[0]] || {};
+    for (var k in src) B.vals[k] = src[k];
+  }
   function vSheetOP(p) {
-    var lq = liveQty(), secs = B.opSecs || monthsOf(p).slice(0, 1);
-    var boxes = function (first) {
-      return sizesOf(p).map(function (s, i) {
-        var dis = p.Deactivated === true || s.dis || !first;
-        var v = B.vals[s.size] || "";
-        return '<label class="qa-size qop-size' + (dis && first ? " dis" : "") + '"><i>' + (v ? e(s.size) : "") + '</i>' +
-          '<input' + (first ? ' data-size="' + e(s.size) + '" data-i="' + i + '"' : "") + ' inputmode="numeric" maxlength="' + mode() + '" placeholder="' + e(s.size) + '"' +
-          ' value="' + e(v) + '"' + (dis ? " disabled" : "") + (first ? ' onfocus="this.select()" oninput="qapp.typed(this);qapp.opLabel(this)"' : "") + '></label>';
+    var lq = opTotal(), secs = B.opSecs || monthsOf(p);
+    var boxes = function (m, k) {
+      return sizesOf(p).map(function (sz, i) {
+        var dis = p.Deactivated === true || sz.dis;
+        var v = (B.opv[m] || {})[sz.size] || "";
+        return '<label class="qa-size qop-size' + (dis ? " dis" : "") + '"><i>' + (v ? e(sz.size) : "") + '</i>' +
+          '<input data-size="' + e(sz.size) + '" data-month="' + e(m) + '" data-i="' + i + '" inputmode="numeric" maxlength="' + mode() + '" placeholder="' + e(sz.size) + '"' +
+          ' value="' + e(v) + '"' + (dis ? " disabled" : "") + ' onfocus="this.select()" oninput="qapp.opTyped(this)"></label>';
       }).join("");
     };
     var sections = secs.map(function (m, k) {
-      var open = !B.collapsed["op:" + m];
-      return '<div class="qop-sec"><div class="qop-head" onclick="qapp.collapse(\'op:' + q(m) + '\')"><span class="qop-m">' + e(m) + '</span>' +
-        (B.opSaved ? '<span class="qop-ok">' + ICON.check + '</span>' : "") + '<span style="flex:1"></span>' +
+      var open = !B.collapsed["op:" + m], t = 0; for (var z in (B.opv[m] || {})) t += ratioOf(B.opv[m][z]);
+      return '<div class="qop-sec" data-month="' + e(m) + '"><div class="qop-head" onclick="qapp.collapse(\'op:' + q(m) + '\')"><span class="qop-m">' + e(m) + '</span>' +
+        (B.opSaved && t ? '<span class="qop-ok">' + ICON.check + '</span>' : "") + '<span style="flex:1"></span>' +
         '<span class="qop-chev' + (open ? " up" : "") + '">' + ICON.chev + '</span></div>' +
-        (open ? '<div class="qop-body">' +
-          (k === 0 ? '<div class="qop-digits"><button id="qaDouble" class="' + (B.dbl ? "on" : "") + '" onclick="qapp.digit(2)">Double Digit</button>' +
-            '<button id="qaTriple" class="' + (B.tri ? "on" : "") + '" onclick="qapp.digit(3)">Triple Digit</button>' +
-            (B.opSaved ? '<button class="qop-del" onclick="qapp.opDelete()">🗑 Delete</button>' : "") + '</div>' : "") +
-          '<div class="qa-sizes qop-sizes">' + boxes(k === 0) + '</div></div>' : "") + '</div>';
+        (open ? '<div class="qop-body"><div class="qop-digits">' +
+          (k === 0 ? '<button id="qaDouble" class="' + (B.dbl ? "on" : "") + '" onclick="qapp.digit(2)">Double Digit</button>' +
+            '<button id="qaTriple" class="' + (B.tri ? "on" : "") + '" onclick="qapp.digit(3)">Triple Digit</button>'
+            : '<button class="' + (B.dbl ? "on" : "") + '" onclick="qapp.digit(2)">Double Digit</button>' +
+            '<button class="' + (B.tri ? "on" : "") + '" onclick="qapp.digit(3)">Triple Digit</button>') +
+          (t ? '<button class="qop-del" onclick="qapp.opDelete(\'' + q(m) + '\')">🗑 Delete</button>' : "") + '</div>' +
+          '<div class="qa-sizes qop-sizes">' + boxes(m, k) + '</div></div>' : "") + '</div>';
     }).join("");
-    var wsp = so().WSP_Wise_Summary === true && p.WSP != null;
     return '<div class="qa-scrim" id="qaSheetScrim" onclick="qapp.closeSheet()"></div>' +
       '<div class="qa-sheet qop-sheet" id="qaSheet"><div class="qa-handle"></div><div class="qa-sheet-in">' +
       '<button class="qa-remark" id="qaRemark" onclick="qapp.remarkOpen()" title="Remark"><img src="' + A + 'add_remark.svg" alt=""></button>' +
@@ -447,9 +472,29 @@
         if (next) { next.focus(); next.select(); } else el.blur();
       }
     },
-    opLabel: function (el) { var i = el.parentNode.querySelector("i"); if (i) i.textContent = el.value ? el.getAttribute("data-size") : ""; },
-    opDelete: function () {
-      dialog("Delete", "Remove this option from the cart?", [["Yes", function () { removeFromCart(S.detailOption); B.sheet = false; render(); }], ["No", null]]);
+    // Open Portal sheet: one box = exact pcs of that size in that month
+    opTyped: function (el) {
+      var v = el.value.replace(/\D/g, "").slice(0, mode());
+      if (v !== el.value) el.value = v;
+      var m = el.getAttribute("data-month"), sz = el.getAttribute("data-size");
+      (B.opv[m] = B.opv[m] || {})[sz] = v;
+      opMirror();
+      var i = el.parentNode.querySelector("i"); if (i) i.textContent = v ? sz : "";
+      var lq = opTotal(), t = document.getElementById("qaTotal"); if (t) t.textContent = lq;
+      var bd = document.getElementById("qaSheetBadge");
+      if (bd) { bd.style.display = lq ? "" : "none"; bd.querySelector("b").textContent = lq; }
+      if (v.length === mode()) {
+        var all = [].slice.call(document.querySelectorAll(".qop-sec[data-month='" + m + "'] .qa-size input")), k = all.indexOf(el);
+        var next = all.slice(k + 1).filter(function (x) { return !x.disabled; })[0];
+        if (next) { next.focus(); next.select(); } else el.blur();
+      }
+    },
+    // Delete in a month section empties that month (the whole option goes when no month is left)
+    opDelete: function (m) {
+      dialog("Delete", "Remove " + m + " from this option?", [["Yes", function () {
+        Object.keys(B.opv[m] || {}).forEach(function (k) { B.opv[m][k] = ""; });
+        opMirror(); opSave(); render();
+      }], ["No", null]]);
     },
     month: function (m, d) {
       var p = prod(); if (d > 0 && p && p.Deactivated === true) return;
@@ -466,6 +511,18 @@
     // saveOrder(): 0 pcs -> "No order booked." ; below minimum -> "Minimum order not validated." ; else save + toast
     add: function () {
       var p = prod(); if (!p) return;
+      if (S.op && B.opv) {
+        if (opTotal() === 0) {
+          dialog("No order booked.", "Do you still want to continue?", [["Yes", function () { opSave(); B.sheet = false; go("home"); }], ["No", null]]);
+          return;
+        }
+        opSave();
+        var first = B.opSecs.filter(function (m) { return B.months[m]; })[0];
+        if (first) sizesOf(p).forEach(function (s) { ls(prefKey(p, s.size), String(ratioOf(B.opv[first][s.size]))); });
+        B.sheet = false;
+        qapp.toast("Order Saved Successfully");
+        return;
+      }
       var lq = liveQty();
       if (lq === 0) {
         dialog("No order booked.", "Do you still want to continue?", [
@@ -602,12 +659,25 @@
   };
 
   // OrderBloc.updateOrder: write the sheet into the cart line (qty 0 -> line deleted)
+  // Open Portal: keep the exact pcs per month (window.opSetQ, sim-openportal.js) + the venue-style line for the cart
+  function opSave() {
+    var p = prod(); if (!p) return 0;
+    var exact = {}, tot = 0;
+    (B.opSecs || []).forEach(function (m) {
+      var row = {}, t = 0;
+      Object.keys(B.opv[m] || {}).forEach(function (k) { var n = ratioOf(B.opv[m][k]); row[k] = n; t += n; });
+      if (t) { exact[m] = row; tot += t; }
+    });
+    if (window.opSetQ) opSetQ(p.Option, tot ? exact : null);
+    saveLine(!!tot);
+    return tot;
+  }
   function saveLine(booked) {
     var p = prod(); if (!p) return;
     var ratios = {}, months = {};
     Object.keys(B.vals).forEach(function (k) { ratios[k] = ratioOf(B.vals[k]); });
     Object.keys(B.months).forEach(function (k) { months[k] = B.months[k] || 0; });
-    var c = findCart(p.Option), qty = sum(ratios) * sum(months);
+    var c = findCart(p.Option), qty = S.op && B.opv ? opTotal() : sum(ratios) * sum(months);
     if (c) {
       c.ratios = ratios; c.months = months; c.remark = B.remark; c.dirty = true;
       if (qty === 0) { c.deleted = true; logInfo("Cart: " + p.Option + " set to 0 pcs - marked Deleted, sync will inform server"); }

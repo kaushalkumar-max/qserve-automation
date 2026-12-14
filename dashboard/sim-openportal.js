@@ -26,6 +26,19 @@
     var p = x.payload;
     return (typeof p === "string" ? p : p ? JSON.stringify(p) : "") + " " + (x.message || "");
   }
+  // exact pieces per offer month and size, per option (Login_2 rows, then whatever the sheet saves)
+  var QKEY = "sim.opq";
+  try { S.opq = JSON.parse(localStorage.getItem(QKEY) || "{}") || {}; } catch (e) { S.opq = {}; }
+  function rememberQ() { try { localStorage.setItem(QKEY, JSON.stringify(S.opq || {})); } catch (e) { } }
+  window.opQ = function (opt) { return S.op && S.opq ? S.opq[opt] || null : null; };
+  window.opSetQ = function (opt, q) { S.opq = S.opq || {}; if (q) S.opq[opt] = q; else delete S.opq[opt]; rememberQ(); };
+  function exactQty(opt) { var q = S.opq && S.opq[opt]; if (!q) return null; var t = 0; for (var m in q) for (var k in q[m]) t += +q[m][k] || 0; return t; }
+  // cart totals of an Open Portal line = its exact pieces (a line can hold different pieces per month)
+  var prevItemQty = window.itemQty;
+  if (typeof prevItemQty === "function") window.itemQty = function (c) {
+    if (S.op && c && !c.deleted) { var x = exactQty(c.option || c.Option); if (x != null) return x; }
+    return prevItemQty.apply(this, arguments);
+  };
   function remember() { try { if (S.op) localStorage.setItem(KEY, JSON.stringify(S.op)); else localStorage.removeItem(KEY); } catch (e) { } }
   // a reload with a saved session keeps the Open Portal mode of that retailer
   try {
@@ -47,8 +60,19 @@
   function opBody(lines) {
     var products = [];
     // a kept line with no sizes would be saved as 0 pcs (wiping a venue line) - never send one
-    lines = lines.filter(function (o) { return o.Deleted || (o.SizeWiseRatios || []).some(function (r) { return +r.Ratio > 0; }); });
+    lines = lines.filter(function (o) { return o.Deleted || (S.opq && S.opq[o.Option]) || (o.SizeWiseRatios || []).some(function (r) { return +r.Ratio > 0; }); });
     lines.forEach(function (o) {
+      var ex = S.opq && S.opq[o.Option];
+      if (ex && !o.Deleted) {
+        var sizesAll = {}; (o.SizeWiseRatios || []).forEach(function (r) { sizesAll[r.Size] = 1; });
+        for (var mm in ex) for (var kk in ex[mm]) sizesAll[kk] = 1;
+        Object.keys(ex).forEach(function (m) {
+          var q = {}, plants = {};
+          Object.keys(sizesAll).forEach(function (k) { q[k] = +ex[m][k] || 0; plants[k] = ""; });
+          products.push({ OfferMonth: m, Option: o.Option, SizeWiseQuantities: q, SizeWisePlants: plants });
+        });
+        return;
+      }
       var ratios = o.SizeWiseRatios || [], months = (o.OfferMonthWiseSets || []).filter(function (m) { return +m.Sets > 0; });
       if (!months.length) months = [{ OfferMonth: "", Sets: 1 }];
       months.forEach(function (m) {
@@ -100,6 +124,13 @@
         logInfo("Order is locked (confirmed at the venue and opened for post-venue booking) - Open Portal retailer: logging in with Login_2");
         var res = await prevApi.call(this, "POST", "/api/Login/Login_2", body, "OP-LOGIN");
         var conv = opPastToVenue(res.PastOrders);
+        S.opq = {};
+        (res.PastOrders || []).forEach(function (r) {
+          if (!r || !r.Option) return;
+          var row = {}, t = 0; for (var k in (r.SizeWiseQuantities || {})) { row[k] = +r.SizeWiseQuantities[k] || 0; t += row[k]; }
+          if (t) ((S.opq[r.Option] = S.opq[r.Option] || {})[r.OfferMonth || ""] = row);
+        });
+        rememberQ();
         var pcs = (res.PastOrders || []).reduce(function (a, r) { var q = r.SizeWiseQuantities || {}; for (var k in q) a += +q[k] || 0; return a; }, 0);
         res.PastOrders = conv.lines;          // the confirmed order goes into the cart with its real pieces
         logInfo("OP order loaded: " + conv.lines.length + " option(s), " + pcs + " pcs from the confirmed order" + (conv.mixed ? " (" + conv.mixed + " option(s) with different pieces per offer month merged into one month)" : ""));
@@ -154,7 +185,7 @@
   };
 
   var prevLogout = window.doLogout;
-  window.doLogout = function () { S.op = null; remember(); return prevLogout.apply(this, arguments); };
+  window.doLogout = function () { S.op = null; remember(); S.opq = {}; rememberQ(); return prevLogout.apply(this, arguments); };
 
   // Add Retailers is part of the venue app (multi-retailer booking), not of the Open Portal app
   if (window.qhome && qhome.addOpen) {
