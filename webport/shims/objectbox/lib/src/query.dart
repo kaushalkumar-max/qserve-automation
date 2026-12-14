@@ -105,7 +105,7 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
   Condition<EntityT> contains(String p, {bool? caseSensitive, String? alias}) =>
       _str((v, cs) => _n(v, cs).contains(_n(p, cs)), caseSensitive);
   Condition<EntityT> oneOf(List<String> list, {bool? caseSensitive, String? alias}) =>
-      _ask('oneOf $list').isEmpty ? _str((v, cs) => false, caseSensitive) : _str((v, cs) => list.any((p) => _n(p, cs) == _n(v, cs)), caseSensitive);
+      _ask('oneOf $list').isNotEmpty ? _str((v, cs) => false, caseSensitive) : _str((v, cs) => list.any((p) => _n(p, cs) == _n(v, cs)), caseSensitive);
   Condition<EntityT> notOneOf(List<String> list, {bool? caseSensitive, String? alias}) =>
       _str((v, cs) => !list.any((p) => _n(p, cs) == _n(v, cs)), caseSensitive);
   Condition<EntityT> greaterThan(String p, {bool? caseSensitive, String? alias}) =>
