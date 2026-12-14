@@ -147,6 +147,37 @@ for f in dart_files():
     report.append(f"{os.path.relpath(f, app)}: QR panel opens the ID/password login (debug server)")
 
 
+# 3l. lib/helpers/res_id.dart (8.10) wraps controls with a test-ID widget. On the Size Wise reports' "Edit Size"
+#     button that wrapper leaves the button with no tap action in the browser's accessibility tree, so the web
+#     test cannot press it (a real mouse click still works). Web build only: for IDs containing "edit_size", hand
+#     the button through without the wrapper. Every other ID is untouched.
+n_res = 0
+for f in dart_files():
+    if not f.replace("\\", "/").endswith("helpers/res_id.dart"):
+        continue
+    src = open(f, errors="ignore").read()
+    wf = re.search(r"final\s+Widget\??\s+(\w+)\s*;", src)
+    sf = re.search(r"final\s+String\??\s+(\w+)\s*;", src)
+    if not wf or not sf:
+        report.append(f"{os.path.relpath(f, app)}: res_id fields not found - Edit Size patch skipped")
+        continue
+    guard = f"if (kIsWeb && ({sf.group(1)} ?? '').toString().contains('edit_size')) return {wf.group(1)};"
+    m = re.search(r"Widget\s+build\s*\(\s*BuildContext\s+\w+\s*\)\s*\{", src)
+    if m:
+        src = src[:m.end()] + "\n    " + guard + src[m.end():]
+    else:
+        m = re.search(r"Widget\s+build\s*\(\s*BuildContext\s+(\w+)\s*\)\s*=>\s*", src)
+        if not m:
+            report.append(f"{os.path.relpath(f, app)}: res_id build() not found - Edit Size patch skipped")
+            continue
+        end = src.index(";", m.end())
+        src = src[:m.start()] + f"Widget build(BuildContext {m.group(1)}) {{\n    {guard}\n    return " + src[m.end():end] + ";\n  }" + src[end + 1:]
+    if "package:flutter/foundation.dart" not in src:
+        src = "import 'package:flutter/foundation.dart' show kIsWeb;\n" + src
+    open(f, "w").write(src); n_res += 1
+    report.append(f"{os.path.relpath(f, app)}: Edit Size buttons (edit_size*) keep their tap in the browser")
+
+
 # 3d. The app's step logs use dart:developer log(), which is silent in a web release build.
 #     Point them at a tiny print-based log() so they reach the console (and the log relay).
 pkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
