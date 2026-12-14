@@ -42,6 +42,7 @@ int obxEmptyTraces = 0;
 
 /// names of the fields whose condition failed (web diagnostics for empty queries)
 final List<String> obxFailed = [];
+final Map<String, String> obxAsked = {};
 bool obxDiag = false;
 
 class _Fn<E> extends Condition<E> {
@@ -78,6 +79,7 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
   QueryStringProperty(super.model);
 
   bool _cs(bool? caseSensitive, bool d) => caseSensitive ?? d;
+  String _ask(String what) { obxAsked[_model.name] = what; return ''; }
   String _n(Object? v, bool cs) => cs ? v.toString() : v.toString().toLowerCase();
 
   Condition<EntityT> _str(bool Function(String v, bool cs) t, bool? caseSensitive) => _Fn<EntityT>.n(_nm, (f, d) {
@@ -88,9 +90,10 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
 
   Condition<EntityT> equals(String p, {bool? caseSensitive, String? alias}) {
     if (_model.name == 'retailerCode') obxLastRetailerAsked = p;
+    obxAsked[_model.name] = 'equals "$p" cs=$caseSensitive';
     return _str((v, cs) => _n(v, cs) == _n(p, cs), caseSensitive);
   }
-  Condition<EntityT> notEquals(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>.n(_nm, (f, d) {
+  Condition<EntityT> notEquals(String p, {bool? caseSensitive, String? alias}) => _Fn<EntityT>.n(_nm + _ask('notEquals "$p"'), (f, d) {
         final v = _v(f);
         final cs = _cs(caseSensitive, d);
         return v is! String || _n(v, cs) != _n(p, cs);
@@ -102,7 +105,7 @@ class QueryStringProperty<EntityT> extends QueryProperty<EntityT, String> {
   Condition<EntityT> contains(String p, {bool? caseSensitive, String? alias}) =>
       _str((v, cs) => _n(v, cs).contains(_n(p, cs)), caseSensitive);
   Condition<EntityT> oneOf(List<String> list, {bool? caseSensitive, String? alias}) =>
-      _str((v, cs) => list.any((p) => _n(p, cs) == _n(v, cs)), caseSensitive);
+      _ask('oneOf $list').isEmpty ? _str((v, cs) => false, caseSensitive) : _str((v, cs) => list.any((p) => _n(p, cs) == _n(v, cs)), caseSensitive);
   Condition<EntityT> notOneOf(List<String> list, {bool? caseSensitive, String? alias}) =>
       _str((v, cs) => !list.any((p) => _n(p, cs) == _n(v, cs)), caseSensitive);
   Condition<EntityT> greaterThan(String p, {bool? caseSensitive, String? alias}) =>
@@ -222,7 +225,7 @@ class Query<T> {
         obxFailed.clear(); obxDiag = true;
         if (cond != null && all.isNotEmpty) cond.test(all.first.value, d);
         obxDiag = false;
-        obxTrace('query OrderItem found 0 of ${all.length}; first stored fails on: ${obxFailed.toSet().join(", ")}; asked retailerCode=$obxLastRetailerAsked; stored: ' +
+        obxTrace('query OrderItem found 0 of ${all.length}; first stored fails on: ${obxFailed.toSet().join(", ")}; asked: $obxAsked; cs default $d; asked retailerCode=$obxLastRetailerAsked; stored: ' +
             all.take(3).map((e) => '{option ${val(e.value, 'option')}, retailerCode ${val(e.value, 'retailerCode')}, deleted ${val(e.value, 'deleted')}}').join(' '));
       }
     }
