@@ -477,7 +477,7 @@ export function realDriver(frame) {
     return productTiles().length > 0;
   }
 
-  /* ---------- cart: delete options (Detailed Brand Report: swipe the table left, trash per row) ---------- */
+  /* ---------- cart: delete options (Detailed Brand Report: trash button per row, checked by the "N Option" count) ---------- */
   const backArrow = () => tappables().filter((e) => { const q = box(e); return q.top <= 8 && q.left <= 8 && q.width <= 64; })[0] || null;
   async function goBackOnce() { const b = backArrow(); if (b) { tapEl(b); await sleep(1200); return true; } return false; }
   // categories in the cart: their name cell + the tappable "options" cell on the same row
