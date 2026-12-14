@@ -1367,7 +1367,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
           return { retailer: who.code, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty, ...(cart != null ? { app_cart: cart } : {}),
             note: `${who.code} order #${r.order_id}: ${r.status_name} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` + (cart != null ? ` · app cart ${cart} pcs = order` : "") };
         }
-        // what the app submitted (sim-openportal.js keeps the cart and ConfirmConfirmation's answer)
+        // what the app submitted (sim-openportal.js keeps the cart; the real submit is PostVenueSendMail, which lists no lines)
         const sub = (() => { try { return W().__opSubmit || null; } catch { return null; } })();
         if (!sub || sub.code !== who.code) throw new StepFailed("no Open Portal submit in this session to check (log in, book and Log out first)");
         // the Open Portal cart = the confirmed order (loaded at login with its pieces) + what was booked post venue

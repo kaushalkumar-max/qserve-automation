@@ -7,7 +7,7 @@
  *   normal app                         Open Portal
  *   POST /api/Login/Login        ->    POST /api/Login/Login_2                         (tag OP-LOGIN)
  *   POST /api/Order/Save         ->    POST /api/Order/UpdateWithRemarks               (tag OP-SYNC / OP-FINAL-SAVE)
- *   POST /api/Order/ConfirmOrder ->    GET  /api/Qstream/ConfirmConfirmation?retailerCode=   (tag OP-SUBMIT)
+ *   POST /api/Order/ConfirmOrder ->    GET  /api/Order/PostVenueSendMail?retailerCode=       (tag OP-SUBMIT, as the real 8.10 app)
  *   Logout                             unchanged
  *
  * The screens stay the simulator's (booking page, cart, sign, submitted): the Open Portal app's own screens are not in
@@ -175,16 +175,17 @@
       if (!(await syncCart("FINAL-SAVE"))) { toast("Final save failed - order not submitted", true); logInfo("OP SUBMIT FAILED - final save did not go through"); return; }
       var code = S.session.RetailerCode;
       var booked = {}; activeCart().forEach(function (c) { booked[c.option] = itemQty(c); });
-      // a GET (POST is refused 405 "does not support http method 'POST'") - the server works from the retailer code alone
-      var res = await api("GET", "/api/Qstream/ConfirmConfirmation?retailerCode=" + encodeURIComponent(code), null, "OP-SUBMIT");
-      var n = Array.isArray(res) ? res.length : 0;
-      var pcs = Array.isArray(res) ? res.reduce(function (a, x) { return a + (+x.CartQty || 0); }, 0) : 0;
-      var inc = Array.isArray(res) && res[0] ? res[0].IncrementalConfirmOrderId : null;
-      window.__opSubmit = { code: code, at: Date.now(), booked: booked, rows: Array.isArray(res) ? res : [] };   // read by the test's op_check step
+      // the real 8.10 app submits like this: the final UpdateWithRemarks (above), then PostVenueSendMail.
+      // It does NOT call ConfirmConfirmation (that marks the order "Confirmed by Retailer Post Venue"); the order stays
+      // "Open for Post Venue Booking".
+      var res = await api("GET", "/api/Order/PostVenueSendMail?retailerCode=" + encodeURIComponent(code), null, "OP-SUBMIT");
+      var n = activeCart().length;
+      var pcs = Object.keys(booked).reduce(function (a, k) { return a + (+booked[k] || 0); }, 0);
+      var inc = null;
+      window.__opSubmit = { code: code, at: Date.now(), booked: booked, rows: [] };   // read by the test's op_check step
       S.cart = []; saveCartLocal();
       S.confirmedMsg = "Post-venue order submitted";
-      logInfo("ORDER CONFIRMED (Open Portal) - Order Id is " + (Array.isArray(res) && res[0] ? res[0].ConfirmedOrderId : "?") +
-        " · " + n + " line(s), " + pcs + " pcs" + (inc != null ? " · post-venue submit #" + inc : "") + " · " + Math.round(performance.now() - t0) + " ms");
+      logInfo("ORDER SUBMITTED (Open Portal, PostVenueSendMail) · " + n + " line(s), " + pcs + " pcs · " + Math.round(performance.now() - t0) + " ms");
       S.screen = "done"; render();
     } catch (x) {
       logInfo("OP SUBMIT FAILED - " + errMsg(x));
