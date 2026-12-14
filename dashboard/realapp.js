@@ -348,7 +348,7 @@ export function realDriver(frame) {
       const n = Math.min(sizes, sb.length);
       // fast path: 8.10 pre-fills the first month from the last booking of this brand + category. When the first n boxes
       // already hold the pcs, the rest are empty and the app's own Total agrees, there is nothing to type: just Add.
-      const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
+      const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : sheetTotal(); };
       const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && t0() === n * pcs;
       if (!pre) {
         // type (clear first): a pre-filled ratio is shown but may not be counted until typed
@@ -358,7 +358,7 @@ export function realDriver(frame) {
       }
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
-      const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : null; };
+      const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : sheetTotal(); };
       for (let k = 0; k < 10 && total0() !== want; k++) await sleep(300);
       if (total0() != null && total0() !== want) {   // retype once - a pre-filled ratio may not have counted
         for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
