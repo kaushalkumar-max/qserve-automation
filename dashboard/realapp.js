@@ -319,11 +319,18 @@ export function realDriver(frame) {
     return tappables().filter((e) => e.getAttribute("role") === "button" && Math.abs(box(e).top + box(e).height / 2 - y) < 20 && box(e).left > box(m).right)
       .sort((a, b) => box(b).left - box(a).left)[0] || null;
   }
-  function sheetTotal() {
-    const t = find("Total:"); if (!t) return null;
-    const below = nodes().filter((e) => label(e) && /^\d+$/.test(label(e)) && box(e).top >= box(t).top - 2 && Math.abs(box(e).left - box(t).left) < 60)
-      .sort((a, b) => box(a).top - box(b).top)[0];
-    return below ? +label(below) : null;
+  // the number shown with "Total:" (right of it or just under it). Size names can be numbers too (Women 23, 24…), so
+  // a size box's own label never counts, and the closest number to the "Total:" label wins.
+  function sheetTotal(from) {
+    const tl = (from ? [from] : nodes().filter((e) => /^Total:?$/.test(label(e)))).sort((a, b) => box(b).top - box(a).top)[0];
+    if (!tl) return null;
+    const t = box(tl);
+    const isBox = (e) => !!e.querySelector("input") || !!e.closest("flt-semantics")?.querySelector(":scope > input");
+    const cand = nodes().filter((e) => e !== tl && /^\d+$/.test(label(e)) && !isBox(e)).map((e) => ({ e, r: box(e) }))
+      .filter(({ r }) => r.top >= t.top - 6 && r.top <= t.bottom + 40 && Math.abs(r.left - t.left) < 140)
+      .map((x) => ({ ...x, d: Math.abs(x.r.top - t.top) + Math.abs(x.r.left - t.right) * 0.5 }))
+      .sort((a, b) => a.d - b.d)[0];
+    return cand ? +label(cand.e) : null;
   }
 
   async function bookOne(sizes, pcs, sets, seen = new Set()) {
@@ -350,7 +357,8 @@ export function realDriver(frame) {
       const n = Math.min(sizes, sb.length);
       // fast path: 8.10 pre-fills the first month from the last booking of this brand + category. When the first n boxes
       // already hold the pcs, the rest are empty and the app's own Total agrees, there is nothing to type: just Add.
-      const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : sheetTotal(); };
+      const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; if (t) return +label(t).match(/\d+/)[0];
+        const tl = nodes().filter((e) => /^Total:?$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return tl ? sheetTotal(tl) : null; };
       tm("layoutB");
       const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && t0() === n * pcs;
       if (!pre) {
@@ -361,7 +369,8 @@ export function realDriver(frame) {
       }
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
-      const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return t ? +label(t).match(/\d+/)[0] : sheetTotal(); };
+      const total0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; if (t) return +label(t).match(/\d+/)[0];
+        const tl = nodes().filter((e) => /^Total:?$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return tl ? sheetTotal(tl) : null; };
       for (let k = 0; k < 10 && total0() !== want; k++) await sleep(300);
       if (total0() != null && total0() !== want) {   // retype once - a pre-filled ratio may not have counted
         for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
