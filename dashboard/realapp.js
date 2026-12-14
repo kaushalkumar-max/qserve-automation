@@ -521,32 +521,38 @@ export function realDriver(frame) {
     return out;
   }
   async function removeOptions(count, brand) {
+    // Detailed Brand Report: each row = option label, Category, Qty, MRP and a trash button (off to the right; the
+    // semantics click works without swiping). A page refills to 10 rows after a delete, so the proof is the header's
+    // "N Option" going down by one, not the number of trash buttons.
     let removed = 0, pcs = 0; const gone = [];
+    const hdrN = () => { const t = texts().find((x) => /\d+ Option \|/.test(x)); return t ? +t.match(/(\d+) Option/)[1] : null; };
     for (let round = 0; round < 60 && (count === 0 || removed < count); round++) {
       await tab(4); await sleep(700);
       const cats = cartCategoryCells(brand);
       if (!cats.length) break;
-      tapEl(cats[0].cell); await sleep(1800);
-      if (!has(/Option \| /)) await waitFor(() => has(/\d+ Option/) || null, 8000, "the category's options").catch(() => {});
-      // the trash icons sit in the last column: swipe the table left once
-      const W = Win().innerWidth;
-      await stroke(W * 0.9, 300, W * 0.15, 300); await sleep(500);
-      let page = 0;
-      while ((count === 0 || removed < count) && page < 200) {
-        const rows = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6 && box(e).top > 150 && box(e).top < H() - 120)
-          .sort((a, b) => box(a).top - box(b).top);
-        if (!rows.length) break;
-        const top = box(rows[0]).top;
-        const qtyCell = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)) && Math.abs(box(e).top - top) < 6).sort((a, b) => box(a).left - box(b).left)[0];
-        const optLbl = nodes().filter((e) => /^\w+[-_ ]?\w*/.test(label(e)) && Math.abs(box(e).top + box(e).height / 2 - (top + 24)) < 14 && !e.matches("[flt-tappable]"))[0];
-        const before = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6).length;
-        tapEl(rows[0]); await sleep(900);
-        const after = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6).length;
-        if (after >= before && has(/Option \|/)) { await sleep(800); if (nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && box(e).left > W * 0.6).length >= before) throw new StepFailed("tapping the trash icon did not remove the option"); }
-        removed++; pcs += qtyCell ? +label(qtyCell) || 0 : 0; if (optLbl) gone.push(label(optLbl));
-        page++;
+      tapEl(cats[0].cell);
+      await waitFor(() => hdrN() != null || null, 8000, "the category's options").catch(() => {});
+      await sleep(600);
+      for (let k = 0; k < 400 && (count === 0 || removed < count); k++) {
+        const n0 = hdrN(); if (!n0) break;
+        const row = nodes().filter((e) => /^(\S+) \1$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
+        if (!row) break;
+        const y = box(row).top + box(row).height / 2;
+        const same = (e) => Math.abs(box(e).top + box(e).height / 2 - y) < 26;
+        const head = nodes().find((e) => label(e) === "Qty");
+        const qtyCell = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)) && same(e))
+          .sort((a, b) => head ? Math.abs(box(a).left - box(head).left) - Math.abs(box(b).left - box(head).left) : box(a).left - box(b).left)[0];
+        const trash = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && same(e)).sort((a, b) => box(b).left - box(a).left)[0];
+        if (!trash) throw new StepFailed(`no trash button on the row of ${label(row).split(" ")[0]}`);
+        trash.click();
+        const ok = await waitFor(() => { const n = hdrN(); return (n == null || n < n0) || null; }, 6000, "the option to go").catch(() => null);
+        if (!ok) { tapEl(trash); if (!(await waitFor(() => { const n = hdrN(); return (n == null || n < n0) || null; }, 4000, "the option to go").catch(() => null)))
+          throw new StepFailed(`tapping the trash icon of ${label(row).split(" ")[0]} did not remove it (the list still shows ${n0} options)`); }
+        removed++; pcs += qtyCell ? +label(qtyCell) || 0 : 0; gone.push(label(row).split(" ")[0]);
+        await sleep(300);
+        if (hdrN() == null) break;   // the category is empty: the app went back to the cart
       }
-      await goBackOnce();
+      if (hdrN() != null) await goBackOnce();
     }
     return { removed, pcs, options: gone };
   }
