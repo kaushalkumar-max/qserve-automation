@@ -144,7 +144,7 @@
         logInfo("OP order loaded: " + conv.lines.length + " option(s), " + pcs + " pcs from the confirmed order" + (conv.mixed ? " (" + conv.mixed + " option(s) with different pieces per offer month merged into one month)" : ""));
         S.op = { code: res.RetailerCode || body.RetailerCode, token: res.BearerToken || "", since: Date.now() };
         remember();
-        logInfo("OPEN PORTAL session " + res.SessionId + " for " + S.op.code + " - saves go to UpdateWithRemarks, Submit to ConfirmConfirmation");
+        logInfo("OPEN PORTAL session " + res.SessionId + " for " + S.op.code + " - saves go to UpdateWithRemarks, Submit to PostVenueSendMail");
         return res;
       }
     }
@@ -162,7 +162,7 @@
     return prevApi.apply(this, arguments);
   };
 
-  // Submit: final save of the whole cart, then ConfirmConfirmation (the server takes everything from the retailer code)
+  // Submit: final save of the whole cart, then PostVenueSendMail (as the real 8.10 app)
   var prevConfirm = window.doConfirm;
   window.doConfirm = async function () {
     if (!S.op) return prevConfirm.apply(this, arguments);
