@@ -17,6 +17,25 @@
   if (window.__qop) return;
   window.__qop = true;
 
+  // sync race (simulator only): syncCart drops every deleted line once the server answers - also lines deleted WHILE the
+  // request was in flight, which were never sent. The server then keeps them. Put those back as dirty so the next sync
+  // sends them (the real app only removes lines it has actually sent).
+  if (typeof window.syncCart === "function" && !window.syncCart.__keepLate) {
+    var prevSync = window.syncCart;
+    window.syncCart = async function () {
+      var before = S.cart.slice(), delAtStart = new Set(before.filter(function (c) { return c.deleted && c.dirty; }));
+      var r = await prevSync.apply(this, arguments);
+      var lost = before.filter(function (c) { return c.deleted && !delAtStart.has(c) && S.cart.indexOf(c) < 0; });
+      if (lost.length) {
+        lost.forEach(function (c) { c.dirty = true; S.cart.push(c); });
+        try { saveCartLocal(); } catch (e) { }
+        logInfo(lost.length + " line(s) deleted during that sync kept for the next sync (not sent yet)");
+      }
+      return r;
+    };
+    window.syncCart.__keepLate = true;
+  }
+
   var LOCKED = /order has been locked/i;
   var KEY = "sim.op";
   S.op = null;
