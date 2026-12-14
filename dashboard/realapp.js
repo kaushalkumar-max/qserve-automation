@@ -260,6 +260,13 @@ export function realDriver(frame) {
     let qty = 0, options = 0, amount = 0, found = false;
     // a brand's "Total :" row: options · qty · amount
     cells.forEach((c, i) => { if (/^Total\s*:?$/.test(c) && cells[i + 2] != null) { found = true; options += numOf(cells[i + 1]); qty += numOf(cells[i + 2]); amount += numOf(cells[i + 3] || 0); } });
+    if (found) return { qty, options, amount };
+    // 8.10: the table is tappable labels, not cells - read each "Total :" row by position (options · qty · amount)
+    for (const t of nodes().filter((e) => /^Total\s*:$/.test(label(e)))) {
+      const y = box(t).top;
+      const row = nodes().filter((e) => e !== t && /^[\d,]+(\.\d+)?$/.test(label(e)) && Math.abs(box(e).top - y) < 6).sort((a, b) => box(a).left - box(b).left).map((e) => numOf(label(e)));
+      if (row.length >= 2) { found = true; options += row[0]; qty += row[1]; amount += row[2] || 0; }
+    }
     return found ? { qty, options, amount } : null;
   }
   async function cartTotals() {
@@ -379,9 +386,13 @@ export function realDriver(frame) {
       }
       const shown = total0(); tm("typedB total " + shown + "/" + want);
       if (shown != null && shown !== want) throw new StepFailed(`${option}: ${label(m0)} shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs})`);
-      const add = () => nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
-      const added = () => !sheetOpen() || has(/Added|Saved Successfully|Updated/i) || (add() && /^Update/i.test(label(add())));
-      await tapUntil(add, added, `Add to Cart (${label(m0)})`, 6, 1500).catch(() => {}); tm("addedB open=" + sheetOpen());
+      // tap THIS month's "Add to Cart" only. Once it is added it turns into "Update cart" and the next "Add to Cart" on the
+      // sheet is the next month's - re-finding "the first Add to Cart" on a retry would book that month too (extra pcs).
+      const addEl = nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
+      const updates = () => nodes().filter((e) => /^Update( cart)?$/i.test(label(e))).length;
+      const upd0 = updates();
+      const added = () => !sheetOpen() || updates() > upd0 || !addEl || !addEl.isConnected || !/^Add to cart$/i.test(label(addEl)) || has(/Added|Saved Successfully|Updated/i);
+      await tapUntil(() => (addEl && addEl.isConnected && /^Add to cart$/i.test(label(addEl)) ? addEl : null), added, `Add to Cart (${label(m0)})`, 6, 1500).catch(() => {}); tm("addedB open=" + sheetOpen());
       if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => b.value || "·").join("/")} in the size boxes` +
         (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
@@ -617,7 +628,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       }
       await d.closeToGrid();
     }
-    st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs;
+    st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.bookedOpts = (st.bookedOpts || 0) + booked;
     if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs) · ${trace.slice(-8).join(", ")} · screen: ${d.texts().slice(0, 4).join(" / ").slice(0, 120)}`);
     const issues = trace.filter((t) => /empty sheet/.test(t));
     if (odd.length) issues.push(...odd.map((x) => x + " (odd quantity)"));
@@ -650,7 +661,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         ];
         const hit = ideas.find(([ok]) => ok);
         if (hit && !/are gone/.test(hit[1])) { const was = st.expected; st.expected = t.qty; return { qty: t.qty, options: t.options, amount: t.amount, warning: true, note: `⚠ cart ${t.qty} pcs, not the ${was} first worked out: ${hit[1]}` }; }
-        throw new StepFailed(`cart shows ${t.qty} pcs (read from ${t.how}), expected ${st.expected} = ${st.loginCart || 0} at login + ${booked} booked` +
+        const optsTxt = t.options ? ` in ${t.options} options` : "";
+        const more = t.options && t.qty > t.options && (st.bookedPcs || 0) === (st.bookedOpts || 0) ? ` · ${t.qty - t.options} pcs more than one per option - some options got more than the 1 pc typed` : "";
+        throw new StepFailed(`cart shows ${t.qty} pcs${optsTxt} (read from ${t.how}), expected ${st.expected} = ${st.loginCart || 0} at login + ${booked} booked` + more +
           (server != null ? ` · the server had ${server} pcs before` : "") + (hit ? ` · likely: ${hit[1]}` : ""));
       }); break;
       case "confirm":
