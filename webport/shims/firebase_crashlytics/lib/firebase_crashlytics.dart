@@ -14,6 +14,8 @@ class FirebaseCrashlytics {
 
   Future<void> recordFlutterError(FlutterErrorDetails flutterErrorDetails, {bool fatal = false}) async {
     debugPrint('[web] Flutter error (not sent to Crashlytics): ${flutterErrorDetails.exceptionAsString()}');
+    // minified frames only (main.dart.js:line:col) - mapped back with the private name map
+    debugPrint('[web] stack: ${(flutterErrorDetails.stack?.toString() ?? '').split('\n').take(14).join(' | ')}');
   }
 
   Future<void> recordFlutterFatalError(FlutterErrorDetails flutterErrorDetails) =>
