@@ -32,6 +32,14 @@
   function rememberQ() { try { localStorage.setItem(QKEY, JSON.stringify(S.opq || {})); } catch (e) { } }
   window.opQ = function (opt) { return S.op && S.opq ? S.opq[opt] || null : null; };
   window.opSetQ = function (opt, q) { S.opq = S.opq || {}; if (q) S.opq[opt] = q; else delete S.opq[opt]; rememberQ(); };
+  // a size edited from the Size Wise report (Size at Category / Size at Fit): the same pcs in every month of that option
+  window.opEditSize = function (opt, size, n) {
+    var q = S.op && S.opq && S.opq[opt]; if (!q) return;
+    for (var m in q) q[m][size] = +n || 0;
+    var t = 0; for (var mm in q) for (var k in q[mm]) t += +q[mm][k] || 0;
+    if (!t) delete S.opq[opt];
+    rememberQ();
+  };
   function exactQty(opt) { var q = S.opq && S.opq[opt]; if (!q) return null; var t = 0; for (var m in q) for (var k in q[m]) t += +q[m][k] || 0; return t; }
   // cart totals of an Open Portal line = its exact pieces (a line can hold different pieces per month)
   var prevItemQty = window.itemQty;
@@ -63,12 +71,12 @@
     lines = lines.filter(function (o) { return o.Deleted || (S.opq && S.opq[o.Option]) || (o.SizeWiseRatios || []).some(function (r) { return +r.Ratio > 0; }); });
     lines.forEach(function (o) {
       var ex = S.opq && S.opq[o.Option];
-      if (ex && !o.Deleted) {
+      if (ex) {
         var sizesAll = {}; (o.SizeWiseRatios || []).forEach(function (r) { sizesAll[r.Size] = 1; });
         for (var mm in ex) for (var kk in ex[mm]) sizesAll[kk] = 1;
         Object.keys(ex).forEach(function (m) {
           var q = {}, plants = {};
-          Object.keys(sizesAll).forEach(function (k) { q[k] = +ex[m][k] || 0; plants[k] = ""; });
+          Object.keys(sizesAll).forEach(function (k) { q[k] = o.Deleted ? 0 : +ex[m][k] || 0; plants[k] = ""; });
           products.push({ OfferMonth: m, Option: o.Option, SizeWiseQuantities: q, SizeWisePlants: plants });
         });
         return;

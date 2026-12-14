@@ -686,7 +686,7 @@
         var c = findCart(r.option);
         if (!c) return;
         Object.keys(c.ratios).forEach(function (k) {
-          if (k === r.size) { c.ratios[k] = n == null ? 0 : n; c.dirty = true; done.push(r.option); }
+          if (k === r.size) { c.ratios[k] = n == null ? 0 : n; c.dirty = true; done.push(r.option); if (window.opEditSize) opEditSize(r.option, k, n == null ? 0 : n); }
         });
       });
       saveCartLocal();
