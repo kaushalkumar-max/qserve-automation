@@ -14,4 +14,9 @@ if c:
     print("js_diag: null-check errors carry their stack")
 else:
     print("js_diag: constructor not found")
+# a JS TypeError (null property access) is converted into that error: keep the JS error's own stack
+k = len(re.findall(r'A\.\w+\(a,new A\.%s\(\)\)' % n, js))
+js = re.sub(r'(A\.\w+)\(a,new A\.%s\(\)\)' % n,
+            lambda mm: '%s(a,(function(v){try{v.$stk=String(a&&a.stack||"").split("\\n").slice(0,12).join(" | ")}catch(e){}return v})(new A.%s()))' % (mm.group(1), n), js)
+print("js_diag: %d JS null errors keep their stack" % k)
 open(p, "w").write(js)
