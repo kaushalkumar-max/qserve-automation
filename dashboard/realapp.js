@@ -427,7 +427,18 @@ export function realDriver(frame) {
     const num = nodes().filter((e) => /^\d+$/.test(label(e)) && Math.abs(box(e).top + box(e).height / 2 - y) < 20 && box(e).left > box(m).right)[0];
     return { minus: btns.length > 1 ? btns[0] : null, plus: btns[btns.length - 1] || null, value: num ? +label(num) : null };
   }
-  const monthLabels = () => nodes().filter((e) => MONTHS.includes(label(e))).sort((a, b) => box(a).top - box(b).top);
+  // an offer month is whatever the retailer's season calls it ("July", "Aw26", "SS27-Drop1"...): a text on the sheet with
+  // "-", a number and "+" on its own row to the right. A month name is accepted as before.
+  const NOT_MONTH = /^(Total:?|Add to cart|Update( cart)?|Double Digit|Triple Digit|Option|MRP|WSP|Color|Dismiss|Remark|Save|Saved|See Ratio|Deselect)$/i;
+  function isMonth(e) {
+    const l = label(e);
+    if (!l) return false;
+    if (MONTHS.includes(l)) return true;
+    if (l.length > 24 || /^[\d.₹\s]+$/.test(l) || NOT_MONTH.test(l) || !sheetOpen() || e.querySelector("input")) return false;
+    const r = monthRow(e);
+    return r.value != null && !!r.minus && !!r.plus && r.minus !== r.plus;
+  }
+  const monthLabels = () => nodes().filter(isMonth).sort((a, b) => box(a).top - box(b).top);
   // set the first month to `sets` and every other month to 0 - by reading the number, never by counting taps
   // (8.10 pre-fills the sets from the last booking: blind "+" taps doubled them)
   async function setMonths(sets) {
@@ -443,7 +454,7 @@ export function realDriver(frame) {
     return true;
   }
   function monthPlus() {
-    const m = nodes().find((e) => MONTHS.includes(label(e)));
+    const m = nodes().find(isMonth);
     if (!m) return null;
     const y = box(m).top + box(m).height / 2;
     return tappables().filter((e) => e.getAttribute("role") === "button" && Math.abs(box(e).top + box(e).height / 2 - y) < 20 && box(e).left > box(m).right)
@@ -482,7 +493,7 @@ export function realDriver(frame) {
     // Layout 2 (some retailers): one section per offer month, each with its own size boxes, "Total: N" and "Add to Cart"
     const adds = nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top);
     if (adds.length > 1) {
-      const months = nodes().filter((e) => MONTHS.includes(label(e))).sort((a, b) => box(a).top - box(b).top);
+      const months = nodes().filter((e) => MONTHS.includes(label(e)) || isMonth(e)).sort((a, b) => box(a).top - box(b).top);
       const m0 = months[0], m1 = months[1];
       const inSec = (e) => box(e).top > box(m0).top && (!m1 || box(e).top < box(m1).top);
       const secBoxes = () => sizeBoxes().filter(inSec).sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
