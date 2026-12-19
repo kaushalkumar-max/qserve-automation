@@ -31,3 +31,23 @@ print("| last commit (UTC) | branch | app version | commit | Open Portal library
 print("|---|---|---|---|---|")
 for r in rows:
     print("| " + " | ".join(r) + " |")
+
+# every repository in the project, with its newest branch commit (to spot an app moved to another repo)
+print("\n| repository | newest commit (UTC) | branch | commit |")
+print("|---|---|---|---|")
+for r in get(f"https://dev.azure.com/{ORG}/{PROJ}/_apis/git/repositories?api-version=7.1")["value"]:
+    rb = f"https://dev.azure.com/{ORG}/{PROJ}/_apis/git/repositories/{r['id']}"
+    best = None
+    try:
+        for ref in get(f"{rb}/refs?filter=heads/&api-version=7.1")["value"]:
+            b = ref["name"].replace("refs/heads/", "")
+            try:
+                c = get(f"{rb}/commits?searchCriteria.itemVersion.version={urllib.parse.quote(b)}&searchCriteria.$top=1&api-version=7.1")["value"][0]
+            except Exception:
+                continue
+            k = (c["committer"]["date"][:16].replace("T", " "), b, c["commitId"][:7])
+            if best is None or k > best:
+                best = k
+    except Exception:
+        pass
+    print(f"| {r['name']} | " + (" | ".join(best) if best else "- | - | -") + " |")
