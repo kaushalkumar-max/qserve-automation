@@ -102,8 +102,14 @@ export function realDriver(frame) {
     } catch { return false; }
     await sleep(1200); return true;
   };
-  const navButtons = () => nodes().filter((e) => e.getAttribute("role") === "button" && e.hasAttribute("flt-tappable") && box(e).top > H() * 0.8 && box(e).width < 120)
-    .sort((a, b) => box(a).x - box(b).x);
+  // the bottom bar = the lowest row of small buttons ON SCREEN. A long cart table runs below the screen: its tappable
+  // cells (option counts) used to be taken for tabs, and "Catalogue" then opened a Detailed Brand Report.
+  const navButtons = () => {
+    const c = nodes().filter((e) => e.getAttribute("role") === "button" && e.hasAttribute("flt-tappable") && box(e).top > H() * 0.8 && box(e).width < 120 && box(e).width > 0 && box(e).bottom <= H() + 2 && !/^\d[\d,]*$/.test(label(e)));
+    if (!c.length) return [];
+    const bottom = Math.max(...c.map((e) => box(e).bottom));
+    return c.filter((e) => bottom - box(e).bottom < 14).sort((a, b) => box(a).x - box(b).x);
+  };
 
   async function typeInto(input, value) {
     { const r = box(input); if (r.top < 40 || r.bottom > H() - 10) await reveal(input); }
@@ -245,12 +251,16 @@ export function realDriver(frame) {
     // pages pushed on top (product grid, booking page) have no bottom bar - go back to the tabs
     for (let k = 0; k < 6 && navButtons().length < 5; k++) { await back(); if (navButtons().length < 5 && k >= 2) { try { tapAt(20, 20); } catch { /* */ } await sleep(1000); } }
     if (navButtons().length < 5) await waitFor(() => navButtons().length >= 5 || null, 5000, "the bottom tabs").catch(() => {});
-    for (let attempt = 0; attempt < 4; attempt++) {
-      const n = navButtons();
-      if (n.length < 5) throw new StepFailed(`the bottom tabs are not on screen (screen: ${texts().slice(0, 5).join(" / ").slice(0, 120)})`);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let n = navButtons();
+      // fallback: something else is on top (a pushed page, a sheet, a report opened by mistake) - back out and retry
+      if (n.length < 5) { await back(); await sleep(600); n = navButtons(); }
+      if (n.length < 5) { if (attempt < 5) { await sleep(800); continue; } throw new StepFailed(`the bottom tabs are not on screen (screen: ${texts().slice(0, 5).join(" / ").slice(0, 120)})`); }
       if (attempt % 2 === 0) n[i].click(); else tapEl(n[i]);
       const end = Date.now() + 3000;
       while (Date.now() < end) { if (TAB_SIGN[i]?.()) return; await sleep(200); }
+      // landed somewhere else (no bottom bar now = a page opened instead of the tab): go back before the next try
+      if (navButtons().length < 5) await back();
     }
     if (!TAB_SIGN[i]?.()) throw new StepFailed(`the ${["Home", "Catalogue", "Scan", "Reports", "Cart"][i]} tab did not open`);
   }
