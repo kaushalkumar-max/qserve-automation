@@ -1013,7 +1013,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       try { r = await d.bookOne(b.sizes, b.pcs, b.sets, seen); }
       catch (e) { const code = (d.sheetOpen() && sheetCode()) || tname; await skipOption(code, e, true); seen.add(tkey); seen.add(String(code).split(/\s+/)[0]); idle++; continue; }
       problems.consecutive = 0;
-      trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
+      trace.push(`[${tkey.slice(5, 40)}] ${r.option || "?"}${r.skipped ? (r.inCart ? " in-cart" : " skipped") : ` ${r.pcs} pcs`}${d.find(/Options \(Tap to book\)/) ? " (page ov=" + d.overallQty() + ")" : ""}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
       if (r.option) seen.add(r.option);
       // still on the product's own page ("N Options (Tap to book)"): book its other options from here, one after another,
@@ -1033,13 +1033,14 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         await d.sleep(300);
         const ov1 = d.overallQty(), got = ov0 != null && ov1 != null ? ov1 - ov0 : null;
         if (!r2.skipped && got != null && got !== r2.pcs) { odd.push(`${r2.option}: app counted ${got} pcs, typed ${r2.pcs}`); r2.pcs = got; }
-        trace.push(`${r2.option || next.code}${r2.skipped ? " skipped" : ` ${r2.pcs} pcs`}`);
+        trace.push(`  ${r2.option || next.code}${r2.skipped ? (r2.inCart ? " in-cart" : " skipped") : ` ${r2.pcs} pcs`} ov ${ov0}->${ov1}`);
         if (!r2.skipped) { booked++; pcs += r2.pcs; out.push(r2.option); idle = 0; }
         seen.add(r2.option || next.code);
         if (d.sheetOpen()) { const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(500); }
       }
       await d.closeToGrid();
     }
+    try { globalThis.__lastBook = { trace, out, problems: problems.list, odd }; } catch { /* */ }
     st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.bookedOpts = (st.bookedOpts || 0) + booked;
     if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs) · ${trace.slice(-8).join(", ")} · screen: ${d.texts().slice(0, 4).join(" / ").slice(0, 120)}`);
     const issues = trace.filter((t) => /empty sheet/.test(t));
