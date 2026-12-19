@@ -26,4 +26,4 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-ho5vjsyqr-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-26rfzminw-kaushalkumar-max.vercel.app · dashboard /app
