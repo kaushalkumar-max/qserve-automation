@@ -391,12 +391,13 @@ export function realDriver(frame) {
       const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; if (t) return +label(t).match(/\d+/)[0];
         const tl = nodes().filter((e) => /^Total:?$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return tl ? sheetTotal(tl) : null; };
       tm("layoutB");
-      const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0)));
+      // the month's own Total already equal to what is asked = the pre-filled boxes are right: don't touch them
+      const pre = t0() === n * pcs;
       if (!pre) {
-        // type (clear first): a pre-filled ratio is shown but may not be counted until typed
-        for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
-        // the other sizes may be pre-filled (8.10): set them to 0 so the booking is what the step asks for
+        // change only the boxes that differ (clear first, so "1" + "1" never becomes "11")
+        for (let i = 0; i < n; i++) if (String(secBoxes()[i].value) !== String(pcs)) await typeInto(secBoxes()[i], pcs);
         for (let i = n; i < secBoxes().length; i++) if (+secBoxes()[i].value > 0) await typeInto(secBoxes()[i], 0);
+        if (t0() !== n * pcs) for (let i = 0; i < n; i++) if (secBoxes()[i].value === "") await typeInto(secBoxes()[i], pcs);
       }
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
@@ -426,16 +427,22 @@ export function realDriver(frame) {
     const n = Math.min(sizes, boxes.length);
     // fast path as above: pre-filled boxes that already match, and a Total that agrees (sets are added below)
     tm("layoutA");
-    // boxes already as asked (pre-filled from the last option): only the offer month needs setting
-    const preA = sizeBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0)));
-    if (!preA) {
-      for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
-      for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
-    }
-    tm("typed");
-    let hasMonth = false;
-    hasMonth = await setMonths(sets);
+    // set the offer month FIRST, then look: if the app's Total already equals what the step asks for, the pre-filled
+    // boxes are right - add to cart without touching them. Otherwise change only the boxes that differ.
+    // (a pre-filled box can read empty to the script even when it shows a number, so the Total is the judge)
+    const hasMonth = await setMonths(sets);
     const want = n * pcs * (hasMonth ? sets : 1);
+    await sleep(250);
+    let preT = sheetTotal();
+    for (let k = 0; k < 4 && preT !== want; k++) { await sleep(250); preT = sheetTotal(); }
+    if (preT !== want) {
+      const bx = () => sizeBoxes();
+      for (let i = 0; i < n; i++) if (String(bx()[i].value) !== String(pcs)) await typeInto(bx()[i], pcs);
+      for (let i = n; i < bx().length; i++) if (+bx()[i].value > 0) await typeInto(bx()[i], 0);
+      // boxes that read empty but still count (pre-filled): the Total says so - type those too
+      if (sheetTotal() !== want) for (let i = 0; i < n; i++) if (bx()[i].value === "") await typeInto(bx()[i], pcs);
+    }
+    tm("typed pre=" + (preT === want));
     // the total can lag behind the boxes: wait for it, and type the sizes once more if it still disagrees
     let shown = sheetTotal();
     for (let k = 0; k < 10 && shown != null && shown !== want; k++) { await sleep(300); shown = sheetTotal(); }
