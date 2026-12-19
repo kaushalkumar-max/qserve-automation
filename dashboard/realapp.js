@@ -312,7 +312,9 @@ export function realDriver(frame) {
   async function openBrand(brand) {
     const list = await brands();
     const want = String(brand).toLowerCase();
-    const row = list.find((t) => t.toLowerCase().startsWith(want + " ")) || list.find((t) => t.toLowerCase().startsWith(want));
+    let row = list.find((t) => t.toLowerCase().startsWith(want + " ")) || list.find((t) => t.toLowerCase().startsWith(want));
+    // "Collection" (the simulator's name for the third brand) = the biggest brand that is not Men / Women
+    if (!row && want === "collection") row = list.filter((t) => !/^(mens?|womens?)\b/i.test(t)).sort((a, b) => (+(b.match(/(\d+) options$/) || [])[1] || 0) - (+(a.match(/(\d+) options$/) || [])[1] || 0))[0];
     if (!row) throw new StepFailed(`no "${brand}" brand in this retailer's catalogue (has: ${list.map((t) => t.replace(/ \d+ options$/, "")).join(", ")})`);
     await tapUntil(() => find(row), () => productTiles().length > 0, `the ${row.replace(/ \d+ options$/, "")} brand`, 6, 5000);
     return row.replace(/ \d+ options$/, "");
@@ -652,7 +654,76 @@ export function realDriver(frame) {
     await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
   }
 
-  return { cartOptionQtys, overallQty, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  // ---- Rating / RTB (8.10) ----
+  const gradeButtons = () => nodes().filter((e) => /^[A-J]$/.test(label(e)) && box(e).width >= 50 && box(e).width <= 90 && box(e).height >= 50 && box(e).top > 300)
+    .filter((e, i, a) => a.findIndex((x) => Math.abs(box(x).left - box(e).left) < 4 && Math.abs(box(x).top - box(e).top) < 4) === i)
+    .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
+  const gradeShown = () => { const g = nodes().find((e) => /^Grade:$/.test(label(e))); if (!g) return null; const y = box(g).top;
+    const v = nodes().find((e) => /^[A-J]$/.test(label(e)) && Math.abs(box(e).top - y) < 14 && box(e).left > box(g).right - 2); return v ? label(v) : ""; };
+  async function tapGrade(g) {
+    const el = gradeButtons().find((e) => label(e) === g);
+    if (!el) throw new StepFailed(`no grade ${g} on the sheet (grades: ${gradeButtons().map(label).join(", ") || "none"})`);
+    el.click(); await sleep(500);
+  }
+  async function addFromSheet() {
+    const add = () => nodes().find((e) => /^Add to cart$/i.test(label(e)) && e.hasAttribute("flt-tappable")) || find(/^Add to cart$/i);
+    await tapUntil(add, () => !sheetOpen() || null, "Add to cart", 4, 2500);
+  }
+  async function openDrawer() {
+    for (let k = 0; k < 3 && !has("Navigation menu"); k++) {
+      const b = tappables().filter((e) => box(e).top < 120 && box(e).left < 80 && box(e).width > 0 && box(e).width < 70)[0];
+      if (b) b.click(); else tapAt(28, 80);
+      await sleep(1000);
+    }
+    if (!has("Navigation menu")) throw new StepFailed("the menu did not open");
+  }
+  // the Rating to Qty Conversion page: accordions "Brand: X | Category: Y"; open one -> table Size x grades + Save
+  async function rtbConfigure(brandWord, count, valueOf) {
+    await tab(0); await openDrawer();
+    const item = nodes().find((e) => label(e) === "Rating to Qty Conversion");
+    if (!item) throw new StepFailed('the menu has no "Rating to Qty Conversion" (only RTB retailers have it)');
+    await tapUntil(() => item, () => has(/^\* Fill the size ratio/) || null, "Rating to Qty Conversion", 3, 4000);
+    const heads = () => nodes().filter((e) => /^Brand: .+ \| Category: /.test(label(e)) && e.hasAttribute("flt-tappable"));
+    let brand = null;
+    const all = heads().map(label);
+    const brands = [...new Set(all.map((t) => t.match(/^Brand: (.+?) \|/)[1]))];
+    const w = String(brandWord).toLowerCase();
+    brand = brands.find((x) => x.toLowerCase() === w) || brands.find((x) => x.toLowerCase().startsWith(w)) ||
+      (w === "collection" ? brands.filter((x) => !/^(mens?|womens?)$/i.test(x)).slice(-1)[0] : null);
+    if (!brand) throw new StepFailed(`no ${brandWord} categories on the page (brands: ${brands.join(", ")})`);
+    const cats = all.filter((t) => t.startsWith(`Brand: ${brand} |`)).map((t) => t.split("| Category: ")[1]);
+    const done = {};
+    for (const [ci, cat] of cats.slice(0, count).entries()) {
+      const head = () => heads().find((e) => label(e) === `Brand: ${brand} | Category: ${cat}`);
+      await reveal(head()); head().click(); await sleep(1200);
+      // the open table: its column heads (A B C D) and size rows sit under this header, up to its Save
+      const h = head(); const top = box(h).bottom;
+      const save = nodes().filter((e) => label(e) === "Save" && box(e).top > top).sort((a, b) => box(a).top - box(b).top)[0];
+      if (!save) throw new StepFailed(`${cat}: the table did not open`);
+      const bottom = box(save).top;
+      const colHeads = nodes().filter((e) => /^[A-J]$/.test(label(e)) && box(e).top > top && box(e).top < bottom).sort((a, b) => box(a).left - box(b).left);
+      const grades = [...new Set(colHeads.map(label))];
+      const sizeLabels = nodes().filter((e) => box(e).left < 90 && box(e).top > (colHeads[0] ? box(colHeads[0]).bottom : top) && box(e).top < bottom && label(e) && !/^(Size|Save|Copy Last|Double Digit|Triple Digit)$/.test(label(e)));
+      const inputs = [...D().querySelectorAll("flt-semantics input")].filter((e) => box(e).top > top && box(e).top < bottom);
+      const table = {};
+      for (const sz of sizeLabels) {
+        const y = box(sz).top + box(sz).height / 2, size = label(sz);
+        for (const gh of colHeads) {
+          const g = label(gh), cx = box(gh).left + box(gh).width / 2;
+          const inp = inputs.find((x) => Math.abs(box(x).top + box(x).height / 2 - y) < 22 && box(x).left <= cx && box(x).right >= cx - 4);
+          if (!inp) continue;
+          const v = valueOf(g, grades.indexOf(g), ci);
+          await typeInto(inp, v);
+          (table[g] ||= {})[size] = v;
+        }
+      }
+      if (!Object.keys(table).length) throw new StepFailed(`${cat}: could not find the size boxes of the table`);
+      await reveal(save); save.click(); await sleep(1500);
+      done[`${brand}|${cat}`] = table;
+    }
+    return { brand, done, cats };
+  }
+  return { tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -675,6 +746,112 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const switchTo = (r) => { who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
   const liveQty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
   const st = { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {} };
+
+  // ---- Rating / RTB retailers (the real 8.10 sheets) ----
+  // walk the brand's grid: every tile not seen yet, scrolling down when the screen's tiles are done
+  async function eachTile(brand, want, fn) {
+    await d.openBrand(brand); await d.sleep(800);
+    const seen = new Set(); let done = 0, scrolls = 0, idle = 0;
+    while (done < want && scrolls < 300) {
+      if (!d.productTiles().length) { await d.closeToGrid().catch(() => {}); if (!d.productTiles().length) { await d.openBrand(brand); await d.sleep(800); } }
+      const tile = d.productTiles().find((t) => !seen.has(d.tileName(t)));
+      if (!tile) {
+        const before = d.productTiles().map((t) => d.tileName(t)).join("|"); let moved = false;
+        for (let k = 0; k < 2 && !moved; k++) { d.scrollDown(); await d.sleep(900); moved = d.productTiles().map((t) => d.tileName(t)).join("|") !== before; }
+        scrolls++; if (!moved && ++idle >= 2) break; continue;
+      }
+      idle = 0; const name = d.tileName(tile); seen.add(name);
+      try {
+        await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.gradeButtons().length > 0 || d.sheetOpen() || d.find(/Options \(Tap to book\)/) || null, `product "${name}"`, 3, 5000);
+        if (await fn(name)) done++;
+      } catch (e) { (st.skipped ||= []).push(`${name}: ${String(e.message || e).slice(0, 80)}`); }
+      for (let k = 0; k < 3 && (d.sheetOpen() || d.gradeButtons().length); k++) { const x = d.find("Dismiss"); if (x) x.click(); await d.sleep(600); }
+      await d.closeToGrid().catch(() => {});
+    }
+    return done;
+  }
+  const sheetCode = () => d.texts().find((t) => /^[0-9A-Z]{3,6}-[\w-]{3,}$/.test(t) && !/^(MRP|WSP)/.test(t)) || null;
+  async function rate(b) {
+    st.rated ||= {};
+    let n = 0;
+    const got = await eachTile(b.brand, b.options, async () => {
+      const grades = d.gradeButtons().map(d.label);
+      if (!grades.length) throw new StepFailed("no grade buttons - is this a Rating retailer?");
+      if (d.D().querySelector("flt-semantics input")) throw new StepFailed("the sheet has size boxes - a Rating retailer only grades");
+      const opt = sheetCode() || "?";
+      if (st.rated[opt]) return false;
+      const g = grades[n % grades.length];
+      await d.tapGrade(g);
+      const shown = d.gradeShown();
+      if (shown !== g) throw new StepFailed(`${opt}: tapped ${g}, the sheet shows "Grade: ${shown}"`);
+      await d.addFromSheet();
+      st.rated[opt] = g; n++; return true;
+    });
+    const by = {}; Object.values(st.rated).forEach((g) => { by[g] = (by[g] || 0) + 1; });
+    if (got < b.options) throw new StepFailed(`rated ${got} of ${b.options} options` + (st.skipped?.length ? ` · skipped: ${st.skipped.slice(-3).join("; ")}` : ""));
+    return { rated: got, grades: by, ...(st.skipped?.length ? { warning: true } : {}),
+      note: `${got} options rated · ` + Object.entries(by).map(([g, c]) => `${g}: ${c}`).join(", ") + (st.skipped?.length ? ` · ⚠ ${st.skipped.length} skipped and replaced` : "") };
+  }
+  async function rtbConfig(b) {
+    const r = await d.rtbConfigure(b.brand, b.categories, (g, gi, ci) => gi + 1 + (ci % 3));
+    st.rtbConf = { ...(st.rtbConf || {}), ...r.done };
+    await d.tab(0).catch(() => {});
+    const n = Object.keys(r.done).length;
+    if (n < b.categories) throw new StepFailed(`only ${n} ${r.brand} categories on the page, the test asked for ${b.categories}`);
+    return { categories: n, note: `Saved ${n} ${r.brand} categories: ${Object.keys(r.done).map((k) => k.split("|")[1]).join(", ")} · ratios A=1, B=2, C=3, D=4 (+0/1/2 by category)` };
+  }
+  // book by grade: tap a grade (the sizes fill from the conversion table), set the sets, Add to cart.
+  // An option of a category that is not in the table (Total stays 0) is closed and another one is taken.
+  async function rtbBook(b) {
+    const conf = st.rtbConf || {}; if (!Object.keys(conf).length) throw new StepFailed("fill Rating to Qty Conversion first (rtb_config in this test)");
+    const brand = Object.keys(conf)[0].split("|")[0];
+    st.rtbBooked ||= {}; let n = 0, pcs = 0;
+    const got = await eachTile(brand, b.options, async () => {
+      const grades = d.gradeButtons().map(d.label); if (!grades.length) throw new StepFailed("no grade buttons - is this an RTB retailer?");
+      const opt = sheetCode() || "?"; if (st.rtbBooked[opt]) return false;
+      const g = grades[n % grades.length];
+      await d.tapGrade(g);
+      await d.setMonths(b.sets); await d.sleep(400);
+      const total = d.sheetTotal();
+      const match = Object.entries(conf).find(([, t]) => t[g] && Object.values(t[g]).reduce((a, v) => a + v, 0) * b.sets === total);
+      if (!total || !match) return false;   // a category not in the table: take another option
+      await d.addFromSheet();
+      st.rtbBooked[opt] = { grade: g, ratios: match[1][g], sets: b.sets, qty: total, category: match[0].split("|")[1] };
+      n++; pcs += total; return true;
+    });
+    st.expected += pcs; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.options += got;
+    if (got < b.options) throw new StepFailed(`booked ${got} of ${b.options} options by grade (only options of the categories in the table can be booked)`);
+    const cats = {}; Object.values(st.rtbBooked).forEach((x) => { cats[x.category] = (cats[x.category] || 0) + 1; });
+    return { booked: got, pcs, note: `${got} options booked by grade · ${pcs} pcs · ` + Object.entries(cats).map(([c, k]) => `${c}: ${k}`).join(", ") };
+  }
+  async function ratingPortal() {
+    const want = st.rated || {}; if (!Object.keys(want).length) throw new StepFailed("nothing was rated in this test");
+    let r = null;
+    for (let i = 0; i < 4; i++) { r = await portalAdmin("rating_excel", { retailer: who.code }); if (Object.keys(want).every((o) => r.rows.some((x) => x.option === o))) break; await d.sleep(4000); }
+    const got = Object.fromEntries(r.rows.map((x) => [x.option, x.rating]));
+    const missing = Object.keys(want).filter((o) => !(o in got)), wrong = Object.keys(want).filter((o) => o in got && got[o] !== want[o]);
+    if (missing.length || wrong.length) throw new StepFailed(`rating Excel for ${who.code}: ` + [missing.length ? `${missing.length} rated option(s) missing (${missing.slice(0, 5).join(", ")})` : "",
+      wrong.length ? `${wrong.length} with another grade (${wrong.slice(0, 5).map((o) => `${o}: app ${want[o]}, Excel ${got[o]}`).join("; ")})` : ""].filter(Boolean).join(" · "));
+    return { rows: r.count, note: `Excel has all ${Object.keys(want).length} rated options with the same grades` };
+  }
+  async function rtbPortal() {
+    const want = st.rtbBooked || {}; if (!Object.keys(want).length) throw new StepFailed("nothing was booked by grade in this test");
+    const r = await portalAdmin("rtb_dump", { retailer: who.code, since: st.rtbSyncedAt || 0 });
+    const rows = r.rows || [], problems = [];
+    for (const [opt, x] of Object.entries(want)) {
+      const mine = rows.filter((y) => y.option === opt);
+      if (!mine.length) { problems.push(`${opt} not in the dump`); continue; }
+      for (const [sz, ratio] of Object.entries(x.ratios)) {
+        const row = mine.find((y) => y.size === sz);
+        if (!row) { problems.push(`${opt} ${sz} missing`); continue; }
+        if (row.ratio !== ratio || row.rating !== x.grade || row.sets !== x.sets || row.quantity !== ratio * x.sets)
+          problems.push(`${opt} ${sz}: dump ${row.ratio}/${row.rating}/${row.sets}/${row.quantity}, app ${ratio}/${x.grade}/${x.sets}/${ratio * x.sets}`);
+      }
+    }
+    if (problems.length && r.fresh) throw new StepFailed(`NSM wise RTB Dump (${r.dump_at}): ${problems.length} problem(s) - ${problems.slice(0, 5).join(" · ")}`);
+    if (problems.length) return { warning: true, note: `⚠ the RTB dump is from ${r.dump_at}, before this booking - the portal allows one request an hour; run again after ${r.next_request_at}` };
+    return { rows: r.count, note: `NSM wise RTB Dump (${r.requested ? "requested now" : "latest"}, ${r.dump_at}): all ${Object.keys(want).length} options, every size with the same ratio, grade, sets` };
+  }
 
   async function book(b) {
     const brand = await d.openBrand(b.brand);
@@ -777,13 +954,18 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
-  const IN_APP = new Set(["book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout"]);
+  const IN_APP = new Set(["book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
     switch (b.type) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
+      case "rate": await step(name, () => rate(b)); break;
+      case "rtb_config": await step(name, () => rtbConfig(b)); break;
+      case "rtb_book": await step(name, () => rtbBook(b)); break;
+      case "rating_portal": await step(name, () => ratingPortal()); break;
+      case "rtb_portal": await step(name, () => rtbPortal()); break;
       case "check_cart": await step(name, async () => {
         // not a blind compare: re-read once, then test the explanations a person would think of
         let t = await d.cartTotals();
@@ -826,7 +1008,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         });
         if (b.type === "confirm") await step(second, () => d.logoutAfterSubmit());
         else await d.logoutAfterSubmit();
-        st.loggedIn = false; st.expected = 0; st.options = 0; break;
+        st.loggedIn = false; st.expected = 0; st.options = 0; st.rtbSyncedAt = Date.now() - 5000; break;
       }
       case "remove": await step(name, async () => {
         const want = +b.count || 0;
