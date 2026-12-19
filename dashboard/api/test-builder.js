@@ -73,8 +73,8 @@ unless the user gives one. "For retailer X" = use_retailer X first; "new retaile
 set_wsp_slot as the report needs, then login.
 qps_check {scheme, levels}  - open the QPS report and check the card(s) against the live schemes: levels reached, level
                              count, current quantity/value. scheme "" = every scheme; levels -1 = work it out (use -1).
-qps_reach {scheme}         - read the scheme(s) live, book just enough of its products to unlock the next level, and check
-                             the report moved up exactly one level. scheme "" = every scheme that has products.
+qps_reach {scheme}         - read the scheme(s) live and book its products level by level until EVERY level is unlocked,
+                             checking the report after each level. scheme "" = every scheme.
 growth_check {brand, category, expect}
                            - Target vs Booking report: Growth % for that brand/category = (booked qty × MRP − last year's
                              value) ÷ last year's value × 100; expect = a fixed % to check too, or "work it out".
