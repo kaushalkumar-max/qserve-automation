@@ -8,6 +8,9 @@
 //   upload_status    - the upload log on a Data Upload page (Prelim... / Insertion...) for a file we uploaded
 //   order_status     - the retailer's order on its ASM's Retailer Status page (1 venue / 2 open portal / 3 post venue)
 //   open_portal      - OPEN PORTAL on that page: the venue order becomes "Open for Post Venue Booking"
+//   rating_excel     - Manage Retailers > the Rating retailer's Excel (Option Wise Ratings): its rated options, read
+//   rtb_dump         - Dashboard > Dump Downloads > Download (NSM level) > NSM wise RTB Dump: Request (once an hour),
+//                      then download every NSM's file and keep this retailer's rows
 const zlib = require("zlib");
 const BASE = "https://debug.qartsolutions.com";
 const TYPES = { booking: 1, rating: 2, mf: 3, mfstore: 4, mfebo: 5, rtb: 6 };
@@ -348,6 +351,97 @@ async function copy(s, b) {
     multiply: kind === "ratings" ? null : Math.min(4, Math.max(1, Math.round(+b.multiply) || 1)) };
 }
 
+// ---- a minimal .xlsx reader (first sheet; shared and inline strings) -> array of row objects keyed by the header ----
+function readXlsx(buf) {
+  const files = {};
+  let eo = buf.length - 22; while (eo >= 0 && buf.readUInt32LE(eo) !== 0x06054b50) eo--;
+  if (eo < 0) throw new Error("not an Excel file");
+  const n = buf.readUInt16LE(eo + 10); let p = buf.readUInt32LE(eo + 16);
+  for (let i = 0; i < n; i++) {
+    const m = buf.readUInt16LE(p + 10), cs = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
+    files[buf.slice(p + 46, p + 46 + nl).toString("utf8")] = { m, cs, lo }; p += 46 + nl + el + cl;
+  }
+  const get = (name) => {
+    const f = files[name]; if (!f) return "";
+    const lnl = buf.readUInt16LE(f.lo + 26), lel = buf.readUInt16LE(f.lo + 28);
+    const data = buf.slice(f.lo + 30 + lnl + lel, f.lo + 30 + lnl + lel + f.cs);
+    return (f.m === 0 ? data : zlib.inflateRawSync(data)).toString("utf8");
+  };
+  const unx = (t) => decode(String(t).replace(/<[^>]+>/g, ""));
+  const strs = [...get("xl/sharedStrings.xml").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => unx(m[1]));
+  const sheet = Object.keys(files).filter((k) => /^xl\/worksheets\/sheet\d+\.xml$/.test(k)).sort()[0];
+  const rows = {};
+  for (const m of get(sheet).matchAll(/<c ([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    const a = m[1], inner = m[2] || "", r = a.match(/r="([A-Z]+)(\d+)"/); if (!r) continue;
+    const t = (a.match(/t="(\w+)"/) || [])[1]; let v = (inner.match(/<v>([^<]*)<\/v>/) || [])[1];
+    if (t === "s") v = strs[+v]; else if (t === "inlineStr") v = unx(inner); else if (v != null) v = decode(v);
+    (rows[+r[2]] ||= {})[r[1]] = v;
+  }
+  const nums = Object.keys(rows).map(Number).sort((a, b) => a - b);
+  if (!nums.length) return [];
+  const head = rows[nums[0]], cols = Object.keys(head);
+  return nums.slice(1).map((k) => Object.fromEntries(cols.map((c) => [String(head[c]).trim(), rows[k][c] ?? ""])));
+}
+const pick = (row, ...names) => { for (const n of names) { const k = Object.keys(row).find((x) => norm(x) === norm(n)); if (k && row[k] !== "") return row[k]; } return ""; };
+
+async function ratingExcel(s, b) {
+  const r = await findRetailer(s, b.retailer);
+  if (!r) throw new Error(`Retailer ${b.retailer} not found in Manage Retailers`);
+  const res = await s.go(`/Reports/DumpReports/OptionWiseRatingsForMSF?retailerCode=${encodeURIComponent(r.code)}`);
+  const type = res.headers.get("content-type") || "";
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (!res.ok || /text\/html/i.test(type)) throw new Error(`The portal gave no rating Excel for ${r.code}: ${pageMessage(buf.toString("utf8")).slice(0, 160)}`);
+  const rows = readXlsx(buf);
+  const head = rows.length ? Object.keys(rows[0]) : [];
+  const lines = rows.map((x) => ({ option: String(pick(x, "Option", "Option Name", "Article")).trim(), rating: String(pick(x, "Rating", "Grade", "Ratings")).trim(),
+    retailer: String(pick(x, "Retailer Code", "RetailerCode")).trim(), brand: pick(x, "Brand"), category: pick(x, "Category") }))
+    .filter((x) => x.option && (!x.retailer || x.retailer === r.code));
+  return { retailer: r.code, type: TYPE_NAME[r.type_id] || "", columns: head, rows: lines, count: lines.length };
+}
+
+async function rtbDump(s, b) {
+  const r = await findRetailer(s, b.retailer);
+  if (!r) throw new Error(`Retailer ${b.retailer} not found in Manage Retailers`);
+  const P = "/Reports/DumpNSM/";
+  const when = (d) => { const m = String(d || "").match(/\/Date\((\d+)\)\//); return m ? +m[1] : Date.parse(d) || 0; };
+  const latest = async () => {
+    const list = await s.json(P + "GetDump");
+    return (list || []).map((x) => x && x.NSMWiseRTBDumpDataLog).filter((x) => x && x.FileName && x.FileName !== "null")
+      .map((x) => ({ nsm: x.Name, file: x.FileName, at: when(x.UpdateDateValue) || Date.parse(x.UpdateDate) || 0, label: x.UpdateDate }));
+  };
+  const details = await s.json(P + "RequestDetails");
+  const log = details && details.NSMWiseRTBDumpDataLog;
+  const lastReq = log ? (when(log.UpdateDateValue) || Date.parse(log.UpdateDate) || 0) : 0;
+  const since = +b.since || 0;
+  let requested = false, nextAt = lastReq ? lastReq + 60 * 60 * 1000 : 0, note = "";
+  if (!lastReq || Date.now() >= nextAt) {
+    await s.go(P + "RequestDump?DumpType=NSMWiseRTB", { headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } });
+    requested = true; const t0 = Date.now(); nextAt = t0 + 60 * 60 * 1000;
+    for (let i = 0; i < 30; i++) {   // the files are written in a few seconds
+      const l = await latest();
+      if (l.length && l.every((x) => x.at >= t0 - 5000)) break;
+      await new Promise((ok) => setTimeout(ok, 2000));
+    }
+  } else note = `the portal allows one RTB dump request an hour - the last one was ${new Date(lastReq).toISOString()}, next at ${new Date(nextAt).toISOString()}`;
+  const files = await latest();
+  if (!files.length) throw new Error("No NSM wise RTB Dump file on the portal yet");
+  const rows = [], used = [];
+  for (const f of files) {
+    await s.go(P + "Download?filename=" + encodeURIComponent(f.file), { headers: { "X-Requested-With": "XMLHttpRequest" } });
+    const res = await s.go(P + "GetFile?filename=" + encodeURIComponent(f.file));
+    const buf = Buffer.from(await res.arrayBuffer());
+    let data = []; try { data = readXlsx(buf); } catch { continue; }
+    const mine = data.filter((x) => String(pick(x, "Retailer Code", "RetailerCode")).trim() === r.code);
+    used.push({ nsm: f.nsm, at: new Date(f.at).toISOString(), rows: data.length, retailer_rows: mine.length });
+    for (const x of mine) rows.push({ option: String(pick(x, "Option")).trim(), size: String(pick(x, "Size")).trim(), ratio: +pick(x, "Size Ratio") || 0,
+      rating: String(pick(x, "Rating")).trim(), sets: +pick(x, "Sets") || 0, quantity: +pick(x, "Quantity") || 0, delivery: String(pick(x, "Delivery")).trim(),
+      category: pick(x, "Category"), brand: pick(x, "Brand"), last_sync: pick(x, "Last Sync Time") });
+  }
+  const dumpAt = Math.max(...files.map((f) => f.at));
+  return { retailer: r.code, requested, dump_at: new Date(dumpAt).toISOString(), fresh: !since || dumpAt >= since, next_request_at: new Date(nextAt).toISOString(),
+    note, files: used, rows, count: rows.length };
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -368,6 +462,8 @@ module.exports = async (req, res) => {
     else if (b.action === "upload_status") out = await uploadStatus(s, b);
     else if (b.action === "order_status") out = await orderStatus(s, b);
     else if (b.action === "open_portal") out = await openPortal(s, b);
+    else if (b.action === "rating_excel") out = await ratingExcel(s, b);
+    else if (b.action === "rtb_dump") out = await rtbDump(s, b);
     else throw new Error("Unknown action");
     s.logout();
     if (out && "type_id" in out) delete out.type_id;

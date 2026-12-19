@@ -16,9 +16,14 @@
   if (typeof S === "undefined" || !window.qapp || !qapp._int) return;
   var I = qapp._int(), B = I.B, e = I.e, q = I.q;
   function rt() { return S.session ? +S.session.RetailerType : 0; }
+  // the grades the real 8.10 app shows: a Rating retailer gets the portal's rating list (Config.ConfigRatings, e.g.
+  // A-F), an RTB retailer the session's DynamicRatings (e.g. A-D, the columns of its conversion table)
   function grades() {
-    var g = (S.session && ((S.session.DynamicRatings && S.session.DynamicRatings.length) ? S.session.DynamicRatings : S.session.RatingClusters)) || [];
-    return g.map(function (x) { return typeof x === "string" ? x : (x && (x.Rating || x.Name || x.Value)) || ""; }).filter(Boolean);
+    var s = S.session || {}, cr = ((s.Config || {}).ConfigRatings || []).filter(function (r) { return r && r.Rating; })
+      .sort(function (a, b) { return (+a.RatingOrder || 0) - (+b.RatingOrder || 0); }).map(function (r) { return String(r.Rating); });
+    var dyn = (s.DynamicRatings && s.DynamicRatings.length ? s.DynamicRatings : s.RatingClusters) || [];
+    dyn = dyn.map(function (x) { return typeof x === "string" ? x : (x && (x.Rating || x.Name || x.Value)) || ""; }).filter(Boolean);
+    return rt() === 2 ? (cr.length ? cr : dyn) : (dyn.length ? dyn : cr.slice(0, 4));
   }
   // ---- RTB conversion tables, kept on the phone per retailer: { "Brand|Category": { grade: { size: n } } } ----
   function confKey() { return "qapp.rtb." + (S.session ? S.session.RetailerCode : ""); }
@@ -84,7 +89,7 @@
     },
     seeRatio: function () {
       var p = I.prod(); if (!p) return;
-      var t = confAll()[catKey(p)], gs = grades().slice(0, 4), sizes = I.sizesOf(p).map(function (s) { return s.size; });
+      var t = confAll()[catKey(p)], gs = grades(), sizes = I.sizesOf(p).map(function (s) { return s.size; });
       if (!t) { I.dialog("Ratio", "No ratio saved for " + e(p.Brand + " | " + p.Category) + " in Rating to Qty Conversion.", [["OK", null]]); return; }
       I.dialog(e(p.Brand + " | " + p.Category), '<table class="qr-tbl"><tr><th>Size</th>' + gs.map(function (g) { return "<th>" + e(g) + "</th>"; }).join("") + "</tr>" +
         sizes.map(function (s) { return "<tr><td>" + e(s) + "</td>" + gs.map(function (g) { return "<td>" + (+((t[g] || {})[s]) || 0) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>", [["OK", null]]);
@@ -109,7 +114,7 @@
       if (!src) { var ks = Object.keys(all).filter(function (x) { return x !== k; }); src = ks.length ? all[ks[ks.length - 1]] : null; }
       if (!src) { I.dialog("", "Nothing saved yet to copy.", [["OK", null]]); return; }
       var cat = catList().filter(function (c) { return c.key === k; })[0], out = {};
-      grades().slice(0, 4).forEach(function (g) {
+      grades().forEach(function (g) {
         out[g] = {}; var row = src[g] || {}, vals = Object.keys(row).map(function (s) { return +row[s] || 0; });
         (cat ? cat.sizes : []).forEach(function (s, i) { out[g][s] = row[s] != null ? +row[s] || 0 : (vals.length ? vals[Math.min(i, vals.length - 1)] : 0); });
       });
@@ -173,7 +178,7 @@
       '<div class="qa-sheet qrt-sheet" id="qaSheet"><div class="qa-handle"></div><div class="qa-sheet-in">' + top(p) +
       '<div class="qrt-acts"><span style="flex:1"></span><button class="qrt-btn" id="qrtSeeRatio" onclick="qrate.seeRatio()">See Ratio ⓘ</button>' +
       '<button class="qrt-btn" id="qrtDeselect" onclick="qrate.deselect()">⊘ Deselect</button></div>' +
-      gradeGrid(grades().slice(0, 4)) +
+      gradeGrid(grades()) +
       '<div class="qa-digits"><button id="qaDouble" class="' + (B.dbl ? "on" : "") + '" onclick="qapp.digit(2)">Double Digit</button>' +
       '<button id="qaTriple" class="' + (B.tri ? "on" : "") + '" onclick="qapp.digit(3)">Triple Digit</button></div>' +
       '<div class="qa-sizes">' + sizes + '</div>' +
@@ -186,7 +191,7 @@
 
   /* ---------------- Rating to Qty Conversion Config ---------------- */
   function vConf() {
-    var gs = grades().slice(0, 4), all = confAll(), saved = Object.keys(all).length;
+    var gs = grades(), all = confAll(), saved = Object.keys(all).length;
     var list = catList().map(function (c) {
       var open = !!C.open[c.key], t = C.edit[c.key] || all[c.key] || {};
       var body = "";
@@ -262,7 +267,7 @@
     ".qrt-acts{display:flex;gap:8px;padding:14px 20px 4px}.qrt-btn{border:1px solid #ccc;background:#fff;border-radius:6px;padding:8px 12px;font:500 13px 'Nunito Sans',sans-serif;color:#333;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.15)}" +
     ".qrt-grades{display:grid;grid-template-columns:repeat(3,68px);justify-content:center;gap:20px 30px;padding:16px 0 20px}" +
     ".qrt-g{width:68px;height:68px;border-radius:6px;border:1px solid #ddd;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,.2);font:500 16px 'Nunito Sans',sans-serif;color:#333;cursor:pointer}" +
-    ".qrt-g.on{background:" + I.SUB + ";border-color:" + I.SUB + ";color:" + I.PRIMARY + ";font-weight:700}" +
+    ".qrt-g:nth-child(4):last-child{grid-column:2}.qrt-g.on{background:" + I.SUB + ";border-color:" + I.SUB + ";color:" + I.PRIMARY + ";font-weight:700}" +
     ".qrt-gb b{font-size:16px}.qrt-title{font-style:italic;flex:1}" +
     ".qrt-conf{background:#fff;padding:0 12px}.qrt-hint{font-size:12px;color:#333;padding:10px 0 8px}" +
     ".qrt-acc{border-radius:4px;box-shadow:0 1px 3px rgba(0,0,0,.25);margin:0 0 6px;background:#fff}.qrt-ah{display:flex;align-items:center;justify-content:space-between;padding:16px 12px;font-size:14px;color:#333;cursor:pointer;min-height:26px}" +

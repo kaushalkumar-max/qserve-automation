@@ -614,6 +614,16 @@ export const BLOCKS = {
   // The next login is refused "order locked" and the app switches to the Open Portal calls (sim-openportal.js).
   open_portal: { label: "Portal: make the retailer Open Portal (ASM page → OPEN PORTAL → Agree)", params: {} },
   op_check: { label: "Open Portal: check the order status", params: { expect: choice(["Open", "Submitted"], "Open", "expected") } },
+  // Rating and RTB retailers (8.10): a Rating retailer only grades options; an RTB retailer fills its Rating to Qty
+  // Conversion table (menu) and books by grade, the grade filling the sizes
+  rate: { label: "Rating retailer: rate options (grades in turn)", params: {
+    brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "all"), options: int(1, 300, 50, "options") } },
+  rtb_config: { label: "RTB: fill Rating to Qty Conversion for categories and Save", params: {
+    brand: { type: "brand", default: "Collection", label: "brand" }, categories: int(1, 20, 4, "categories") } },
+  rtb_book: { label: "RTB: book options by grade (grade fills the sizes, + sets)", params: {
+    options: int(1, 300, 25, "options"), sets: int(1, 20, 1, "sets") } },
+  rating_portal: { label: "Portal: the retailer's rating Excel has every rated option", params: {} },
+  rtb_portal: { label: "Portal: NSM wise RTB Dump has this retailer's RTB lines", params: {} },
 };
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
@@ -639,6 +649,11 @@ export function blockSteps(b) {
     case "set_last_year": return [`Portal: last year ${b.brand} ${b.category} = ${b.ly_qty} pcs${b.ly_value && !/mrp/i.test(b.ly_value) ? `, ₹${b.ly_value}` : ""}`];
     case "set_wsp_slot": return [`Portal: set this retailer's WSP slot to ${b.slot}`];
     case "qps_check": return [`App: QPS report - ${b.scheme || "every scheme"} ${b.levels >= 0 ? `shows ${pl(b.levels, "level")} reached` : "shows the right level"}`];
+    case "rate": return [`Rate ${pl(b.options, "option")} - ${b.brand}${b.category && !/^all$/i.test(b.category) ? ` ${b.category}` : ""} (grades in turn)`];
+    case "rtb_config": return [`RTB: Rating to Qty Conversion - fill and Save ${pl(b.categories, "category")} of ${b.brand}`];
+    case "rtb_book": return [`RTB: book ${pl(b.options, "option")} by grade (grade fills the sizes, +${b.sets} set)`];
+    case "rating_portal": return ["Portal: rating Excel (Manage Retailers) has every rated option and grade"];
+    case "rtb_portal": return ["Portal: Dump Downloads > NSM wise RTB Dump has this retailer's lines"];
     case "qps_reach": return [`App: QPS - book enough to unlock every level of ${b.scheme || "every scheme"} (live from Manage QPS), checking each`];
     case "growth_check": return [`App: Growth % for ${b.brand} ${b.category} is right${b.expect !== "" && b.expect != null ? ` (${b.expect}%)` : ""}`];
     case "wsp_check": return [`App: WSP report matches the retailer's WSP${b.pct ? ` (${b.pct}% of MRP)` : ""}`];
@@ -706,6 +721,148 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
   const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
   const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
+
+  // ---- Rating / RTB retailers (sim-rating.js screens) ----
+  const QR = () => W().qrate;
+  function needType(t, what) {
+    const rt = +(W().S?.session?.RetailerType || 0);
+    if (rt !== t) throw new StepFailed(`${what} needs a ${t === 2 ? "Rating" : "RTB"} retailer - this one is ${({ 1: "Booking", 2: "Rating", 6: "RTB" })[rt] || "type " + rt}`);
+  }
+  // rate N options of a brand (category): open each, tap a grade (A, B, C ... in turn), Add to cart
+  async function rate(b) {
+    needType(2, "Rating");
+    await d.openBrand(b.brand);
+    const cat = b.category && !/^all$/i.test(b.category) ? b.category.trim() : null;
+    const grades = QR().grades(); if (!grades.length) throw new StepFailed("this retailer has no grades (Config Ratings)");
+    const prodOf = (o) => W().S.prodByOption[o] || null;
+    st.rated ||= {};
+    let i = 0, n = 0, problems = [];
+    while (n < b.options) {
+      let list = cards();
+      while (list.length <= i) { const more = d.one(".loadmore"); if (!more || !d.visible(more)) break; more.click(); await d.sleep(150); list = cards(); }
+      const card = list[i++]; if (!card) break;
+      const opt = optionOf(card), p = prodOf(opt);
+      if (!p || (cat && String(p.Category).trim() !== cat) || W().findCart?.(opt)) continue;
+      const g = grades[n % grades.length];
+      card.click(); await d.waitFor(() => d.one(".qrt-grades") || null, 15000, "the grade sheet");
+      if (d.one(".qa-size input")) throw new StepFailed(`${opt}: the Rating sheet shows size boxes - a Rating retailer only grades`);
+      const btn = d.one(`.qrt-g[data-grade="${g}"]`);
+      if (!btn) { problems.push(`${opt}: no grade ${g}`); await d.sleep(100); W().qapp.closeSheet(); continue; }
+      btn.click(); await d.sleep(120);
+      const shown = (d.one("#qrtGrade")?.innerText || "").trim();
+      if (shown !== g) throw new StepFailed(`${opt}: tapped grade ${g}, the sheet shows "Grade: ${shown}"`);
+      d.one("#qaAdd").click(); await d.sleep(250);
+      const line = W().findCart(opt);
+      if (!line || line.rating !== g) throw new StepFailed(`${opt}: rated ${g} but the cart has ${line ? `"${line.rating}"` : "no line"}`);
+      st.rated[opt] = g; n++;
+      if (!cards().length) { await d.openBrand(b.brand); }
+    }
+    if (n < b.options) throw new StepFailed(`rated only ${n} of ${b.options} ${b.brand}${cat ? " " + cat : ""} options - no more unrated options`);
+    const by = {}; Object.values(st.rated).forEach((g) => { by[g] = (by[g] || 0) + 1; });
+    return { rated: n, grades: by, note: `${n} options rated · ` + Object.entries(by).map(([g, c]) => `${g}: ${c}`).join(", ") + (problems.length ? ` · ⚠ ${problems.slice(0, 3).join("; ")}` : "") };
+  }
+  // Rating to Qty Conversion: fill the first N categories of a brand (size ratio per grade) and Save each
+  async function rtbConfig(b) {
+    needType(6, "Rating to Qty Conversion");
+    W().qapp.drawer(true); await d.sleep(300);
+    const item = d.all(".qa-drawer button").find((x) => /Rating to Qty Conversion/.test(x.innerText));
+    if (!item) throw new StepFailed('the menu has no "Rating to Qty Conversion"');
+    item.click(); await d.waitFor(() => d.one(".qrt-conf") || null, 10000, "the Rating to Qty Conversion page");
+    const brandName = d.brandName(b.brand);
+    const accs = d.all(".qrt-acc").filter((a) => a.getAttribute("data-key").startsWith((brandName || b.brand) + "|"));
+    if (!accs.length) throw new StepFailed(`no ${b.brand} categories on the Rating to Qty Conversion page`);
+    const grades = QR().grades(), done = [];
+    st.rtbConf ||= {};
+    for (const [ci, acc] of accs.slice(0, b.categories).entries()) {
+      const key = acc.getAttribute("data-key");
+      if (!acc.classList.contains("open")) { d.one(`.qrt-acc[data-key="${CSS.escape(key)}"] .qrt-ah`).click(); await d.sleep(250); }
+      const cells = d.all(`.qrt-cell[data-key="${CSS.escape(key)}"]`);
+      if (!cells.length) throw new StepFailed(`${key}: the table has no size boxes`);
+      const table = {};
+      for (const el of cells) {
+        const g = el.getAttribute("data-grade"), sz = el.getAttribute("data-size");
+        const v = grades.indexOf(g) + 1 + (ci % 3);       // A=1, B=2 ... shifted per category so every category differs
+        el.value = String(v); el.dispatchEvent(new (W().Event)("input", { bubbles: true }));
+        (table[g] ||= {})[sz] = v;
+      }
+      d.one(`.qrt-acc[data-key="${CSS.escape(key)}"] .qrt-save`).click(); await d.sleep(300);
+      const saved = QR().conf()[key];
+      const bad = Object.keys(table).find((g) => Object.keys(table[g]).some((sz) => +((saved || {})[g] || {})[sz] !== table[g][sz]));
+      if (!saved || bad) throw new StepFailed(`${key}: Save did not keep the table${bad ? ` (grade ${bad})` : ""}`);
+      st.rtbConf[key] = table; done.push(`${key.split("|")[1]} (${Object.keys(table[grades[0]] || {}).length} sizes)`);
+    }
+    W().go("home"); await d.sleep(300);
+    if (done.length < b.categories) throw new StepFailed(`only ${done.length} ${b.brand} categories on the page, the test asked for ${b.categories}`);
+    return { categories: done.length, note: `Saved ${done.length} categories: ${done.join(", ")} · ratios A=1, B=2, C=3, D=4 (+0/1/2 by category)` };
+  }
+  // book options of the configured categories by grade: tap a grade (fills the sizes from the table), + sets, Add to cart
+  async function rtbBook(b) {
+    needType(6, "RTB booking");
+    const conf = QR().conf(), keys = Object.keys(conf);
+    if (!keys.length) throw new StepFailed("nothing in Rating to Qty Conversion yet - fill it first (rtb_config)");
+    const grades = QR().grades(), S0 = W().S;
+    const pool = S0.products.filter((p) => conf[`${String(p.Brand).trim()}|${String(p.Category).trim()}`] && !W().findCart(p.Option) && p.Deactivated !== true);
+    if (!pool.length) throw new StepFailed("no unbooked options in the configured categories");
+    st.rtbBooked ||= {};
+    // spread over the configured categories
+    const byCat = {}; pool.forEach((p) => { (byCat[`${p.Brand}|${p.Category}`] ||= []).push(p); });
+    const order = []; for (let k = 0; order.length < b.options && k < 400; k++) for (const c of Object.keys(byCat)) if (byCat[c][k] && order.length < b.options) order.push(byCat[c][k]);
+    let n = 0, pcs = 0;
+    for (const p of order) {
+      const key = `${String(p.Brand).trim()}|${String(p.Category).trim()}`, g = grades[n % grades.length], t = conf[key][g] || {};
+      W().openDetail(p.Option); await d.waitFor(() => d.one(".qrt-grades") || null, 15000, "the RTB sheet");
+      d.one(`.qrt-g[data-grade="${g}"]`).click(); await d.sleep(150);
+      const sizes = d.all(".qa-size input:not([disabled])").map((x) => ({ size: x.getAttribute("data-size"), v: +x.value || 0 }));
+      const wrong = sizes.find((x) => x.v !== (+t[x.size] || 0));
+      if (wrong) throw new StepFailed(`${p.Option}: grade ${g} filled ${wrong.size} = ${wrong.v}, the conversion table says ${+t[wrong.size] || 0}`);
+      for (let k = 0; k < b.sets; k++) { d.one(".qa-mplus").click(); await d.sleep(60); }
+      const ratioSum = sizes.reduce((a, x) => a + x.v, 0), want = ratioSum * b.sets;
+      const shown = +(d.one("#qaTotal")?.innerText || 0);
+      if (shown !== want) throw new StepFailed(`${p.Option}: the sheet's Total is ${shown}, expected ${want} (${ratioSum} × ${b.sets} set)`);
+      d.one("#qaAdd").click(); await d.sleep(300);
+      const line = W().findCart(p.Option);
+      if (!line || line.rating !== g || W().itemQty(line) !== want) throw new StepFailed(`${p.Option}: the cart line is ${line ? `grade "${line.rating}", ${W().itemQty(line)} pcs` : "missing"} - expected grade ${g}, ${want} pcs`);
+      const month = Object.keys(line.months).find((m) => line.months[m] > 0);
+      st.rtbBooked[p.Option] = { grade: g, ratios: Object.fromEntries(sizes.filter((x) => x.v).map((x) => [x.size, x.v])), sets: b.sets, month, qty: want };
+      n++; pcs += want;
+      if (d.one("#qaSheet")) W().qapp.closeSheet();
+    }
+    W().go("home"); await d.sleep(200);
+    st.expected = (st.expected || 0) + pcs;
+    return { booked: n, pcs, note: `${n} options booked by grade · ${pcs} pcs · ` + grades.map((g) => `${g}: ${Object.values(st.rtbBooked).filter((x) => x.grade === g).length}`).join(", ") };
+  }
+  async function ratingPortal() {
+    const want = st.rated || {};
+    if (!Object.keys(want).length) throw new StepFailed("nothing was rated in this test");
+    let r = null;
+    for (let i = 0; i < 4; i++) { r = await portalAdmin("rating_excel", { retailer: who.code }); if (Object.keys(want).every((o) => r.rows.some((x) => x.option === o))) break; await d.sleep(4000); }
+    const got = Object.fromEntries(r.rows.map((x) => [x.option, x.rating]));
+    const missing = Object.keys(want).filter((o) => !(o in got)), wrong = Object.keys(want).filter((o) => o in got && got[o] !== want[o]);
+    const extra = Object.keys(got).filter((o) => !(o in want) && got[o]);
+    if (missing.length || wrong.length) throw new StepFailed(`rating Excel for ${who.code}: ` + [missing.length ? `${missing.length} rated option(s) missing (${missing.slice(0, 5).join(", ")})` : "",
+      wrong.length ? `${wrong.length} with another grade (${wrong.slice(0, 5).map((o) => `${o}: app ${want[o]}, Excel ${got[o]}`).join("; ")})` : ""].filter(Boolean).join(" · ") + ` · columns: ${r.columns.join(", ")}`);
+    return { rows: r.count, note: `Excel has all ${Object.keys(want).length} rated options with the same grades` + (extra.length ? ` · ⚠ ${extra.length} more rated option(s) from before` : "") };
+  }
+  async function rtbPortal() {
+    const want = st.rtbBooked || {};
+    if (!Object.keys(want).length) throw new StepFailed("nothing was booked by grade in this test");
+    const r = await portalAdmin("rtb_dump", { retailer: who.code, since: st.rtbSyncedAt || 0 });
+    const rows = r.rows || [], problems = [];
+    for (const [opt, x] of Object.entries(want)) {
+      const mine = rows.filter((y) => y.option === opt);
+      if (!mine.length) { problems.push(`${opt} not in the dump`); continue; }
+      for (const [sz, ratio] of Object.entries(x.ratios)) {
+        const row = mine.find((y) => y.size === sz);
+        if (!row) { problems.push(`${opt} ${sz} missing`); continue; }
+        if (row.ratio !== ratio || row.rating !== x.grade || row.sets !== x.sets || row.quantity !== ratio * x.sets)
+          problems.push(`${opt} ${sz}: dump ratio ${row.ratio} / grade ${row.rating} / sets ${row.sets} / qty ${row.quantity}, app ${ratio} / ${x.grade} / ${x.sets} / ${ratio * x.sets}`);
+      }
+    }
+    const qty = rows.filter((y) => y.option in want).reduce((a, y) => a + y.quantity, 0), wantQty = Object.values(want).reduce((a, x) => a + x.qty, 0);
+    if (problems.length && r.fresh) throw new StepFailed(`NSM wise RTB Dump (${r.dump_at}): ${problems.length} problem(s) - ${problems.slice(0, 5).join(" · ")}`);
+    if (problems.length) return { warning: true, dump_at: r.dump_at, note: `⚠ the RTB dump is from ${r.dump_at}, before this booking - ${r.note || "the portal allows one request an hour"}; ${problems.length} line(s) not in it yet. Run again after ${r.next_request_at}` };
+    return { rows: r.count, qty, note: `NSM wise RTB Dump (${r.requested ? "requested now" : "latest"}, ${r.dump_at}): all ${Object.keys(want).length} options, every size with the same ratio, grade, sets · ${qty} pcs = app ${wantQty}` };
+  }
 
   async function book(b) {
     await d.openBrand(b.brand);
@@ -1336,7 +1493,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         const r = await d.logout();
         if (n && r && r.order_id) facts.order_id = r.order_id;
         // after a submit the order is confirmed: a later login starts from whatever the server gives back
-        st.kept = null; st.loggedIn = false; st.lastQty = t.qty; st.expected = 0; st.lines = 0; return r;
+        st.kept = null; st.loggedIn = false; st.lastQty = t.qty; st.expected = 0; st.lines = 0; st.rtbSyncedAt = Date.now() - 5000; return r;
       }); break;
       case "search": await step(name, () => search(b)); break;
       case "filter": await step(name, () => filter(b)); break;
@@ -1398,6 +1555,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "app_report": await step(name, () => appReport(b)); break;
       case "qps_check": await step(name, () => qpsCheck(b)); break;
       case "qps_reach": await step(name, () => qpsReach(b)); break;
+      case "rate": await step(name, () => rate(b)); break;
+      case "rtb_config": await step(name, () => rtbConfig(b)); break;
+      case "rtb_book": await step(name, () => rtbBook(b)); break;
+      case "rating_portal": await step(name, () => ratingPortal()); break;
+      case "rtb_portal": await step(name, () => rtbPortal()); break;
       case "set_last_year": await step(name, () => setLastYear(b)); break;
       case "set_wsp_slot": await step(name, () => setWspSlot(b)); break;
       case "growth_check": await step(name, () => growthCheck(b)); break;
