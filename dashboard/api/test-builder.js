@@ -59,7 +59,7 @@ app_edit_size {report, size, options, value}
                              value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).
 QPS / Growth % / WSP reports (debug, brand Collection = Mufti: MRP T-Shirt 799, Shirt 1499, Bottoms 1999, Jacket 2999;
 WSP slots C1-C5 = 40/42/45/48/50% of MRP; QPS schemes are NOT fixed - people change them in the portal (Config > Manage
-QPS), so never put scheme numbers or expected levels in a test: product QPS codes today are QPS4 T-Shirt, QPS3 Jacket,
+QPS), so never put scheme numbers or expected levels in a test: product QPS codes today are QPS1 Sweat Shirt, QPS4 T-Shirt, QPS3 Jacket,
 QPS5 Shirt, QPS2 Bottoms. Ready retailers: 1101 = C1, 1102 = C2, 1103 = C3, 1105 = C5, all with last year
 T-Shirt 10, Jacket 20, Shirt 20, Bottoms 8). book's "category" books only that category of the brand (e.g. T-Shirt).
 set_last_year {brand, category, ly_qty, ly_value, target_qty}
