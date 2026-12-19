@@ -456,6 +456,10 @@ export function realDriver(frame) {
     // already booked = picked earlier in this test, or the sheet offers "Update" instead of "Add to cart"
     // (8.10 pre-fills every size ratio with 1, so a filled box alone means nothing)
     if (seen.has(option) || find(/^Update/i)) return { option, skipped: true };
+    // a new option opens with 0 sets in every offer month (8.10); sets already above 0 = this option is in the cart
+    // (a Booking retailer's sheet still says "Add to cart" for it) - booking it again would only replace its line
+    { const inCart = monthLabels().map((m) => monthRow(m).value).filter((v) => v != null);
+      if (inCart.some((v) => v > 0) && nodes().filter((e) => /^Add to cart$/i.test(label(e))).length <= 1) return { option, skipped: true, inCart: true }; }
     // Layout 2 (some retailers): one section per offer month, each with its own size boxes, "Total: N" and "Add to Cart"
     const adds = nodes().filter((e) => /^Add to cart$/i.test(label(e))).sort((a, b) => box(a).top - box(b).top);
     if (adds.length > 1) {
