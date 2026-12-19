@@ -2,6 +2,9 @@
 name: Azure app branches (check only)
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/free-emulator]
+    paths: [".github/workflows/azure-check.yml", "webport/list_branches.py"]
 jobs:
   check:
     runs-on: ubuntu-latest
