@@ -754,7 +754,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       d.one("#qaAdd").click(); await d.sleep(250);
       const line = W().findCart(opt);
       if (!line || line.rating !== g) throw new StepFailed(`${opt}: rated ${g} but the cart has ${line ? `"${line.rating}"` : "no line"}`);
-      st.rated[opt] = g; n++;
+      st.rated[opt] = g; n++; st.lines++;
       if (!cards().length) { await d.openBrand(b.brand); }
     }
     if (n < b.options) throw new StepFailed(`rated only ${n} of ${b.options} ${b.brand}${cat ? " " + cat : ""} options - no more unrated options`);
@@ -828,7 +828,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       if (d.one("#qaSheet")) W().qapp.closeSheet();
     }
     W().go("home"); await d.sleep(200);
-    st.expected = (st.expected || 0) + pcs;
+    st.expected = (st.expected || 0) + pcs; st.lines += n;
     return { booked: n, pcs, note: `${n} options booked by grade · ${pcs} pcs · ` + grades.map((g) => `${g}: ${Object.values(st.rtbBooked).filter((x) => x.grade === g).length}`).join(", ") };
   }
   async function ratingPortal() {
