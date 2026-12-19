@@ -15,7 +15,7 @@ const app = $("#app");
 const S = {
   cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
-  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "real", shotView: null, shotCache: new Map(), useBuildVersion: false,
+  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "sim", shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [],
   bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: true, err: "", keepDraft: false },
 };
@@ -267,11 +267,11 @@ function ensureLiveShell() {
     el.dataset.built = "1";
     el.innerHTML = `<div id="liveTop"></div>
       <div class="phone-mode" id="phoneMode">
-        <button data-mode="sim" title="The simulator (my rebuild of the app screens)">Simulator</button>
-        <button class="on" data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps (debug server) - RUN TEST drives this one">Real app <span id="realVer"></span></button>
+        <button class="on" data-mode="sim" title="The simulator (my rebuild of the app screens)">Simulator</button>
+        <button data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps (debug server)">Real app <span id="realVer"></span></button>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
-        <div class="simclip real" id="simClip"><iframe id="simFrame" title="QServe app" src="/app/"></iframe></div>
+        <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="/debug-app?t=${Date.now()}"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
         <div class="ph-alt" id="phAlt"></div>
       </div>
