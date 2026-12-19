@@ -51,3 +51,37 @@ for r in get(f"https://dev.azure.com/{ORG}/{PROJ}/_apis/git/repositories?api-ver
     except Exception:
         pass
     print(f"| {r['name']} | " + (" | ".join(best) if best else "- | - | -") + " |")
+
+# tags on NewQVenue (a release may be tagged rather than on a branch)
+print("\n| NewQVenue tag | commit |")
+print("|---|---|")
+try:
+    for t in get(f"{base}/refs?filter=tags/&api-version=7.1")["value"][-30:]:
+        print(f"| {t['name'].replace('refs/tags/', '')} | {(t.get('peeledObjectId') or t['objectId'])[:7]} |")
+except Exception as e:
+    print(f"| (tags not readable: {type(e).__name__}) | |")
+
+# recent pipeline runs in the project (a release build can set the version itself)
+print("\n| pipeline | run | branch | commit | finished (UTC) | result |")
+print("|---|---|---|---|---|---|")
+try:
+    for r in get(f"https://dev.azure.com/{ORG}/{PROJ}/_apis/build/builds?$top=15&queryOrder=finishTimeDescending&api-version=7.1")["value"]:
+        print(f"| {r['definition']['name']} | {r.get('buildNumber','')} | {r.get('sourceBranch','').replace('refs/heads/','')} | "
+              f"{(r.get('sourceVersion') or '')[:7]} | {(r.get('finishTime') or '')[:16].replace('T',' ')} | {r.get('result','')} |")
+except Exception as e:
+    print(f"| (pipelines not readable: {type(e).__name__}) | | | | | |")
+
+# any NewQVenue commit since 1 Dec, on any branch
+print("\n| NewQVenue commit since 1 Dec | date (UTC) | branch |")
+print("|---|---|---|")
+seen = set()
+for ref in get(f"{base}/refs?filter=heads/&api-version=7.1")["value"]:
+    b = ref["name"].replace("refs/heads/", "")
+    try:
+        cs = get(f"{base}/commits?searchCriteria.itemVersion.version={urllib.parse.quote(b)}&searchCriteria.fromDate=2026-12-01&api-version=7.1")["value"]
+    except Exception:
+        continue
+    for c in cs:
+        if c["commitId"] in seen: continue
+        seen.add(c["commitId"])
+        print(f"| {c['commitId'][:7]} | {c['committer']['date'][:16].replace('T',' ')} | {b} |")
