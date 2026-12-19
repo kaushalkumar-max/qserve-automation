@@ -12,7 +12,8 @@
  * to Digital Signature, Submit checks the signature and must-buys, and the app does NOT log out by itself after
  * confirming - the user taps Logout.
  * Server calls stay the simulator's own (api/Order/Save, ConfirmOrder ...).
- * Rating / RTB retailers keep the simulator's original screens for now.
+ * Rating / RTB retailers (8.10): the same screens, with the grade sheets, rating cart and the RTB "Rating to Qty
+ * Conversion" page added by sim-rating.js.
  */
 (function () {
   if (window.__qapp) return;
@@ -29,6 +30,10 @@
   function so() { return cfg().AppSummaryOptions || {}; }
   function hd(k, d) { var h = cfg().CustomHeaders || {}; return h[k] != null && h[k] !== "" ? String(h[k]) : d; }
   function booking() { return S.session && +S.session.RetailerType === 1; }
+  // the 8.10 screens are used for Booking, Rating (2) and RTB (6) retailers; sim-rating.js adds the grade sheets,
+  // the rating cart and the RTB "Rating to Qty Conversion" page through window.qrate
+  function ui() { var t = S.session && +S.session.RetailerType; return t === 1 || t === 2 || t === 6; }
+  function qr() { return window.qrate && window.qrate.on() ? window.qrate : null; }
   function e(v) { return esc(v == null ? "" : String(v)); }
   function q(v) { return e(v).replace(/'/g, "\\'"); }
   function mode() { return B.tri ? 3 : B.dbl ? 2 : 1; }
@@ -60,7 +65,7 @@
   function loadSheet() {
     var p = prod(); if (!p) return;
     var c = findCart(p.Option);
-    B.vals = {}; B.months = {};
+    B.vals = {}; B.months = {}; B.grade = null;
     sizesOf(p).forEach(function (s) { var r = c ? +c.ratios[s.size] || 0 : 0; B.vals[s.size] = r ? String(r) : ""; });
     monthsOf(p).forEach(function (m) { B.months[m] = c ? +c.months[m] || 0 : 0; });
     B.remark = c ? c.remark || "" : "";
@@ -131,7 +136,7 @@
       (p.Description ? '<div class="qa-card qa-desc"><div class="g">Product Description</div><div class="v">' + e(p.Description) + '</div></div>' : "") +
       '<div style="height:90px"></div></div>' +
       '<button class="qa-fab" onclick="qapp.home()" aria-label="Home">' + ICON.home + '</button>' +
-      (B.sheet ? (B.mr ? vMultiSheet(p) : (S.op ? vSheetOP(p) : vSheet(p))) : "") + overlays() + '</div>';
+      (B.sheet ? ((qr() && qr().sheet(p)) || (B.mr ? vMultiSheet(p) : (S.op ? vSheetOP(p) : vSheet(p)))) : "") + overlays() + '</div>';
     return html;
   }
 
@@ -310,11 +315,11 @@
       ["general_reports.png", "General Reports", "qapp.drawer(false);go('reports')"],
       ["save_menu.svg", "Save", "qapp.save()"],
       ["refresh.svg", "Refresh", "qapp.refresh()"]
-    ].filter(Boolean);
+    ].concat(qr() ? qr().drawerItems() : []).filter(Boolean);
     return '<div class="qa-scrim" style="z-index:20" onclick="qapp.drawer(false)"></div><div class="qa-drawer">' +
       '<div class="qa-dhead">' + e(S.session ? (S.session.RetailerName || S.session.RetailerCode) : "") + '<small>' + e(S.session ? S.session.RetailerCode : "") + '</small></div>' +
       '<div class="qa-dline"></div>' +
-      items.map(function (it) { return '<button onclick="' + it[2] + '"><img src="' + A + it[0] + '" alt=""><span>' + it[1] + '</span></button>'; }).join("") +
+      items.map(function (it) { return '<button onclick="' + it[2] + '"><img src="' + (/^data:/.test(it[0]) ? it[0] : A + it[0]) + '" alt=""><span>' + it[1] + '</span></button>'; }).join("") +
       '<div class="qa-dline"></div>' +
       '<div class="qa-dsw"><span>Beep on Scanning</span><button class="qa-sw' + (ls("qapp.beep") !== "0" ? " on" : "") + '" onclick="qapp.sw(\'beep\')"></button></div>' +
       '<div class="qa-dsw"><span>Prefill Ratio</span><button class="qa-sw' + (prefillOn() ? " on" : "") + '" id="qaPrefillSw" onclick="qapp.sw(\'prefill\')"></button></div>' +
@@ -353,6 +358,7 @@
     return core.concat(non);
   }
   function vCartTab() {
+    if (qr() && qr().cartTab) { var rh = qr().cartTab(); if (rh != null) return rh; }
     var groups = cartGroups();
     if (!groups.length) return cartShell(syncStrip() + '<div class="qa-empty"><img src="' + A + 'empty_cart.svg" alt="Cart is empty"></div>');
     var tq = 0, ta = 0; groups.forEach(function (g) { g.rows.forEach(function (r) { tq += r.qty; ta += r.amount; }); });
@@ -442,7 +448,7 @@
 
   /* ---------------- actions ---------------- */
   var qapp = window.qapp = {
-    openSheet: function () { if (multiOn()) loadMulti(); else { B.mr = null; loadSheet(); } B.sheet = true; render(); var f = document.querySelector(".qa-size input:not([disabled])"); if (f) setTimeout(function () { f.focus(); }, 30); },
+    openSheet: function () { if (multiOn()) loadMulti(); else { B.mr = null; loadSheet(); if (qr()) qr().load(prod()); } B.sheet = true; render(); var f = document.querySelector(".qa-size input:not([disabled])"); if (f) setTimeout(function () { f.focus(); }, 30); },
     closeSheet: function () { B.sheet = false; render(); },
     back: function () {
       if (B.cartDet) { B.cartDet = null; B.page = 0; S.screen = "cart"; render(); return; }
@@ -511,6 +517,7 @@
     // saveOrder(): 0 pcs -> "No order booked." ; below minimum -> "Minimum order not validated." ; else save + toast
     add: function () {
       var p = prod(); if (!p) return;
+      if (qr() && qr().add(p)) return;
       if (S.op && B.opv) {
         if (opTotal() === 0) {
           dialog("No order booked.", "Do you still want to continue?", [["Yes", function () { opSave(); B.sheet = false; go("home"); }], ["No", null]]);
@@ -655,6 +662,9 @@
     // shared with sim-home.js
     _nav: function (a) { return appNav(a); }, _drawer: function () { return drawerHtml(); }, _overlays: function () { return overlays(); },
     _dialog: function (t, b, a) { dialog(t, b, a); }, _tint: function (f, c, z) { return tint(f, c, z); },
+    _int: function () { return { B: B, e: e, q: q, tint: tint, ICON: ICON, A: A, PRIMARY: PRIMARY, SUB: SUB, GREY: GREY, prod: prod, sizesOf: sizesOf, monthsOf: monthsOf,
+      mode: mode, ls: ls, ratioOf: ratioOf, sum: sum, liveQty: liveQty, saveLine: saveLine, dialog: dialog, overlays: overlays, cartShell: cartShell, syncStrip: syncStrip,
+      hd: hd, cfg: cfg, so: so, prefKey: prefKey, cartGroups: cartGroups }; },
     state: function () { return { screen: S.screen, sheet: B.sheet, multi: B.mr ? B.mr.map(function (r) { return { code: r.code, vals: r.vals, months: r.months, qty: mQty(r) }; }) : null, vals: B.vals, months: B.months, prefilled: B.prefilled || [], dialog: B.dlg && B.dlg.title, mode: mode() }; }
   };
 
@@ -679,10 +689,10 @@
     Object.keys(B.months).forEach(function (k) { months[k] = B.months[k] || 0; });
     var c = findCart(p.Option), qty = S.op && B.opv ? opTotal() : sum(ratios) * sum(months);
     if (c) {
-      c.ratios = ratios; c.months = months; c.remark = B.remark; c.dirty = true;
+      c.ratios = ratios; c.months = months; c.remark = B.remark; c.dirty = true; if (B.grade != null) c.rating = B.grade;
       if (qty === 0) { c.deleted = true; logInfo("Cart: " + p.Option + " set to 0 pcs - marked Deleted, sync will inform server"); }
     } else if (qty > 0) {
-      S.cart.push({ guid: uuid(), option: p.Option, ratios: ratios, months: months, rating: "", remark: B.remark, deleted: false, dirty: true });
+      S.cart.push({ guid: uuid(), option: p.Option, ratios: ratios, months: months, rating: B.grade || "", remark: B.remark, deleted: false, dirty: true });
     }
     saveCartLocal();
     if (booked) logInfo("Cart: " + p.Option + " saved (" + qty + " pcs) - syncs on the next cycle");
@@ -691,10 +701,11 @@
   /* ---------------- hook into the simulator ---------------- */
   var prevRender = render;
   window.render = function () {
-    if (!booking()) return prevRender.apply(this, arguments);
+    if (!ui()) return prevRender.apply(this, arguments);
     if (S.screen === "done") S.screen = "submitted";            // the app does not log out by itself
     var html = null;
-    if (S.screen === "detail") html = vBooking();
+    if (S.screen === "rtbconf" && qr()) html = qr().vConf();
+    else if (S.screen === "detail") html = vBooking();
     else if (S.screen === "cart") html = B.cartDet ? vCartDetail() : vCartTab();
     else if (S.screen === "sign") html = vSignature();
     else if (S.screen === "submitted") html = vSubmitted();
@@ -719,22 +730,22 @@
     var from = S.screen === "cart" && B.cartDet ? B.cartDet : null;
     prevOpen(option);
     B.from = from;
-    if (booking() && S.screen === "detail") { B.cartDet = null; B.tab = 0; B.dlg = null; qapp.openSheet(); }
+    if (ui() && S.screen === "detail") { B.cartDet = null; B.tab = 0; B.dlg = null; qapp.openSheet(); }
   };
   var prevShell = vShell;
   window.vShell = function (body, nav) {
     var h = prevShell(body, nav);
-    if (!booking()) return h;
+    if (!ui()) return h;
     var i = h.lastIndexOf('<div class="navbar">');
     return (i >= 0 ? h.slice(0, i) : h) + appNav(nav) + drawerHtml() + overlays();
   };
   var prevToast = toast;
   window.toast = function (msg, bad) {
-    if (booking() && bad && S.screen === "sign") { dialog("Alert", e(msg), [["OK", null]]); return; }
+    if (ui() && bad && S.screen === "sign") { dialog("Alert", e(msg), [["OK", null]]); return; }
     return prevToast.apply(this, arguments);
   };
   var prevSig = sigDataUrl;
-  window.sigDataUrl = function () { return booking() && B.sig ? B.sig : prevSig(); };
+  window.sigDataUrl = function () { return ui() && B.sig ? B.sig : prevSig(); };
   var prevGo = go;
   window.go = function (s) { if (s === "cart") { B.cartDet = null; B.drawer = false; } B.dlg = null; return prevGo(s); };
 

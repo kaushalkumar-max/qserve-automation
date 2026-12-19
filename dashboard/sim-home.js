@@ -2,7 +2,7 @@
  * inside the App Simulator from the app source (qart_qvenue 8.09.029):
  *   lib/view/home/home_components/home_app_bar.dart, search_bar.dart, search_page.dart, home_tab.dart,
  *   home_core_tile.dart, config_buttons.dart; lib/view/home/summaries/*; lib/view/multi_retailer/add_retailer.dart
- * Needs sim-booking.js (bottom bar, drawer, dialogs). Booking and RTB retailers; Rating keeps the old home.
+ * Needs sim-booking.js (bottom bar, drawer, dialogs). Booking, Rating and RTB retailers (8.10 shows the same home).
  */
 (function () {
   if (window.__qhome) return;
@@ -18,7 +18,7 @@
   function so() { return cfg().AppSummaryOptions || {}; }
   function hd(k, d) { var h = cfg().CustomHeaders || {}; return h[k] != null && h[k] !== "" ? String(h[k]) : d; }
   function rt() { return S.session ? +S.session.RetailerType : 0; }
-  function ours() { return rt() === 1 || rt() === 6; }
+  function ours() { return rt() === 1 || rt() === 2 || rt() === 6; }
   function e(v) { return esc(v == null ? "" : String(v)); }
   function q(v) { return e(v).replace(/'/g, "\\'"); }
 
