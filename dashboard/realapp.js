@@ -91,7 +91,17 @@ export function realDriver(frame) {
   }
   async function tap(text, ms = 15000, exact = true) { const e = await waitFor(() => find(text, exact), ms, `"${text}"`); tapEl(e); await sleep(300); }
   // the top-left back arrow of a pushed page (tab pages have none there: then nothing happens)
-  const back = async () => { try { tapAt(20, 20); } catch { return false; } await sleep(1200); return true; };
+  // the top-left back arrow: click its accessibility button (works on pages where a pointer tap at 20,20 does not,
+  // e.g. the Detailed Brand Report), else tap there; a sheet/dialog is closed with its Dismiss first
+  const back = async () => {
+    try {
+      const dis = find("Dismiss"); if (dis) { dis.click(); await sleep(900); return true; }
+      const b = tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 24 && q.top <= 24 && q.right >= 16 && q.bottom >= 16 && q.width <= 80; })
+        .sort((x, y) => box(x).width * box(x).height - box(y).width * box(y).height)[0];
+      if (b) b.click(); else tapAt(20, 20);
+    } catch { return false; }
+    await sleep(1200); return true;
+  };
   const navButtons = () => nodes().filter((e) => e.getAttribute("role") === "button" && e.hasAttribute("flt-tappable") && box(e).top > H() * 0.8 && box(e).width < 120)
     .sort((a, b) => box(a).x - box(b).x);
 
@@ -233,10 +243,11 @@ export function realDriver(frame) {
   const TAB_SIGN = { 0: () => onHome(), 1: () => !!find(/ \d+ options$/) || has("Catalogue"), 3: () => true, 4: () => !!find(/^Total Qty:/) || has("Your Cart") };
   async function tab(i) {
     // pages pushed on top (product grid, booking page) have no bottom bar - go back to the tabs
-    for (let k = 0; k < 4 && navButtons().length < 5; k++) await back();
+    for (let k = 0; k < 6 && navButtons().length < 5; k++) { await back(); if (navButtons().length < 5 && k >= 2) { try { tapAt(20, 20); } catch { /* */ } await sleep(1000); } }
+    if (navButtons().length < 5) await waitFor(() => navButtons().length >= 5 || null, 5000, "the bottom tabs").catch(() => {});
     for (let attempt = 0; attempt < 4; attempt++) {
       const n = navButtons();
-      if (n.length < 5) throw new StepFailed("the bottom tabs are not on screen");
+      if (n.length < 5) throw new StepFailed(`the bottom tabs are not on screen (screen: ${texts().slice(0, 5).join(" / ").slice(0, 120)})`);
       if (attempt % 2 === 0) n[i].click(); else tapEl(n[i]);
       const end = Date.now() + 3000;
       while (Date.now() < end) { if (TAB_SIGN[i]?.()) return; await sleep(200); }
