@@ -349,6 +349,25 @@ if os.path.exists(mq):
             open(mq, "w").write(s1); n_sem = 1
 report.append(f"accessibility layer kept on for the test driver: {'yes' if n_sem else 'NOT FOUND'}")
 
+# 3b. test bridge (web test build only): lib/qtest_bridge.dart, installed at start-up from main_qserve.dart.
+#     It lets the driver read and press the app's own widgets (see the file's header); the APK never has it.
+n_br = 0
+if os.path.exists(mq):
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qtest_bridge.dart")
+    pkg = (re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M) or [None, None])[1]
+    s0 = open(mq).read()
+    if os.path.exists(src) and pkg and "qtestInstall" not in s0:
+        open(os.path.join(app, "lib", "qtest_bridge.dart"), "w").write(open(src).read())
+        s1 = f"import 'package:{pkg}/qtest_bridge.dart' as qtest;\n" + s0
+        if "webSemanticsHandle = web_s.SemanticsBinding.instance.ensureSemantics();" in s1:
+            s1 = s1.replace("webSemanticsHandle = web_s.SemanticsBinding.instance.ensureSemantics(); // web test build: keep semantics on\n",
+                            "webSemanticsHandle = web_s.SemanticsBinding.instance.ensureSemantics(); // web test build: keep semantics on\n  qtest.qtestInstall(); // web test build: driver bridge\n", 1)
+        else:
+            s1 = s1.replace("void main() {", "void main() {\n  qtest.qtestInstall(); // web test build: driver bridge\n", 1)
+        if "qtestInstall();" in s1:
+            open(mq, "w").write(s1); n_br = 1
+report.append(f"test bridge (qtest: read / press the app's widgets, idle, animation speed): {'yes' if n_br else 'NOT ADDED'}")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
@@ -374,6 +393,8 @@ if os.path.exists(idx):
       var x = this, t0 = Date.now(), d = m + ' ' + short(arguments[1]);
       if (!/supabase\\.co/.test(String(u))) {
         console.log('[net] start ' + d);
+        window.__qnet = (window.__qnet || 0) + 1;
+        x.addEventListener('loadend', function () { window.__qnet = Math.max(0, (window.__qnet || 1) - 1); });
         x.addEventListener('loadend', function () {
           var n = 0; try { n = x.responseType === '' || x.responseType === 'text' ? (x.responseText || '').length : (x.response && x.response.byteLength) || 0; } catch (e) {}
           console.log('[net] ' + d + ' -> ' + x.status + ' in ' + (Date.now() - t0) + ' ms, ' + n + ' bytes');
@@ -387,8 +408,10 @@ if os.path.exists(idx):
       var u = typeof r === 'string' ? r : (r && r.url) || '';
       if (/supabase\\.co/.test(u)) return f.call(this, r, o);
       var t0 = Date.now(), d = ((o && o.method) || (r && r.method) || 'GET') + ' ' + short(u);
-      return f.call(this, r, o).then(function (res) { console.log('[net] ' + d + ' -> ' + res.status + ' in ' + (Date.now() - t0) + ' ms'); return res; },
-        function (e) { console.log('[net] ' + d + ' -> failed: ' + e); throw e; });
+      window.__qnet = (window.__qnet || 0) + 1;
+      var done = function () { window.__qnet = Math.max(0, (window.__qnet || 1) - 1); };
+      return f.call(this, r, o).then(function (res) { done(); console.log('[net] ' + d + ' -> ' + res.status + ' in ' + (Date.now() - t0) + ' ms'); return res; },
+        function (e) { done(); console.log('[net] ' + d + ' -> failed: ' + e); throw e; });
     };
     // heartbeat: if these stop, the page is frozen (busy loop) rather than waiting
     var hb = 0, hbT = setInterval(function () { console.log('[alive] ' + (++hb * 5) + ' s'); if (hb >= 60) clearInterval(hbT); }, 5000);
@@ -433,9 +456,74 @@ if os.path.exists(idx):
   })();
 </script>
 """
+    js += """<script>
+  // QServe web test build: window.qtest - the driver's way into the app (the Dart side is lib/qtest_bridge.dart).
+  //  qtest.ready()        bridge installed
+  //  qtest.scan()         the current screen: buttons, text boxes (with their real value) and texts, with positions
+  //  qtest.press(id) / setText(id, v) / submit(id)
+  //  qtest.idle()         no frame, no animation and no server call pending
+  //  qtest.waitIdle(ms)   resolves once idle twice in a row (or after ms)
+  //  qtest.speed(f)       animation speed (0.05 = 20x faster)
+  //  qtest.mirror()       hidden HTML copy of the screen's buttons and boxes, named like the simulator's page
+  //                       (#qaAdd, #qaDouble, #qaTriple, .qrt-g[data-grade], .qa-size input[data-size], ...):
+  //                       element.click() presses the real widget, setting an input's value types into the real box
+  (function () {
+    var Q = window.qtest = {
+      ready: function () { return !!window.qtestDart; },
+      scan: function () { try { return JSON.parse(window.qtestDart.scan()); } catch (e) { return []; } },
+      press: function (id) { return !!(window.qtestDart && window.qtestDart.press(id)); },
+      setText: function (id, v) { return !!(window.qtestDart && window.qtestDart.setText(id, String(v))); },
+      submit: function (id) { return !!(window.qtestDart && window.qtestDart.submit(id)); },
+      speed: function (f) { if (window.qtestDart) window.qtestDart.speed(+f || 1); },
+      idle: function () { return !!(window.qtestDart && window.qtestDart.frameIdle()) && !(window.__qnet > 0); },
+      waitIdle: function (ms) {
+        var end = Date.now() + (ms || 3000), streak = 0;
+        return new Promise(function (ok) { (function tick() {
+          streak = Q.idle() ? streak + 1 : 0;
+          if (streak >= 2 || Date.now() >= end) return ok(streak >= 2);
+          setTimeout(tick, 40);
+        })(); });
+      },
+      // the hidden mirror: rebuilt on demand (the ids of a scan are valid until the next scan)
+      mirror: function () {
+        var list = Q.scan(), box = document.getElementById('qtest');
+        if (!box) { box = document.createElement('div'); box.id = 'qtest'; box.setAttribute('aria-hidden', 'true');
+          box.style.cssText = 'position:fixed;left:-20000px;top:0;width:1px;height:1px;overflow:hidden'; document.body.appendChild(box); }
+        var html = [], sim = function (n) {
+          var l = n.label, a = '';
+          if (/^(Add to cart|Update cart|Update)$/i.test(l)) a = ' id="qaAdd"';
+          else if (/^Double Digit$/i.test(l)) a = ' id="qaDouble"';
+          else if (/^Triple Digit$/i.test(l)) a = ' id="qaTriple"';
+          else if (/^Deselect$/i.test(l)) a = ' id="qrtDeselect"';
+          else if (/^See Ratio/i.test(l)) a = ' id="qrtSeeRatio"';
+          else if (/^(SAVE|CONFIRM ORDER)$/.test(l)) a = ' id="qaCartSave"';
+          else if (/^Save$/.test(l)) a = ' class="qrt-save"';
+          else if (/^Log ?in$/i.test(l)) a = ' id="qaLogin"';
+          else if (/^[A-J]$/.test(l) && n.w >= 50 && n.w <= 90) a = ' class="qrt-g" data-grade="' + l + '"';
+          return a;
+        };
+        list.forEach(function (n) {
+          var pos = ' data-q="' + n.id + '" data-x="' + n.x + '" data-y="' + n.y + '" data-w="' + n.w + '" data-h="' + n.h + '"' + (n.on ? '' : ' data-off="1"');
+          var lab = String(n.label || '').replace(/"/g, '&quot;');
+          if (n.kind === 'button') html.push('<button' + sim(n) + pos + ' data-label="' + lab + '"' + (n.enabled ? '' : ' disabled') + '>' + lab.replace(/</g, '&lt;') + '</button>');
+          else if (n.kind === 'input') html.push('<label class="qa-size"><input' + pos + ' data-size="' + lab + '" value="' + String(n.value || '').replace(/"/g, '&quot;') + '"></label>');
+          else html.push('<span' + pos + '>' + lab.replace(/</g, '&lt;') + '</span>');
+        });
+        box.innerHTML = html.join('');
+        box.querySelectorAll('button').forEach(function (b) { b.onclick = function () { Q.press(+b.getAttribute('data-q')); }; });
+        box.querySelectorAll('input').forEach(function (i) {
+          i.oninput = function () { Q.setText(+i.getAttribute('data-q'), i.value); };
+          i.onkeydown = function (e) { if (e.key === 'Enter') Q.submit(+i.getAttribute('data-q')); };
+        });
+        return box;
+      }
+    };
+  })();
+</script>
+"""
     if "QServe web test build" not in h:
         parts = js.split("</script>\n")
-        h = h.replace("</head>", parts[1] + "</script>\n" + parts[0] + "</script>\n" + "</head>", 1)
+        h = h.replace("</head>", parts[1] + "</script>\n" + parts[0] + "</script>\n" + parts[2] + "</script>\n" + "</head>", 1)
         open(idx, "w").write(h)
     report.append("web/index.html: debug API calls routed to same-origin /api")
 

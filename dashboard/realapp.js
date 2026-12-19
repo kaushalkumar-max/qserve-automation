@@ -4,7 +4,8 @@
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
 import { StepFailed, normalizeSteps, blockSteps, retailerName } from "./sim.js";
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep0 = (ms) => new Promise((r) => setTimeout(r, ms));
+const sleep = sleep0;
 // pop-ups that only say the app is busy (or that a step went fine) - wait through these
 const PROGRESS = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Saved Successfully|Uploading|Processing/i;
 // polls (150 ms) before typing into a focused box; tuned on the 8.10 web build (lower = faster booking)
@@ -21,6 +22,44 @@ async function portalAdmin(action, body) {
 export function realDriver(frame) {
   const D = () => frame.contentDocument;
   const Win = () => frame.contentWindow;
+  // ---- the web test build's bridge (lib/qtest_bridge.dart + window.qtest): when present, taps run the widget's own
+  // handler, typing goes straight into the box's controller, values are read from the app, and short waits end as
+  // soon as the app is idle. Without it (older builds) everything falls back to the accessibility layer.
+  const QB = () => { try { const q = Win()?.qtest; return q && q.ready() ? q : null; } catch { return null; } };
+  let bridgeSpeed = false;
+  const inside = (n, x, y) => x >= n.x - 1 && x <= n.x + n.w + 1 && y >= n.y - 1 && y <= n.y + n.h + 1;
+  const smallest = (list) => list.sort((a, b) => a.w * a.h - b.w * b.h)[0] || null;
+  function bridgeAt(kind, x, y) { const q = QB(); if (!q) return null; return smallest(q.scan().filter((n) => n.kind === kind && inside(n, x, y))); }
+  // every .click() on a tappable accessibility node goes through the bridge: the real widget's onTap / onPressed
+  function hookClicks() {
+    const W = Win(); if (!W || W.__qclick || !QB()) return;
+    const orig = W.HTMLElement.prototype.click;
+    W.HTMLElement.prototype.click = function () {
+      try {
+        if (this.tagName === "FLT-SEMANTICS" && this.hasAttribute("flt-tappable")) {
+          const r = this.getBoundingClientRect(), n = bridgeAt("button", r.left + r.width / 2, r.top + r.height / 2);
+          if (n && n.enabled && W.qtest.press(n.id)) return;
+        }
+      } catch { /* fall back to the accessibility click */ }
+      return orig.apply(this, arguments);
+    };
+    W.__qclick = true;
+    if (!bridgeSpeed) { try { W.qtest.speed(0.1); bridgeSpeed = true; } catch { /* old build */ } }   // animations 10x faster
+  }
+  // the real value of a text box (the accessibility input can read empty while the box shows a pre-filled number)
+  function valOf(inp) {
+    if (!inp) return "";
+    const r = inp.getBoundingClientRect(), n = bridgeAt("input", r.left + r.width / 2, r.top + r.height / 2);
+    return n && n.value != null ? String(n.value) : inp.value;
+  }
+  // short waits (UI settling) end when the app is idle; long ones are deliberate and stay as they are
+  async function sleep(ms) {
+    const q = QB();
+    if (!q || ms > 2000 || ms < 120) return sleep0(ms);
+    hookClicks();
+    await sleep0(60);
+    await q.waitIdle(ms - 60);
+  }
   const nodes = () => [...(D()?.querySelectorAll("flt-semantics") || [])];
   const own = (e) => [...e.childNodes].filter((c) => c.nodeType === 3 || c.tagName === "SPAN").map((c) => c.textContent).join("");
   const label = (e) => (own(e) || e.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
@@ -39,7 +78,7 @@ export function realDriver(frame) {
     throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s` + (texts().length ? ` (screen: ${texts().slice(0, 6).join(" / ").slice(0, 160)})` : ""));
   }
   // Flutter builds the accessibility layer only after its placeholder is clicked once
-  function semantics() { const p = D()?.querySelector("flt-semantics-placeholder"); if (p) p.click(); }
+  function semantics() { const p = D()?.querySelector("flt-semantics-placeholder"); if (p) p.click(); hookClicks(); }
   function tapAt(cx, cy) {
     const t = tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= cx && q.right >= cx && q.top <= cy && q.bottom >= cy; })
       .sort((a, b) => { const A = box(a), B = box(b); return A.width * A.height - B.width * B.height; })[0];
@@ -112,6 +151,15 @@ export function realDriver(frame) {
   };
 
   async function typeInto(input, value) {
+    // bridge: straight into the box's controller (+ its onChanged), then confirm the box holds it
+    if (QB() && input) {
+      const r = box(input), n = bridgeAt("input", r.left + r.width / 2, r.top + r.height / 2);
+      if (n && QB().setText(n.id, String(value))) {
+        await sleep(150);
+        const after = bridgeAt("input", r.left + r.width / 2, r.top + r.height / 2);
+        if (!after || String(after.value) === String(value)) return;
+      }
+    }
     { const r = box(input); if (r.top < 40 || r.bottom > H() - 10) await reveal(input); }
     // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
     // (the app needs ~1.5 s after focus to connect its keyboard; a value set earlier is dropped when focus moves on)
@@ -418,9 +466,9 @@ export function realDriver(frame) {
       const pre = t0() === n * pcs;
       if (!pre) {
         // change only the boxes that differ (clear first, so "1" + "1" never becomes "11")
-        for (let i = 0; i < n; i++) if (String(secBoxes()[i].value) !== String(pcs)) await typeInto(secBoxes()[i], pcs);
-        for (let i = n; i < secBoxes().length; i++) if (+secBoxes()[i].value > 0) await typeInto(secBoxes()[i], 0);
-        if (t0() !== n * pcs) for (let i = 0; i < n; i++) if (secBoxes()[i].value === "") await typeInto(secBoxes()[i], pcs);
+        for (let i = 0; i < n; i++) if (String(valOf(secBoxes()[i])) !== String(pcs)) await typeInto(secBoxes()[i], pcs);
+        for (let i = n; i < secBoxes().length; i++) if (+valOf(secBoxes()[i]) > 0) await typeInto(secBoxes()[i], 0);
+        if (t0() !== n * pcs) for (let i = 0; i < n; i++) if (valOf(secBoxes()[i]) === "") await typeInto(secBoxes()[i], pcs);
       }
       const want = n * pcs;
       // each month's "Total: N" and "Add to Cart" come in month order (the first ones belong to the first month)
@@ -443,7 +491,7 @@ export function realDriver(frame) {
       // the sheet closes by itself after an add: let it, so the next "back" does not leave the product grid too
       for (let k = 0; k < 10 && sheetOpen(); k++) await sleep(200);
       tm("addedB open=" + sheetOpen());
-      if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => b.value || "·").join("/")} in the size boxes` +
+      if (!added()) throw new StepFailed(`${option}: Add to Cart did nothing - the sheet shows ${sizeBoxes().filter(inSec).map((b) => valOf(b) || "·").join("/")} in the size boxes` +
         (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
       return { option, pcs: shown ?? want, sizes: n, month: label(m0) };
     }
@@ -460,10 +508,10 @@ export function realDriver(frame) {
     for (let k = 0; k < 4 && preT !== want; k++) { await sleep(250); preT = sheetTotal(); }
     if (preT !== want) {
       const bx = () => sizeBoxes();
-      for (let i = 0; i < n; i++) if (String(bx()[i].value) !== String(pcs)) await typeInto(bx()[i], pcs);
-      for (let i = n; i < bx().length; i++) if (+bx()[i].value > 0) await typeInto(bx()[i], 0);
+      for (let i = 0; i < n; i++) if (String(valOf(bx()[i])) !== String(pcs)) await typeInto(bx()[i], pcs);
+      for (let i = n; i < bx().length; i++) if (+valOf(bx()[i]) > 0) await typeInto(bx()[i], 0);
       // boxes that read empty but still count (pre-filled): the Total says so - type those too
-      if (sheetTotal() !== want) for (let i = 0; i < n; i++) if (bx()[i].value === "") await typeInto(bx()[i], pcs);
+      if (sheetTotal() !== want) for (let i = 0; i < n; i++) if (valOf(bx()[i]) === "") await typeInto(bx()[i], pcs);
     }
     tm("typed pre=" + (preT === want));
     // the total can lag behind the boxes: wait for it, and type the sizes once more if it still disagrees
@@ -471,7 +519,7 @@ export function realDriver(frame) {
     for (let k = 0; k < 10 && shown != null && shown !== want; k++) { await sleep(300); shown = sheetTotal(); }
     if (shown != null && shown !== want) {
       for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
-      for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
+      for (let i = n; i < sizeBoxes().length; i++) if (+valOf(sizeBoxes()[i]) > 0) await typeInto(sizeBoxes()[i], 0);
       for (let k = 0; k < 10 && sheetTotal() !== want; k++) await sleep(300);
       shown = sheetTotal();
     }
@@ -479,7 +527,7 @@ export function realDriver(frame) {
     if (shown != null && shown !== want) throw new StepFailed(`${option}: booking sheet shows ${shown} pcs, expected ${want} (${n} size(s) × ${pcs} × ${hasMonth ? sets : 1} set(s))`);
     await tapUntil(() => find(/^Add to cart$/i), () => !sheetOpen(), "Add to cart", 6, 1500).catch(() => {});
     tm("added");
-    if (sheetOpen()) throw new StepFailed(`${option}: Add to cart did nothing - the size boxes show ${sizeBoxes().map((b) => b.value || "·").join("/")}` +
+    if (sheetOpen()) throw new StepFailed(`${option}: Add to cart did nothing - the size boxes show ${sizeBoxes().map((b) => valOf(b) || "·").join("/")}` +
       (dialogText() ? ` · the app said: ${dialogText().slice(0, 120)}` : "") + " (a size box may hold a value the app does not allow)");
     return { option, pcs: shown ?? want, sizes: n };
   }
@@ -723,7 +771,25 @@ export function realDriver(frame) {
     }
     return { brand, done, cats };
   }
-  return { tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  // open an option by its code with the app's own "Search by product code" box on Home (no grid scrolling)
+  async function openByCode(codeText) {
+    await tab(0);
+    const q = QB();
+    const field = q ? q.scan().find((n) => n.kind === "input" && /search by product code/i.test(`${n.label} ${n.hint}`)) : null;
+    if (field) { q.setText(field.id, String(codeText)); q.submit(field.id); }
+    else {
+      const inp = [...D().querySelectorAll("flt-semantics input")].find((e) => /search by product code/i.test(e.getAttribute("aria-label") || ""));
+      if (!inp) throw new StepFailed('no "Search by product code" box on Home');
+      await typeInto(inp, codeText);
+    }
+    await sleep(1200);
+    const hit = () => sheetOpen() || gradeButtons().length || find(/Options \(Tap to book\)/) ||
+      productTiles().find((t) => tileName(t).split(/\s+/)[0] === String(codeText) || tileName(t).startsWith(String(codeText)));
+    const r = await waitFor(() => hit() || null, 15000, `the search result for ${codeText}`);
+    if (r && r.tagName) await tapUntil(() => (r.isConnected ? r : null), () => sheetOpen() || gradeButtons().length || find(/Options \(Tap to book\)/) || null, `product ${codeText}`, 3, 5000);
+    return true;
+  }
+  return { bridge: QB, valOf, openByCode, tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
