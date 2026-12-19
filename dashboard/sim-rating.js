@@ -238,6 +238,25 @@
     return I.cartShell(I.syncStrip() + '<div class="qa-ctiles">' + tiles + '</div>');
   }
 
+  // what the real app sends for a rated option (Rating retailer): every size with ratio 0 and every offer month with
+  // 0 sets, next to the grade (seen on the server: SizeWiseRatios = 0, OfferMonthWiseSets = 0). The simulator's own
+  // toOrderItem leaves out zero rows, so a Rating retailer's lines are written the app's way here.
+  if (typeof window.toOrderItem === "function" && !window.toOrderItem.__rt) {
+    var prevItem = window.toOrderItem;
+    window.toOrderItem = function (c) {
+      var o = prevItem.apply(this, arguments);
+      if (rt() === 2 && c && c.rating) {
+        var p = S.prodByOption[c.option];
+        if (p) {
+          o.SizeWiseRatios = I.sizesOf(p).map(function (sz) { return { Size: sz.size, Ratio: 0 }; });
+          o.OfferMonthWiseSets = I.monthsOf(p).map(function (m) { return { OfferMonth: m, Sets: 0 }; });
+        }
+      }
+      return o;
+    };
+    window.toOrderItem.__rt = true;
+  }
+
   var css = document.createElement("style");
   css.textContent =
     ".qrt-acts{display:flex;gap:8px;padding:14px 20px 4px}.qrt-btn{border:1px solid #ccc;background:#fff;border-radius:6px;padding:8px 12px;font:500 13px 'Nunito Sans',sans-serif;color:#333;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.15)}" +
