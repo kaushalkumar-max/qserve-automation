@@ -18,12 +18,11 @@
   - offline checks off on the web: 2
   - device folder/file objects made browser-safe: 19
   - accessibility layer kept on for the test driver: yes
+  - test bridge (qtest: read / press the app's widgets, idle, animation speed): yes
   - web/index.html: debug API calls routed to same-origin /api
-  - js_diag: null-check errors carry their stack
-  - js_diag: 2 JS null errors keep their stack
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
-- build web exit: 0
-- error lines: 0
-- size of build/web: 41M
-- published: yes · https://qserve-webapp-lr99cycdw-kaushalkumar-max.vercel.app · dashboard /app
+- build web exit: 1
+- error lines: 3
+- size of build/web: 24M
+- published: no (build failed; the last good build stays live)
