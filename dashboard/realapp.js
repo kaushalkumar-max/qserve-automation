@@ -707,16 +707,23 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         (odd.length ? ` · ⚠ ${odd.length} option(s) got a different quantity than typed: ${odd.slice(0, 4).join("; ")}` : "") };
   }
 
+  async function doLogin(added) {
+    const shown = await d.login(who.code, who.pw);
+    const t = await d.cartTotals();
+    st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0;
+    st.op = !!d.find("CONFIRM ORDER");
+    return { who: shown, retailer: who.code, cart: t.qty, ...(added ? { warning: true } : {}),
+      note: (added ? "⚠ the test has no Log in step here - logged in first · " : "") + `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
+  }
+  // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
+  // to "Use another retailer" in the editor), log in first instead of failing on the login screen
+  const IN_APP = new Set(["book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
+    if (IN_APP.has(b.type) && !st.loggedIn)
+      await step("Log in", () => doLogin(true));
     switch (b.type) {
-      case "login": await step(name, async () => {
-        const shown = await d.login(who.code, who.pw);
-        const t = await d.cartTotals();
-        st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0;
-        st.op = !!d.find("CONFIRM ORDER");
-        return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
-      }); break;
+      case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
       case "check_cart": await step(name, async () => {
         // not a blind compare: re-read once, then test the explanations a person would think of
