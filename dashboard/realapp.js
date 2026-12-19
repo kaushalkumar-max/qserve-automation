@@ -29,7 +29,16 @@ export function realDriver(frame) {
   let bridgeSpeed = false;
   const inside = (n, x, y) => x >= n.x - 1 && x <= n.x + n.w + 1 && y >= n.y - 1 && y <= n.y + n.h + 1;
   const smallest = (list) => list.sort((a, b) => a.w * a.h - b.w * b.h)[0] || null;
-  function bridgeAt(kind, x, y) { const q = QB(); if (!q) return null; return smallest(q.scan().filter((n) => n.kind === kind && inside(n, x, y))); }
+  function bridgeAt(kind, x, y) {
+    const q = QB(); if (!q) return null;
+    const list = q.scan().filter((n) => n.kind === kind);
+    const hit = smallest(list.filter((n) => inside(n, x, y)));
+    if (hit || kind !== "input") return hit;
+    // a text box's accessibility area is the whole field; its editing area is a line inside it: take the nearest
+    const d = (n) => Math.hypot(n.x + n.w / 2 - x, n.y + n.h / 2 - y);
+    const near = list.sort((a, b) => d(a) - d(b))[0];
+    return near && d(near) < 40 ? near : null;
+  }
   // every .click() on a tappable accessibility node goes through the bridge: the real widget's onTap / onPressed
   function hookClicks() {
     const W = Win(); if (!W || W.__qclick || !QB()) return;
@@ -257,13 +266,13 @@ export function realDriver(frame) {
     await sleep(5000); // the 8.10 app needs a few seconds after start-up before its online check says "connected"
     await typeInto(codeBox(), code);
     await sleep(600);
-    if (codeBox().value !== String(code)) { await typeInto(codeBox(), code); await sleep(600); }
-    if (codeBox().value !== String(code)) throw new StepFailed("the retailer code did not stay in the login form");
+    if (valOf(codeBox()) !== String(code)) { await typeInto(codeBox(), code); await sleep(600); }
+    if (valOf(codeBox()) !== String(code)) throw new StepFailed("the retailer code did not stay in the login form");
     await typeInto(passBox(), pw);
     await sleep(600);
-    if (passBox().value.length !== String(pw).length) { await typeInto(passBox(), pw); await sleep(600); }
-    if (passBox().value.length !== String(pw).length) throw new StepFailed("the password did not stay in the login form");
-    if (codeBox().value !== String(code)) throw new StepFailed("the retailer code was lost when the password was typed");
+    if (valOf(passBox()).length !== String(pw).length) { await typeInto(passBox(), pw); await sleep(600); }
+    if (valOf(passBox()).length !== String(pw).length) throw new StepFailed("the password did not stay in the login form");
+    if (valOf(codeBox()) !== String(code)) throw new StepFailed("the retailer code was lost when the password was typed");
     // 8.09 says LOGIN; 8.10 (oldCode) has a "Welcome Back!" sheet with a "Login" button - the sheet itself is not an error
     const BTN = /^log ?in$/i;
     const answer = () => { const m = dialogText(); return m && !/Welcome Back!/.test(m) ? m : ""; };
