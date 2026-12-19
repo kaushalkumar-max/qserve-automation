@@ -475,6 +475,7 @@ if os.path.exists(idx):
       setText: function (id, v) { return !!(window.qtestDart && window.qtestDart.setText(id, String(v))); },
       submit: function (id) { return !!(window.qtestDart && window.qtestDart.submit(id)); },
       speed: function (f) { if (window.qtestDart) window.qtestDart.speed(+f || 1); },
+      scrollBy: function (dy) { try { return JSON.parse(window.qtestDart.scrollBy(+dy || 0)); } catch (e) { return null; } },
       idle: function () { return !!(window.qtestDart && window.qtestDart.frameIdle()) && !(window.__qnet > 0); },
       waitIdle: function (ms) {
         var end = Date.now() + (ms || 3000), streak = 0;

@@ -7,6 +7,9 @@
 //   qtestDart.submit(id)        -> the box's onSubmitted / onEditingComplete (keyboard "done")
 //   qtestDart.frameIdle()       -> true when no frame or animation is pending
 //   qtestDart.speed(f)          -> animation speed (timeDilation); 1 = normal, 0.05 = 20x faster
+//   qtestDart.scrollBy(dy)      -> scrolls the main list/grid of the screen by dy px (jumpTo, clamped); JSON {moved, pixels, max}
+//   every scanned node also has cy: its top in the scrolled content (screen top + the list's offset) - the same
+//   tile keeps the same cy wherever the list is scrolled, so tiles with the same name can still be told apart
 // Only the framework is used (no app classes), so it works whatever the app's screens are.
 import 'dart:convert';
 import 'dart:js_interop';
@@ -32,6 +35,7 @@ class _QNode {
 }
 
 final List<_QNode> _qNodes = <_QNode>[];
+final List<ScrollableState> _qScrolls = <ScrollableState>[];
 
 Rect? _rectOf(Element e) {
   final RenderObject? ro = e.renderObject;
@@ -76,13 +80,14 @@ bool _isCurrent(Element e) {
 
 String _scan() {
   _qNodes.clear();
+  _qScrolls.clear();
   final Element? root = WidgetsBinding.instance.rootElement;
   if (root == null) return '[]';
   final List<Map<String, Object?>> out = <Map<String, Object?>>[];
   final Size screen = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize /
       WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
 
-  void add(_QNode n, {Object? value}) {
+  void add(_QNode n, double sy, {Object? value}) {
     _qNodes.add(n);
     out.add(<String, Object?>{
       'id': _qNodes.length - 1,
@@ -93,6 +98,7 @@ String _scan() {
       'y': n.rect.top.round(),
       'w': n.rect.width.round(),
       'h': n.rect.height.round(),
+      'cy': (n.rect.top + sy).round(),
       'on': n.rect.overlaps(Offset.zero & screen),
       'enabled': n.enabled,
       if (value != null) 'value': value,
@@ -100,10 +106,20 @@ String _scan() {
   }
 
   // walk top-down; a tappable inside another tappable of the same size is the same button (InkWell -> GestureDetector)
-  void walk(Element e, Rect? tapRect, String fieldLabel) {
+  void walk(Element e, Rect? tapRect, String fieldLabel, double sy) {
     final Widget w = e.widget;
     if (w is Offstage && w.offstage) return;
     if (w is Visibility && !w.visible) return;
+    double nextSy = sy;
+    if (w is Scrollable && e is StatefulElement && axisDirectionToAxis(w.axisDirection) == Axis.vertical) {
+      final State<StatefulWidget> s = e.state;
+      if (s is ScrollableState) {
+        try {
+          nextSy = s.position.pixels;
+          if (_isCurrent(e)) _qScrolls.add(s);
+        } catch (_) {}
+      }
+    }
     Rect? nextTap = tapRect;
     String nextLabel = fieldLabel;
     VoidCallback? tap;
@@ -134,7 +150,7 @@ String _scan() {
       final Rect? r = _rectOf(e);
       if (r != null && r.width > 0 && r.height > 0) {
         final bool same = tapRect != null && (r.topLeft - tapRect.topLeft).distance < 1.5 && (r.width - tapRect.width).abs() < 1.5 && (r.height - tapRect.height).abs() < 1.5;
-        if (!same && _isCurrent(e)) add(_QNode('button', _textUnder(e), r, tap: tap, enabled: enabled && tap != null));
+        if (!same && _isCurrent(e)) add(_QNode('button', _textUnder(e), r, tap: tap, enabled: enabled && tap != null), sy);
         nextTap = r;
       }
     }
@@ -146,21 +162,45 @@ String _scan() {
       final Rect? r = _rectOf(e);
       if (r != null && _isCurrent(e)) {
         add(_QNode('input', fieldLabel, r, ctl: w.controller, onChanged: w.onChanged, onSubmitted: w.onSubmitted,
-            onDone: w.onEditingComplete, enabled: !w.readOnly, hint: fieldLabel), value: w.controller.text);
+            onDone: w.onEditingComplete, enabled: !w.readOnly, hint: fieldLabel), sy, value: w.controller.text);
       }
       return;
     }
     if (w is RichText) {
       final Rect? r = _rectOf(e);
       final String t = w.text.toPlainText().replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (r != null && t.isNotEmpty && _isCurrent(e)) add(_QNode('text', t, r));
+      if (r != null && t.isNotEmpty && _isCurrent(e)) add(_QNode('text', t, r), sy);
       return;
     }
-    e.visitChildren((Element c) => walk(c, nextTap, nextLabel));
+    e.visitChildren((Element c) => walk(c, nextTap, nextLabel, nextSy));
   }
 
-  walk(root, null, '');
+  walk(root, null, '', 0);
   return jsonEncode(out);
+}
+
+String _scrollBy(double dy) {
+  _scan();
+  ScrollableState? best;
+  double area = 0;
+  for (final ScrollableState s in _qScrolls) {
+    try {
+      final ScrollPosition p = s.position;
+      if (!p.hasContentDimensions || p.maxScrollExtent <= p.minScrollExtent) continue;
+      final RenderObject? ro = s.context.findRenderObject();
+      final double a = ro is RenderBox && ro.hasSize ? ro.size.width * ro.size.height : 0;
+      if (a > area) {
+        area = a;
+        best = s;
+      }
+    } catch (_) {}
+  }
+  if (best == null) return jsonEncode(<String, Object?>{'moved': false, 'pixels': 0, 'max': 0});
+  final ScrollPosition p = best.position;
+  final double before = p.pixels;
+  final double to = (before + dy).clamp(p.minScrollExtent, p.maxScrollExtent).toDouble();
+  p.jumpTo(to);
+  return jsonEncode(<String, Object?>{'moved': (p.pixels - before).abs() > 0.5, 'pixels': p.pixels.round(), 'max': p.maxScrollExtent.round()});
 }
 
 bool _press(int id) {
@@ -202,6 +242,7 @@ void qtestInstall() {
   q['press'] = ((JSNumber id) => _press(id.toDartInt).toJS).toJS;
   q['setText'] = ((JSNumber id, JSString v) => _setText(id.toDartInt, v.toDart).toJS).toJS;
   q['submit'] = ((JSNumber id) => _submit(id.toDartInt).toJS).toJS;
+  q['scrollBy'] = ((JSNumber dy) => _scrollBy(dy.toDartDouble).toJS).toJS;
   q['frameIdle'] = (() => (SchedulerBinding.instance.transientCallbackCount == 0 && !SchedulerBinding.instance.hasScheduledFrame).toJS).toJS;
   q['speed'] = ((JSNumber f) {
     final double v = f.toDartDouble;

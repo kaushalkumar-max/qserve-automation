@@ -217,6 +217,9 @@ export function realDriver(frame) {
   // With the accessibility layer on, Flutter turns scrolling of its scrollable containers into scroll actions
   // (wheel events are ignored). Scroll the biggest one on screen by most of its height.
   function scrollDown() {
+    // the web test build: scroll the screen's main list/grid itself (exact, and it says whether it moved)
+    const q = QB();
+    if (q && q.scrollBy) { const r = q.scrollBy(Math.round(H() * 0.6)); if (r) return !!r.moved; }
     const sc = nodes().filter((e) => { const s = Win().getComputedStyle(e); return /(auto|scroll)/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 4; })
       .sort((a, b) => b.clientHeight - a.clientHeight)[0];
     if (!sc) return false;
@@ -384,6 +387,22 @@ export function realDriver(frame) {
     .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
     .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
   const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
+  // a tile's identity for "already opened": names repeat (8.09 shows "NAME PRICE", and many products share a name), so
+  // the web test build adds where the tile sits in the scrolled grid (cy = its top in the grid's content, the same
+  // wherever the grid is scrolled) and its column. Without the bridge: the name alone.
+  function tileKey(e) {
+    const name = tileName(e), q = QB(); if (!q) return "tile:" + name;
+    const b = box(e), cx = b.left + b.width / 2, cyS = b.top + b.height / 2;
+    const n = smallest(q.scan().filter((x) => x.kind === "button" && x.cy != null && inside(x, cx, cyS) && x.w > 60 && x.h > 60));
+    return n ? `tile:${name}@${n.x}@${n.cy}` : "tile:" + name;
+  }
+  // every tile on screen with its key, from one scan (the grid loop needs them all at once)
+  function tileKeys(tiles) {
+    const q = QB(); const list = q ? q.scan().filter((x) => x.kind === "button" && x.cy != null && x.w > 60 && x.h > 60) : [];
+    return tiles.map((e) => { const name = tileName(e); if (!list.length) return "tile:" + name;
+      const b = box(e), n = smallest(list.filter((x) => inside(x, b.left + b.width / 2, b.top + b.height / 2)));
+      return n ? `tile:${name}@${n.x}@${n.cy}` : "tile:" + name; });
+  }
 
   const overallQty = () => { const t = texts().find((x) => /^Overall qty:\s*\d+/.test(x)); return t ? +t.match(/\d+/)[0] : null; };
   // the option tiles on a product's own page: label "CODE CODE PRICE" (picture + code + MRP)
@@ -803,7 +822,7 @@ export function realDriver(frame) {
     return true;
   }
   return { bridge: QB, valOf, openByCode, tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
-    productTiles, tileName, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
+    productTiles, tileName, tileKey, tileKeys, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
 // The test steps on the real app. env: { portalLive(code), caseName }
@@ -833,13 +852,14 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const seen = new Set(); let done = 0, scrolls = 0, idle = 0;
     while (done < want && scrolls < 300) {
       if (!d.productTiles().length) { await d.closeToGrid().catch(() => {}); if (!d.productTiles().length) { await d.openBrand(brand); await d.sleep(800); } }
-      const tile = d.productTiles().find((t) => !seen.has(d.tileName(t)));
+      const tl = d.productTiles(), keys = d.tileKeys(tl);
+      const ti = keys.findIndex((k) => !seen.has(k)), tile = ti >= 0 ? tl[ti] : null;
       if (!tile) {
-        const before = d.productTiles().map((t) => d.tileName(t)).join("|"); let moved = false;
-        for (let k = 0; k < 2 && !moved; k++) { d.scrollDown(); await d.sleep(900); moved = d.productTiles().map((t) => d.tileName(t)).join("|") !== before; }
+        const before = keys.join("|"); let moved = false;
+        for (let k = 0; k < 2 && !moved; k++) { const r = d.scrollDown(); await d.sleep(r ? 500 : 900); moved = d.tileKeys(d.productTiles()).join("|") !== before; }
         scrolls++; if (!moved && ++idle >= 2) break; continue;
       }
-      idle = 0; const name = d.tileName(tile); seen.add(name);
+      idle = 0; const name = d.tileName(tile); seen.add(keys[ti]);
       try {
         await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.gradeButtons().length > 0 || d.sheetOpen() || d.find(/Options \(Tap to book\)/) || null, `product "${name}"`, 3, 5000);
         if (await fn(name)) done++;
@@ -953,41 +973,45 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       if (!tiles.length) { await d.closeToGrid(); tiles = d.productTiles(); }
       // backed out past the grid to the brand list: open the brand again (tiles already handled are skipped below)
       if (!tiles.length && d.find(/ \d+ options$/)) { await d.openBrand(b.brand); await d.sleep(800); tiles = d.productTiles(); idx = 0; idle = 0; trace.push("grid reopened"); }
+      // always the first tile on screen not opened yet (top to bottom, left to right): strict grid order, even when
+      // the grid comes back scrolled somewhere else after a product
+      { const ks = d.tileKeys(tiles); const f = ks.findIndex((k) => !seen.has(k) && (k.includes("@") || !seen.has(String(k.slice(5)).split(/\s+/)[0]))); idx = f < 0 ? tiles.length : f; }
       if (idx >= tiles.length || idle >= tiles.length + 2) {
         // every tile on screen is done: scroll the grid down and start again from its top
         // scroll, then judge by what is on screen: the grid moved if the tiles changed (the scroll call's own answer is
         // not reliable on the 8.10 grid). Two scrolls that change nothing = the end of the brand.
-        const names = () => d.productTiles().map((t) => d.tileName(t)).join("|");
+        const names = () => d.tileKeys(d.productTiles()).join("|");
         const before = names();
         let moved = false;
-        for (let tries = 0; tries < 2 && !moved && scrolls++ <= 400; tries++) { d.scrollDown(); await d.sleep(900); moved = names() !== before; }
+        for (let tries = 0; tries < 2 && !moved && scrolls++ <= 400; tries++) { const r = d.scrollDown(); await d.sleep(r ? 500 : 900); moved = names() !== before; }
         if (!moved) { trace.push(`end of the grid (tiles ${tiles.length})`); break; }
         // carry on from the first tile not handled yet
         idx = 0; idle = 0; continue;
       }
-      const tile = tiles[idx++];
+      const tile = tiles[idx];
+      const tkey = d.tileKeys(tiles)[idx++];
       const tname = d.tileName(tile);
-      if (seen.has("tile:" + tname) || seen.has(String(tname).split(/\s+/)[0])) { idle++; continue; }
+      if (seen.has(tkey) || (!tkey.includes("@") && seen.has(String(tname).split(/\s+/)[0]))) { idle++; continue; }
       // a tile is opened once per test, whatever happens on it (booked, already in the cart, skipped): the grid is
       // walked strictly in order - 1st, 2nd, 3rd ..., scroll, next - and never goes back to a tile it has opened
       // (a tile's name is the product code; its options can have longer codes, so the option code alone can't tell)
-      seen.add("tile:" + tname);
+      seen.add(tkey);
       // the sheet can open empty: the app hit an error building it (grey screen). That is an app finding, not a
       // reason to stop - note it, close the sheet and book the next option.
       const broken = () => !!d.find("Dismiss") && !d.sheetOpen() && !d.find(/Options \(Tap to book\)/) && d.texts().filter((t) => !/^(Dialog|Dismiss)$/.test(t)).length === 0;
       try {
         await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find(/^Add to cart$/i) || d.find(/^Update/i) || d.find(/Options \(Tap to book\)/) || (broken() && d.sleep(2500).then(broken)), `product "${tname}"`, 4, 5000);
-      } catch (e) { await skipOption(tname, e, true); seen.add("tile:" + tname); idle++; continue; }
+      } catch (e) { await skipOption(tname, e, true); seen.add(tkey); idle++; continue; }
       if (broken()) {
         (st.appIssues ||= []).push(`"${tname}" opens an empty booking sheet (the app hit an error)`);
-        trace.push(`${tname}: empty sheet`); seen.add("tile:" + tname); idle++;
+        trace.push(`${tname}: empty sheet`); seen.add(tkey); idle++;
         const x = d.find("Dismiss"); if (x) d.tapEl(x);
         await d.sleep(1200); await d.closeToGrid();
         continue;
       }
       let r;
       try { r = await d.bookOne(b.sizes, b.pcs, b.sets, seen); }
-      catch (e) { const code = (d.sheetOpen() && sheetCode()) || tname; await skipOption(code, e, true); seen.add("tile:" + tname); seen.add(String(code).split(/\s+/)[0]); idle++; continue; }
+      catch (e) { const code = (d.sheetOpen() && sheetCode()) || tname; await skipOption(code, e, true); seen.add(tkey); seen.add(String(code).split(/\s+/)[0]); idle++; continue; }
       problems.consecutive = 0;
       trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
