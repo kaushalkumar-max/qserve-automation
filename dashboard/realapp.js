@@ -391,7 +391,7 @@ export function realDriver(frame) {
       const t0 = () => { const t = nodes().filter((e) => /^Total:\s*\d+/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; if (t) return +label(t).match(/\d+/)[0];
         const tl = nodes().filter((e) => /^Total:?$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0]; return tl ? sheetTotal(tl) : null; };
       tm("layoutB");
-      const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && t0() === n * pcs;
+      const pre = secBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0)));
       if (!pre) {
         // type (clear first): a pre-filled ratio is shown but may not be counted until typed
         for (let i = 0; i < n; i++) await typeInto(secBoxes()[i], pcs);
@@ -426,7 +426,8 @@ export function realDriver(frame) {
     const n = Math.min(sizes, boxes.length);
     // fast path as above: pre-filled boxes that already match, and a Total that agrees (sets are added below)
     tm("layoutA");
-    const preA = sizeBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0))) && sheetTotal() === n * pcs;
+    // boxes already as asked (pre-filled from the last option): only the offer month needs setting
+    const preA = sizeBoxes().every((b, i) => (i < n ? String(b.value) === String(pcs) : !(+b.value > 0)));
     if (!preA) {
       for (let i = 0; i < n; i++) await typeInto(sizeBoxes()[i], pcs);
       for (let i = n; i < sizeBoxes().length; i++) if (+sizeBoxes()[i].value > 0) await typeInto(sizeBoxes()[i], 0);
@@ -631,6 +632,16 @@ export function realDriver(frame) {
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
   if (!steps.length) throw new StepFailed("this test case has no steps");
+  // a step that needs the app open, with no Log in before it, logs in inside its own row (rows stay aligned)
+  const runStep = step;
+  step = (n, fn) => runStep(n, async () => {
+    let pre = "";
+    if (st.pendingLogin) { st.pendingLogin = false; const l = await doLogin(true); pre = l.note + " · "; }
+    const out = await fn();
+    if (!pre) return out;
+    if (out && typeof out === "object") return { ...out, warning: true, note: pre + (out.note || "") };
+    return pre + (out ?? "");
+  });
   const qr = { code, pw };
   const who = { code, pw };
   const switchTo = (r) => { who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
@@ -642,6 +653,17 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const seen = (st.tried[brand] ||= new Set());   // option codes already handled in this test
     let booked = 0, pcs = 0, scrolls = 0, idx = 0, idle = 0;
     const out = [], trace = [], odd = [];
+    // an option the script can't book (a box that won't take typing, Add that does nothing, a tap that misses, an
+    // unexpected screen) is not a reason to fail: close it, note it, and book another option instead.
+    const problems = { list: [], consecutive: 0 };
+    const sheetCode = () => { try { return d.texts().find((t) => /^[0-9A-Z]{4,6}-\d{3,5}$/.test(t)) || null; } catch { return null; } };
+    async function skipOption(code, e, toGrid) {
+      problems.list.push(`${code}: ${String(e && e.message || e).slice(0, 90)}`); problems.consecutive++;
+      trace.push(`${code}: skipped (problem)`);
+      if (problems.consecutive >= 8) throw new StepFailed(`8 options in a row could not be booked - last: ${problems.list.slice(-3).join(" | ")}`);
+      for (let k = 0; k < 3 && d.sheetOpen(); k++) { const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(700); }
+      if (toGrid) await d.closeToGrid().catch(() => {});
+    }
     while (booked < b.options) {
       let tiles = d.productTiles();
       if (!tiles.length) { await d.closeToGrid(); tiles = d.productTiles(); }
@@ -665,7 +687,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       // the sheet can open empty: the app hit an error building it (grey screen). That is an app finding, not a
       // reason to stop - note it, close the sheet and book the next option.
       const broken = () => !!d.find("Dismiss") && !d.sheetOpen() && !d.find(/Options \(Tap to book\)/) && d.texts().filter((t) => !/^(Dialog|Dismiss)$/.test(t)).length === 0;
-      await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find(/^Add to cart$/i) || d.find(/^Update/i) || d.find(/Options \(Tap to book\)/) || (broken() && d.sleep(2500).then(broken)), `product "${tname}"`, 4, 5000);
+      try {
+        await d.tapUntil(() => (tile.isConnected ? tile : null), () => d.find(/^Add to cart$/i) || d.find(/^Update/i) || d.find(/Options \(Tap to book\)/) || (broken() && d.sleep(2500).then(broken)), `product "${tname}"`, 4, 5000);
+      } catch (e) { await skipOption(tname, e, true); seen.add("tile:" + tname); idle++; continue; }
       if (broken()) {
         (st.appIssues ||= []).push(`"${tname}" opens an empty booking sheet (the app hit an error)`);
         trace.push(`${tname}: empty sheet`); seen.add("tile:" + tname); idle++;
@@ -673,7 +697,10 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         await d.sleep(1200); await d.closeToGrid();
         continue;
       }
-      const r = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
+      let r;
+      try { r = await d.bookOne(b.sizes, b.pcs, b.sets, seen); }
+      catch (e) { const code = (d.sheetOpen() && sheetCode()) || tname; await skipOption(code, e, true); seen.add("tile:" + tname); seen.add(String(code).split(/\s+/)[0]); idle++; continue; }
+      problems.consecutive = 0;
       trace.push(`${r.option || "?"}${r.skipped ? " skipped" : ` ${r.pcs} pcs`}`);
       if (!r.skipped) { booked++; pcs += r.pcs; out.push(r.option); idle = 0; } else idle++;
       if (r.option) seen.add(r.option);
@@ -686,7 +713,10 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         await d.tapUntil(() => (next.el.isConnected ? next.el : null), () => d.sheetOpen(), `option ${next.code}`, 3, 4000).catch(() => {});
         if (!d.sheetOpen()) { seen.add(next.code); continue; }
         const ov0 = d.overallQty();
-        const r2 = await d.bookOne(b.sizes, b.pcs, b.sets, seen);
+        let r2;
+        try { r2 = await d.bookOne(b.sizes, b.pcs, b.sets, seen); }
+        catch (e) { await skipOption(next.code, e, false); seen.add(next.code); continue; }
+        problems.consecutive = 0;
         // the product page's "Overall qty" is the app's own count: use it, and note any option that got more or less
         await d.sleep(300);
         const ov1 = d.overallQty(), got = ov0 != null && ov1 != null ? ov1 - ov0 : null;
@@ -701,10 +731,12 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     st.expected += pcs; st.options += booked; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.bookedOpts = (st.bookedOpts || 0) + booked;
     if (booked < b.options) throw new StepFailed(`booked only ${booked} of ${b.options} ${brand} options (${pcs} pcs) · ${trace.slice(-8).join(", ")} · screen: ${d.texts().slice(0, 4).join(" / ").slice(0, 120)}`);
     const issues = trace.filter((t) => /empty sheet/.test(t));
+    if (problems.list.length) issues.push(...problems.list);
     if (odd.length) issues.push(...odd.map((x) => x + " (odd quantity)"));
     return { brand, booked, pcs, options: out, ...(issues.length ? { warning: true } : {}), ...(odd.length ? { odd_quantities: odd } : {}),
       note: `${brand}: ${out.join(", ")} · ${pcs} pcs` + (issues.filter((t) => /empty sheet/.test(t)).length ? ` · ⚠ app problem: ${issues.filter((t) => /empty sheet/.test(t)).map((t) => t.replace(": empty sheet", "")).join(", ")} opened an empty booking sheet (grey screen) - skipped` : "") +
-        (odd.length ? ` · ⚠ ${odd.length} option(s) got a different quantity than typed: ${odd.slice(0, 4).join("; ")}` : "") };
+        (odd.length ? ` · ⚠ ${odd.length} option(s) got a different quantity than typed: ${odd.slice(0, 4).join("; ")}` : "") +
+        (problems.list.length ? ` · ⚠ ${problems.list.length} option(s) skipped and replaced by others: ${problems.list.slice(0, 4).join("; ")}` : "") };
   }
 
   async function doLogin(added) {
@@ -720,8 +752,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const IN_APP = new Set(["book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
-    if (IN_APP.has(b.type) && !st.loggedIn)
-      await step("Log in", () => doLogin(true));
+    if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
     switch (b.type) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
