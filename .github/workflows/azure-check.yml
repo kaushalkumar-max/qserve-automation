@@ -1,0 +1,17 @@
+# Read-only check of the NewQVenue branches on Azure DevOps (versions, last commits). Builds nothing.
+name: Azure app branches (check only)
+on:
+  workflow_dispatch:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: List branches
+        env:
+          PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          python3 webport/list_branches.py | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" ; echo "Published web build:"
+          curl -s https://qserve-test-manager.vercel.app/app/qserve-build.json | tee -a "$GITHUB_STEP_SUMMARY"
