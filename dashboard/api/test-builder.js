@@ -58,8 +58,9 @@ app_edit_size {report, size, options, value}
                              size: e.g. "M", "32" ("" = the first size shown). options: how many to tick (0 = all).
                              value: new ratio 0-999 (2 digits uses Double Digit, 3 digits Triple Digit; 0 removes the size).
 QPS / Growth % / WSP reports (debug, brand Collection = Mufti: MRP T-Shirt 799, Shirt 1499, Bottoms 1999, Jacket 2999;
-WSP slots C1-C5 = 40/42/45/48/50% of MRP; schemes QPS4 T-Shirt qty 10/40 +10%, QPS3 Jacket qty 20/60 +15%, QPS5 Shirt qty
-30 +20%, QPS2 Bottoms value ₹20000 +10%. Ready retailers: 1101 = C1, 1102 = C2, 1103 = C3, 1105 = C5, all with last year
+WSP slots C1-C5 = 40/42/45/48/50% of MRP; QPS schemes are NOT fixed - people change them in the portal (Config > Manage
+QPS), so never put scheme numbers or expected levels in a test: product QPS codes today are QPS4 T-Shirt, QPS3 Jacket,
+QPS5 Shirt, QPS2 Bottoms. Ready retailers: 1101 = C1, 1102 = C2, 1103 = C3, 1105 = C5, all with last year
 T-Shirt 10, Jacket 20, Shirt 20, Bottoms 8). book's "category" books only that category of the brand (e.g. T-Shirt).
 set_last_year {brand, category, ly_qty, ly_value, target_qty}
                            - Portal target file: this retailer's last year's sales for one category (value defaults to
@@ -70,8 +71,10 @@ set_wsp_slot {slot}        - Portal retailer master: this retailer's Country = C
 A new retailer (create_retailer) is named after the test automatically, e.g. "Claude QPS Report Test" - leave name empty
 unless the user gives one. "For retailer X" = use_retailer X first; "new retailer" = create_retailer, then set_last_year /
 set_wsp_slot as the report needs, then login.
-qps_check {scheme, levels}  - open the QPS report and check the scheme's card: levels reached (-1 = work it out from the
-                             server's levels, the target file and the cart), current quantity/value.
+qps_check {scheme, levels}  - open the QPS report and check the card(s) against the live schemes: levels reached, level
+                             count, current quantity/value. scheme "" = every scheme; levels -1 = work it out (use -1).
+qps_reach {scheme}         - read the scheme(s) live, book just enough of its products to unlock the next level, and check
+                             the report moved up exactly one level. scheme "" = every scheme that has products.
 growth_check {brand, category, expect}
                            - Target vs Booking report: Growth % for that brand/category = (booked qty × MRP − last year's
                              value) ÷ last year's value × 100; expect = a fixed % to check too, or "work it out".

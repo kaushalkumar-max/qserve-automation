@@ -593,7 +593,8 @@ export const BLOCKS = {
     brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "T-Shirt"), ly_qty: int(0, 100000, 10, "last year qty"),
     ly_value: txt("last year value", "qty × MRP"), target_qty: txt("target qty", "1.5 × last year") } },
   set_wsp_slot: { label: "Portal: set the retailer's WSP price slot (Country)", params: { slot: choice(["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "Default"], "C1", "slot") } },
-  qps_check: { label: "App: QPS report shows the right level", params: { scheme: txt("scheme code", "QPS4"), levels: int(-1, 10, -1, "levels reached (-1 = work it out)") } },
+  qps_check: { label: "App: QPS report shows the right level", params: { scheme: txt("scheme code (empty = every scheme)", ""), levels: int(-1, 10, -1, "levels reached (-1 = work it out)") } },
+  qps_reach: { label: "Book just enough to unlock the next QPS level, then check", params: { scheme: txt("scheme code (empty = every scheme with products)", "") } },
   growth_check: { label: "App: Growth % in Target vs Booking is right", params: {
     brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "T-Shirt"), expect: txt("growth % expected", "work it out") } },
   wsp_check: { label: "App: WSP report matches the retailer's WSP", params: { pct: int(0, 100, 0, "WSP as % of MRP (0 = don't check)") } },
@@ -637,7 +638,8 @@ export function blockSteps(b) {
     case "book": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category ? ` ${b.category}` : ""} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
     case "set_last_year": return [`Portal: last year ${b.brand} ${b.category} = ${b.ly_qty} pcs${b.ly_value && !/mrp/i.test(b.ly_value) ? `, ₹${b.ly_value}` : ""}`];
     case "set_wsp_slot": return [`Portal: set this retailer's WSP slot to ${b.slot}`];
-    case "qps_check": return [`App: QPS report - ${b.scheme || "QPS"} ${b.levels >= 0 ? `shows ${pl(b.levels, "level")} reached` : "shows the right level"}`];
+    case "qps_check": return [`App: QPS report - ${b.scheme || "every scheme"} ${b.levels >= 0 ? `shows ${pl(b.levels, "level")} reached` : "shows the right level"}`];
+    case "qps_reach": return [`App: QPS - book just enough to unlock the next level of ${b.scheme || "every scheme"} (live from Manage QPS), check it unlocks`];
     case "growth_check": return [`App: Growth % for ${b.brand} ${b.category} is right${b.expect !== "" && b.expect != null ? ` (${b.expect}%)` : ""}`];
     case "wsp_check": return [`App: WSP report matches the retailer's WSP${b.pct ? ` (${b.pct}% of MRP)` : ""}`];
     case "remove": {
@@ -919,30 +921,23 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   const leave = async (q) => { q.home(); W().go("home"); await d.sleep(300); };
   const targetFor = (brand, cat) => (simS().session?.Targets || []).find((t) => String(t.Brand).trim().toLowerCase() === String(brand).trim().toLowerCase() && String(t.Category).trim().toLowerCase() === String(cat).trim().toLowerCase()) || null;
 
-  async function qpsCheck(b) {
-    const code = String(b.scheme || "").trim();
-    const { q, shown } = await openAppReport("qps", "QPS");
-    for (let i = 0; i < 60 && /qr-spin/.test(d.D().querySelector("#screen")?.innerHTML || ""); i++) await d.sleep(250);
-    const err = d.one(".qr-err"); if (err) throw new StepFailed(`QPS report: ${err.innerText.trim()}`);
-    const card = d.one(`.qr-qps[data-qps="${code}"]`);
-    if (!card) throw new StepFailed(`QPS report has no "${code}" card. Shown: ${d.all(".qr-qps").map((x) => x.getAttribute("data-qps")).join(", ") || "none"}`);
-    const name = card.querySelector(".qr-qname")?.innerText.trim() || code;
-    const status = (card.querySelector(".qr-head")?.innerText || "").split("\n").map((x) => x.trim()).find((x) => /completed|unlocked/i.test(x)) || "";
-    const total = card.querySelectorAll(".qr-dots .qr-dot").length;
-    const shownLevels = /Scheme completed/i.test(status) ? total : /not unlocked/i.test(status) ? 0 : +(status.match(/(\d+)\s+milestone/)?.[1] ?? NaN);
-    card.querySelector(".qr-head").click(); await d.sleep(300);          // open the card to see "Current Quantity / Value"
-    const body = d.one(`.qr-qps[data-qps="${code}"] .qr-qbody`)?.innerText || "";
-    const shownCur = num(body.match(/Current (?:Quantity|Value):\s*([\d.,]+)/)?.[1]);
-    // what it should be, from the server's QPS schemes, the target file and the cart (QpsRepository + QpsBloc rules)
+  // QPS schemes are not fixed: people change them in the portal (Config > Manage QPS: code, Quantity/Value, slabs with
+  // ConstraintValue and Growth %). Everything here is read live from the server (/api/product/getqps, what Manage QPS
+  // saves) and the product master's QPS Code - no scheme, slab or number is written into the test.
+  async function qpsSchemes() {
     const res = await W().api("GET", "/api/product/getqps", null, "TEST-QPS");
-    const sch = (res?.Response || []).find((r) => String(r.QPSCode) === code);
-    if (!sch) throw new StepFailed(`the server has no QPS scheme "${code}"`);
-    const Sx = simS(), inCart = {}; cartLines().forEach((c) => { inCart[c.option] = c.qty; });
-    let qty = 0, val = 0, bq = 0, bv = 0; const seen = new Set();
+    return res?.Response || [];
+  }
+  // the scheme's products in this catalogue, its current quantity/value from the cart, last year's base from the target
+  // file, the levels reached and what the next level needs (QpsRepository + QpsBloc rules)
+  function qpsState(sch) {
+    const code = String(sch.QPSCode), Sx = simS(), inCart = {}; cartLines().forEach((c) => { inCart[c.option] = c.qty; });
+    let qty = 0, val = 0, bq = 0, bv = 0; const seen = new Set(), groups = [];
     for (const p of Sx.products) {
       if (p.IsCore === true || !String(p.QPSCode || "").includes(code)) continue;
       const n = inCart[p.Option] || 0; qty += n; val += n * (+p.MRP || 0);
       const k = `${String(p.Brand).trim()}|${String(p.Category).trim()}`; if (seen.has(k)) continue; seen.add(k);
+      groups.push({ brand: String(p.Brand).trim(), category: String(p.Category).trim(), mrp: +p.MRP || 0 });
       const t = targetFor(p.Brand, p.Category) || {};
       bq += (+t.LYSalesQuantity || 0) > 0 ? +t.LYSalesQuantity : +t.TargetQuantity || 0;
       bv += (+t.LYSalesValue || 0) > 0 ? +t.LYSalesValue : +t.TargetValue || 0;
@@ -950,21 +945,84 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const byQty = sch.Constraint === 1, cur = byQty ? qty : val, base = byQty ? bq : bv;
     const slabs = (sch.Slabs || []).slice().sort((a, c) => (+a.ConstraintValue || 0) - (+c.ConstraintValue || 0));
     let want = 0;
-    for (const s of slabs) {
-      const req = +s.ConstraintValue || 0, g = s.Growth != null && s.Growth !== "" ? parseFloat(s.Growth) : null;
+    for (const sl of slabs) {
+      const req = +sl.ConstraintValue || 0, g = sl.Growth != null && sl.Growth !== "" ? parseFloat(sl.Growth) : null;
       const ok = g == null || isNaN(g) || base <= 0 ? cur >= req : ((cur - base) / base) * 100 >= g && cur >= req;
       if (ok) want++; else break;
     }
     const next = slabs[want];
-    const need = next ? Math.max(+next.ConstraintValue || 0, base > 0 && next.Growth != null ? base * (1 + parseFloat(next.Growth) / 100) : 0) : null;
-    const curTxt = byQty ? `${cur} units` : `₹${cur.toFixed(2)}`;
+    const need = next ? Math.max(+next.ConstraintValue || 0, base > 0 && next.Growth != null && next.Growth !== "" ? base * (1 + parseFloat(next.Growth) / 100) : 0) : null;
+    return { code, name: sch.Name || code, byQty, cur, base, want, slabs, need, groups, curTxt: byQty ? `${cur} units` : `₹${cur.toFixed(2)}` };
+  }
+  function readQpsCard(code) {
+    const card = d.one(`.qr-qps[data-qps="${code}"]`);
+    if (!card) return null;
+    const status = (card.querySelector(".qr-head")?.innerText || "").split("\n").map((x) => x.trim()).find((x) => /completed|unlocked/i.test(x)) || "";
+    const total = card.querySelectorAll(".qr-dots .qr-dot").length;
+    const levels = /Scheme completed/i.test(status) ? total : /not unlocked/i.test(status) ? 0 : +(status.match(/(\d+)\s+milestone/)?.[1] ?? NaN);
+    if (!card.classList.contains("open")) card.querySelector(".qr-head").click();
+    const body = card.querySelector(".qr-qbody")?.innerText || d.one(`.qr-qps[data-qps="${code}"] .qr-qbody`)?.innerText || "";
+    return { name: card.querySelector(".qr-qname")?.innerText.trim() || code, status, total, levels, cur: num(body.match(/Current (?:Quantity|Value):\s*([\d.,]+)/)?.[1]) };
+  }
+  // one scheme on the open QPS report against the live server scheme: problems as text, "" = right
+  function qpsCompare(sch, shown, expectLevels) {
+    const s = qpsState(sch), out = [];
+    if (!shown) return { s, problem: `the report has no "${s.code}" card (it is on the server: ${s.name})` };
+    if (shown.total !== s.slabs.length) out.push(`${s.code} card shows ${shown.total} level(s), Manage QPS has ${s.slabs.length}`);
+    if (shown.cur != null && Math.abs(shown.cur - s.cur) > 0.01) out.push(`${s.code}: report shows current ${s.byQty ? "quantity" : "value"} ${shown.cur}, the cart has ${s.curTxt} in this scheme`);
+    if (shown.levels !== s.want) out.push(`${s.code}: report says "${shown.status}" but with ${s.curTxt} booked (last year ${s.byQty ? s.base : "₹" + s.base}) ${pl(s.want, "level")} should be reached`);
+    if (expectLevels != null && expectLevels >= 0 && s.want !== expectLevels) out.push(`${s.code}: ${pl(s.want, "level")} reached with ${s.curTxt}, the test expected ${expectLevels}`);
+    return { s, problem: out.join(" · ") };
+  }
+  const qpsLine = (s, shown) => `${s.code} "${s.name}" (${s.byQty ? "Quantity" : "Value"}): ${s.curTxt} → "${shown?.status || "?"}" = ${s.want} of ${s.slabs.length}` +
+    (s.need != null ? ` · next needs ${s.byQty ? Math.ceil(s.need) + " units" : "₹" + s.need.toFixed(2)}` : "");
+
+  async function qpsCheck(b) {
+    const code = String(b.scheme || "").trim();
+    const { q, shown: rep } = await openAppReport("qps", "QPS");
+    for (let i = 0; i < 60 && /qr-spin/.test(d.D().querySelector("#screen")?.innerHTML || ""); i++) await d.sleep(250);
+    const err = d.one(".qr-err"); if (err) { await leave(q); throw new StepFailed(`QPS report: ${err.innerText.trim()}`); }
+    const all = await qpsSchemes();
+    const list = code ? all.filter((r) => String(r.QPSCode) === code) : all;
+    if (code && !list.length) { await leave(q); throw new StepFailed(`Manage QPS has no scheme "${code}" now (it has: ${all.map((r) => r.QPSCode).join(", ") || "none"}) - schemes change in the portal; leave the code empty to check every scheme`); }
+    const extra = d.all(".qr-qps").map((x) => x.getAttribute("data-qps")).filter((c) => !all.some((r) => String(r.QPSCode) === c));
+    const lines = [], problems = [];
+    for (const sch of list) { const shown = readQpsCard(String(sch.QPSCode)); await d.sleep(150); const r = qpsCompare(sch, shown, code ? b.levels : null); lines.push(qpsLine(r.s, shown)); if (r.problem) problems.push(r.problem); }
+    if (extra.length) problems.push(`the report shows scheme(s) Manage QPS no longer has: ${extra.join(", ")}`);
     await leave(q);
-    if (total !== slabs.length) throw new StepFailed(`${code} card shows ${total} levels, the server has ${slabs.length}`);
-    if (shownCur != null && Math.abs(shownCur - cur) > 0.01) throw new StepFailed(`${code}: the report shows current ${byQty ? "quantity" : "value"} ${shownCur}, the cart has ${curTxt} in this scheme`);
-    if (shownLevels !== want) throw new StepFailed(`${code}: the report says "${status}" but with ${curTxt} booked (last year ${byQty ? bq : "₹" + bv}) ${pl(want, "level")} should be reached`);
-    if (b.levels >= 0 && want !== b.levels) throw new StepFailed(`${code}: ${pl(want, "level")} reached with ${curTxt} booked, the test expected ${b.levels}`);
-    return { scheme: code, name, report: shown, constraint: byQty ? "Quantity" : "Value", current: cur, base, levels: want, of: slabs.length, status,
-      note: `${code} "${name}": ${curTxt} booked (last year ${byQty ? bq : "₹" + bv}) → "${status}" = ${want} of ${slabs.length} level(s)` + (need != null ? ` · next level needs ${byQty ? Math.ceil(need) : "₹" + need.toFixed(2)}` : "") };
+    if (problems.length) throw new StepFailed(problems.join(" | "));
+    return { report: rep, schemes: list.map((r) => r.QPSCode), note: lines.join(" · ") };
+  }
+
+  // book just enough of a scheme's products to unlock its next level (numbers from Manage QPS, live), then check the
+  // report moved up by exactly one level. A scheme with no products in this catalogue, or already completed, is noted.
+  async function qpsReach(b) {
+    const code = String(b.scheme || "").trim();
+    const all = await qpsSchemes();
+    const list = code ? all.filter((r) => String(r.QPSCode) === code) : all;
+    if (code && !list.length) throw new StepFailed(`Manage QPS has no scheme "${code}" now (it has: ${all.map((r) => r.QPSCode).join(", ") || "none"})`);
+    const notes = [], problems = [];
+    for (const sch of list) {
+      const s0 = qpsState(sch);
+      if (!s0.groups.length) { notes.push(`${s0.code}: no products carry this QPS code - nothing to book`); continue; }
+      if (s0.need == null) { notes.push(`${s0.code}: already completed (${s0.want} of ${s0.slabs.length})`); continue; }
+      const g = s0.groups[0], gap = s0.need - s0.cur;
+      const units = Math.max(1, s0.byQty ? Math.ceil(gap - 1e-9) : Math.ceil((gap - 1e-9) / (g.mrp || 1)));
+      if (units > 400) { notes.push(`${s0.code}: next level needs ${units} more units - too many to book in a test, level stays ${s0.want}`); continue; }
+      // 2 sizes × 1 pc per option (one option more if the count is odd)
+      const opts = Math.ceil(units / 2);
+      await book({ brand: g.brand, category: g.category, options: opts, sizes: 2, pcs: 1, sets: 1 });
+      const s1 = qpsState(sch);
+      const { q } = await openAppReport("qps", "QPS");
+      for (let i = 0; i < 60 && /qr-spin/.test(d.D().querySelector("#screen")?.innerHTML || ""); i++) await d.sleep(250);
+      const shown = readQpsCard(s0.code); const r = qpsCompare(sch, shown, null);
+      await leave(q);
+      if (r.problem) problems.push(r.problem);
+      else if (s1.want !== s0.want + 1) problems.push(`${s0.code}: booked ${opts * 2} units for the next level, but ${pl(s1.want, "level")} (was ${s0.want}) - next level needs ${s0.byQty ? Math.ceil(s0.need) : "₹" + s0.need.toFixed(2)}, have ${s1.curTxt}`);
+      notes.push(`${s0.code}: ${s0.want} → ${s1.want} of ${s0.slabs.length} after ${opts * 2} ${g.category} (${s1.curTxt}, needed ${s0.byQty ? Math.ceil(s0.need) : "₹" + s0.need.toFixed(2)})`);
+    }
+    if (problems.length) throw new StepFailed(problems.join(" | "));
+    return { note: notes.join(" · ") };
   }
 
   async function growthCheck(b) {
@@ -1332,6 +1390,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "app_report": await step(name, () => appReport(b)); break;
       case "qps_check": await step(name, () => qpsCheck(b)); break;
+      case "qps_reach": await step(name, () => qpsReach(b)); break;
       case "set_last_year": await step(name, () => setLastYear(b)); break;
       case "set_wsp_slot": await step(name, () => setWspSlot(b)); break;
       case "growth_check": await step(name, () => growthCheck(b)); break;
