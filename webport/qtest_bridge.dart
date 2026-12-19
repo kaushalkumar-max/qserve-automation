@@ -133,7 +133,7 @@ String _scan() {
     if (tap != null || (w is ButtonStyleButton || w is IconButton)) {
       final Rect? r = _rectOf(e);
       if (r != null && r.width > 0 && r.height > 0) {
-        final bool same = tapRect != null && (r.topLeft - tapRect.topLeft).distance < 1.5 && (r.size - tapRect.size).distance < 1.5;
+        final bool same = tapRect != null && (r.topLeft - tapRect.topLeft).distance < 1.5 && (r.width - tapRect.width).abs() < 1.5 && (r.height - tapRect.height).abs() < 1.5;
         if (!same && _isCurrent(e)) add(_QNode('button', _textUnder(e), r, tap: tap, enabled: enabled && tap != null));
         nextTap = r;
       }
