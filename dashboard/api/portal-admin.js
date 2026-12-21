@@ -574,6 +574,14 @@ module.exports = async (req, res) => {
     else if (b.action === "rating_excel") out = await ratingExcel(s, b);
     else if (b.action === "rtb_dump") out = await rtbDump(s, b);
     else if (b.action === "product_data") out = await productData(s, b, portal);
+    else if (b.action === "product_probe") {   // size only: the export's bytes and its parts' sizes, nothing inflated
+      const buf = await downloadProducts(s);
+      let eo = buf.length - 22; while (eo >= 0 && buf.readUInt32LE(eo) !== 0x06054b50) eo--;
+      const n = buf.readUInt16LE(eo + 10); let p = buf.readUInt32LE(eo + 16); const parts = [];
+      for (let i = 0; i < n; i++) { const cs = buf.readUInt32LE(p + 20), us = buf.readUInt32LE(p + 24), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32);
+        parts.push(`${buf.slice(p + 46, p + 46 + nl).toString("utf8")} ${Math.round(cs / 1024)}KB->${Math.round(us / 1024)}KB`); p += 46 + nl + el + cl; }
+      out = { portal, bytes: buf.length, parts, mem_mb: Math.round(process.memoryUsage().rss / 1048576) };
+    }
     else if (b.action === "copy_products") out = await copyProducts(s, b, portal);
     else if (b.action === "page_links") {
       // read-only: the links, buttons and forms of an admin page (to find its download / export), no page data
