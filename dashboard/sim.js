@@ -17,8 +17,17 @@ async function api(path, opts = {}) {
 const units = (i) => (i.SizeWiseRatios || []).reduce((a, s) => a + (+s.Ratio || 0), 0)
   * (i.OfferMonthWiseSets || []).reduce((a, m) => a + (+m.Sets || 0), 0);
 export async function snapshot(code, password) {
-  const body = JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: APP_VERSION_API });
-  const r = await fetch("/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  // each portal accepts its own app versions (debug 809023, QA "between 810002 and 810010"): when the server names the
+  // range it accepts, ask again with its lowest version
+  let ver = APP_VERSION_API;
+  const mk = () => JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: ver });
+  let body = mk();
+  let r = await fetch("/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  if (r.status === 400) {
+    const t = await r.clone().text().catch(() => "");
+    const m = t.match(/version between (\d+) and (\d+)/i);
+    if (m) { ver = +m[1]; body = mk(); r = await fetch("/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body }); }
+  }
   if (!r.ok) {
     const msg = await r.text().catch(() => "");
     // an order confirmed at the venue and opened again (Open Portal), or already submitted post venue, is "locked":
@@ -283,9 +292,28 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
   async function confirmOrder(waitS = 1800) {
     if (!one("#qaCartSave") && !byText("button", "Save & Confirm")) await cartTotals();
+    const mark0 = log()[0];
     if (one("#qaCartSave")) await click("#qaCartSave");
     else (await waitFor(() => byText("button", "Save & Confirm"), 15000, "Save & Confirm")).click();
-    await waitSel("#sig", 30000);
+    // the app saves the cart first, then shows the signature pad: wait for its real answer however long it takes
+    const saved = await waitFor(() => {
+      if (one("#sig")) return { ok: true };
+      const pop = one(".qa-dlg");
+      if (pop && visible(pop)) return { bad: `the app said: "${pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160)}"` };
+      const L = log(); const k = L.indexOf(mark0); const fresh = k < 0 ? L : L.slice(0, k);
+      const call = fresh.find((l) => !/\bAUTO-SYNC\b/.test(l) && /POST \/api\/Order\/(Save|UpdateWithRemarks)\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
+      return call ? { bad: null, call } : null;
+    }, waitS * 1000, "the signature pad after cart SAVE");
+    if (!saved.ok) {
+      if (saved.bad) throw new StepFailed("cart SAVE: " + saved.bad);
+      let why = "";
+      const row = all("#logList > div").find((r) => r.innerText.trim() === saved.call);
+      try { (row?.querySelector("[onclick]") || row)?.click(); await sleep(400); } catch { /* ignore */ }
+      const txt = (all("#logList > div").find((r) => r.innerText.includes(saved.call.split("\n")[0]))?.innerText || "").replace(/\s+/g, " ");
+      why = (txt.match(/"Message"\s*:\s*"([^"]+)"/) || [])[1] || (txt.match(/"ExceptionMessage"\s*:\s*"([^"]+)"/) || [])[1] || "";
+      const what = saved.call.split("\n")[0].replace(/\s+/g, " ").replace(/^[—\s\d:.·]+/, "").slice(0, 90);
+      throw new StepFailed(`cart SAVE failed on the server: ${what}${why ? ` - server said "${why.slice(0, 160)}"` : ""} (no signature pad)`);
+    }
     if (one("#confName") && one("#confName").type !== "hidden") fill("#confName", "Claude Automation");
     await sleep(300);
     await sign();
