@@ -412,11 +412,23 @@ export function realDriver(frame) {
   // the booking sheet that opens on a product
   // (an option already in the cart opens with "Update" instead of "Add to cart")
   const sheetOpen = () => !!(find(/^Add to cart$/i) || find(/^Update( Cart)?$/i));
+  // the option code on the booking sheet: the value next to its first detail label. Each portal names that label
+  // itself (debug "Option", QA "PC9"; MRP/"MSRP", Color/"ColorFamily"), so it is found by place: the label column
+  // that holds the price row (a value starting with ₹), and the row just above that price row.
   function sheetOption() {
-    const o = find("Option"); if (!o) return "";
-    const y = box(o).top;
-    const v = nodes().filter((e) => e !== o && Math.abs(box(e).top - y) < 6 && box(e).left > box(o).left && label(e)).sort((a, b) => box(a).left - box(b).left)[0];
-    return v ? label(v) : "";
+    const valueRight = (o) => { const y = box(o).top;
+      const v = nodes().filter((e) => e !== o && Math.abs(box(e).top - y) < 6 && box(e).left > box(o).left && label(e)).sort((a, b) => box(a).left - box(b).left)[0];
+      return v ? label(v) : ""; };
+    const o = find("Option"); if (o) { const v = valueRight(o); if (v) return v; }
+    if (!sheetOpen()) return "";
+    const price = nodes().filter((e) => /^₹\s*[\d.,]+$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
+    if (!price) return "";
+    const py = box(price).top;
+    const pLabel = nodes().filter((e) => e !== price && Math.abs(box(e).top - py) < 6 && box(e).left < box(price).left && label(e)).sort((a, b) => box(b).left - box(a).left)[0];
+    if (!pLabel) return "";
+    const lx = box(pLabel).left;
+    const above = nodes().filter((e) => Math.abs(box(e).left - lx) < 8 && box(e).top < py - 4 && box(e).top > py - 80 && label(e)).sort((a, b) => box(b).top - box(a).top)[0];
+    return above ? valueRight(above) : "";
   }
   const sizeBoxes = () => [...D().querySelectorAll("flt-semantics input")].filter((e) => e.type !== "password");
   // one offer-month row of the sheet: its "−" and "+" buttons and the sets it shows (the sizes are multiplied by it)
