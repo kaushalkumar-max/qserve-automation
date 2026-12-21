@@ -479,10 +479,62 @@ function brandCounts(rows) {
 // read-only: what a portal's product master holds, by brand
 async function productData(s, b, portal) {
   const buf = await downloadProducts(s);
-  const rows = readXlsx(buf);
-  return { portal, bytes: buf.length, rows: rows.length, columns: rows.length ? Object.keys(rows[0]).length : 0, brands: brandCounts(rows) };
+  const f = filterProductSheet(buf, []);
+  return { portal, bytes: buf.length, rows: f.total, brands: f.all };
 }
-// copy the chosen brands' product rows from one portal's product master to another's (Data Upload > Product upload)
+// copy the chosen brands' product rows from one portal's product master to another's (Data Upload > Product upload).
+// Lean: the sheet is filtered as XML (no row objects - the full master is too big for memory that way); every other
+// part of the workbook (shared strings, styles) is kept as the portal made it.
+function unzipAll(buf) {
+  let eo = buf.length - 22; while (eo >= 0 && buf.readUInt32LE(eo) !== 0x06054b50) eo--;
+  if (eo < 0) throw new Error("not an Excel file");
+  const n = buf.readUInt16LE(eo + 10); let p = buf.readUInt32LE(eo + 16); const out = [];
+  for (let i = 0; i < n; i++) {
+    const m = buf.readUInt16LE(p + 10), cs = buf.readUInt32LE(p + 20), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + nl).toString("utf8"); p += 46 + nl + el + cl;
+    const lnl = buf.readUInt16LE(lo + 26), lel = buf.readUInt16LE(lo + 28);
+    const data = buf.slice(lo + 30 + lnl + lel, lo + 30 + lnl + lel + cs);
+    out.push([name, (m === 0 ? data : zlib.inflateRawSync(data))]);
+  }
+  return out;
+}
+function filterProductSheet(buf, brands) {
+  const parts = unzipAll(buf);
+  const ssPart = parts.find(([n]) => n === "xl/sharedStrings.xml");
+  const ss = ssPart ? [...ssPart[1].toString("utf8").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => decode(m[1].replace(/<[^>]+>/g, ""))) : [];
+  const sheetIdx = parts.findIndex(([n]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+  const xml = parts[sheetIdx][1].toString("utf8"); parts[sheetIdx][1] = null;
+  const a = xml.indexOf("<sheetData>"), b = xml.lastIndexOf("</sheetData>");
+  if (a < 0 || b < 0) throw new Error("product sheet has no data");
+  const head = xml.slice(0, a).replace(/<dimension [^>]*\/>/, ""), tail = xml.slice(b);
+  const body = xml.slice(a + "<sheetData>".length, b);
+  const val = (cell) => { if (!cell) return ""; const t = (cell.match(/\bt="(\w+)"/) || [])[1]; const v = (cell.match(/<v>([^<]*)<\/v>/) || [])[1];
+    if (t === "s") return ss[+v] ?? ""; if (t === "inlineStr") return decode(cell.replace(/<[^>]+>/g, "")); return v != null ? decode(v) : ""; };
+  const cellAt = (row, col) => { const m = row.match(new RegExp(`<c r="${col}\\d+"[^>]*?(?:\\/>|>[\\s\\S]*?<\\/c>)`)); return m ? m[0] : null; };
+  const rowRe = /<row\b[^>]*?(?:\/>|>[\s\S]*?<\/row>)/g;
+  let m, first = null, brandCol = null, optCol = null, kept = [], counts = {}, total = 0;
+  while ((m = rowRe.exec(body))) {
+    const row = m[0];
+    if (!first) {
+      first = row;
+      for (const c of row.matchAll(/<c r="([A-Z]+)\d+"[^>]*?(?:\/>|>[\s\S]*?<\/c>)/g)) {
+        const h = norm(val(c[0])); if (h === "brand") brandCol = c[1]; if (h === "option") optCol = c[1];
+      }
+      if (!brandCol) throw new Error("product sheet has no Brand column");
+      continue;
+    }
+    total++;
+    const brand = String(val(cellAt(row, brandCol))).trim();
+    const k = counts[brand] ||= { rows: 0, options: new Set() }; k.rows++; k.options.add(val(cellAt(row, optCol)));
+    if (brands.includes(norm(brand))) kept.push(row);
+  }
+  const renum = (row, n) => row.replace(/(<row\b[^>]*?\br=")\d+"/, `$1${n}"`).replace(/(<c r="[A-Z]+)\d+"/g, `$1${n}"`);
+  const sheet = head + "<sheetData>" + renum(first, 1) + kept.map((r, i) => renum(r, i + 2)).join("") + tail;
+  const files = parts.map(([n, d]) => [n, n === parts[sheetIdx][0] ? sheet : d.toString("utf8")]);
+  const all = Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, { rows: v.rows, options: v.options.size }]));
+  const keptCounts = Object.fromEntries(Object.entries(all).filter(([k]) => brands.includes(norm(k))));
+  return { total, all, kept: keptCounts, rows: kept.length, zip: () => zip(files) };
+}
 async function copyProducts(sTo, b, portalTo) {
   const from = String(b.from || "debug").toLowerCase();
   if (!PORTALS[from] || from === portalTo) throw new Error(`copy from "${from}" to "${portalTo}"?`);
@@ -490,17 +542,12 @@ async function copyProducts(sTo, b, portalTo) {
   if (!brands.length) throw new Error("which brands?");
   const sFrom = session(PORTALS[from]); await sFrom.login();
   const buf = await downloadProducts(sFrom);
-  const rows = readXlsx(buf);
-  if (!rows.length) throw new Error(`${from} product master is empty`);
-  const header = Object.keys(rows[0]);
-  const keep = rows.filter((r) => brands.includes(norm(pick(r, "Brand"))));
-  if (!keep.length) throw new Error(`no ${b.brands.join(" / ")} rows in ${from}'s product master (brands there: ${Object.keys(brandCounts(rows)).join(", ")})`);
-  const counts = brandCounts(keep);
-  if (b.dry) return { from, to: portalTo, header_columns: header.length, would_upload: counts };
+  const f = filterProductSheet(buf, brands);
+  if (!f.rows) throw new Error(`no ${b.brands.join(" / ")} rows in ${from}'s product master (brands there: ${Object.keys(f.all).join(", ")})`);
+  if (b.dry) return { from, to: portalTo, source_bytes: buf.length, source_rows: f.total, source_brands: f.all, would_upload: f.kept, rows: f.rows };
   const file = `product_${b.brands.map((x) => String(x).replace(/\W+/g, "")).join("_")}_from_${from}.xlsx`;
-  const out = xlsx(header, keep.map((r) => header.map((h) => r[h] ?? "")), PM_GREEN);
-  const msg = await uploadFile(sTo, "/DataUpload/Upload/UploadProduct", file, out);
-  return { from, to: portalTo, file, uploaded: counts, rows: keep.length, message: msg };
+  const msg = await uploadFile(sTo, "/DataUpload/Upload/UploadProduct", file, f.zip());
+  return { from, to: portalTo, file, uploaded: f.kept, rows: f.rows, message: msg };
 }
 
 module.exports = async (req, res) => {
