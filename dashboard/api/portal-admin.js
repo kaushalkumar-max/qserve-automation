@@ -218,7 +218,8 @@ async function findRetailer(s, q) {
   const ms = (x) => +(String(x.CreatedAt || "").match(/-?\d+/) || [0])[0];
   const r = list.find((x) => String(x.RetailerCode).toLowerCase() === q.toLowerCase())
     || list.filter((x) => norm(x.RetailerName) === norm(q)).sort((a, b) => ms(b) - ms(a))[0]
-    || (list.length === 1 ? list[0] : null);
+    // a single partial match only for a name search: a retailer CODE must match exactly (QA has PR1001, not 1001)
+    || (list.length === 1 && !/^[\w-]*\d[\w-]*$/.test(q) ? list[0] : null);
   return r && { code: String(r.RetailerCode), name: r.RetailerName, type: TYPE_NAME[r.RetailerType] || String(r.RetailerType),
     type_id: r.RetailerType, password: r.Password, email: r.Email, asm: r.ASMEmailId, region: r.Region };
 }
