@@ -450,6 +450,52 @@ async function rtbDump(s, b) {
     note, files: used, rows, count: rows.length };
 }
 
+
+// ---- product master between portals (Data Upload > Product: "Download Data" = the portal's current product master) ----
+const PM_GREEN = ["Season", "Brand", "Category", "SubCategory", "MRP", "OfferMonth", "Style Name", "Color", "Option", "Size", "QR Code"];
+async function downloadProducts(s) {
+  const base = "/DataUpload/Upload/";
+  const tryGet = async () => { const r = await s.go(base + "DownloadProductData"); const t = r.headers.get("content-type") || ""; const buf = Buffer.from(await r.arrayBuffer());
+    return { status: r.status, type: t, buf, xlsx: buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50 }; };
+  let d = await tryGet();
+  if (!d.xlsx) {   // no file ready: ask the portal to make one, then fetch it
+    await s.go(base + "RequestProductData");
+    for (let i = 0; i < 12 && !d.xlsx; i++) { await new Promise((r) => setTimeout(r, 2500)); d = await tryGet(); }
+  }
+  if (!d.xlsx) throw new Error(`The portal gave no product file (${d.status} ${d.type}): ${pageMessage(d.buf.toString("utf8")).slice(0, 160)}`);
+  return d.buf;
+}
+function brandCounts(rows) {
+  const c = {}; for (const r of rows) { const k = pick(r, "Brand") || "(none)"; const o = pick(r, "Option"); (c[k] ||= { rows: 0, options: new Set() }).rows++; c[k].options.add(o); }
+  return Object.fromEntries(Object.entries(c).map(([k, v]) => [k, { rows: v.rows, options: v.options.size }]));
+}
+// read-only: what a portal's product master holds, by brand
+async function productData(s, b, portal) {
+  const buf = await downloadProducts(s);
+  const rows = readXlsx(buf);
+  return { portal, bytes: buf.length, rows: rows.length, columns: rows.length ? Object.keys(rows[0]).length : 0, brands: brandCounts(rows) };
+}
+// copy the chosen brands' product rows from one portal's product master to another's (Data Upload > Product upload)
+async function copyProducts(sTo, b, portalTo) {
+  const from = String(b.from || "debug").toLowerCase();
+  if (!PORTALS[from] || from === portalTo) throw new Error(`copy from "${from}" to "${portalTo}"?`);
+  const brands = (b.brands || []).map((x) => norm(x));
+  if (!brands.length) throw new Error("which brands?");
+  const sFrom = session(PORTALS[from]); await sFrom.login();
+  const buf = await downloadProducts(sFrom);
+  const rows = readXlsx(buf);
+  if (!rows.length) throw new Error(`${from} product master is empty`);
+  const header = Object.keys(rows[0]);
+  const keep = rows.filter((r) => brands.includes(norm(pick(r, "Brand"))));
+  if (!keep.length) throw new Error(`no ${b.brands.join(" / ")} rows in ${from}'s product master (brands there: ${Object.keys(brandCounts(rows)).join(", ")})`);
+  const counts = brandCounts(keep);
+  if (b.dry) return { from, to: portalTo, header_columns: header.length, would_upload: counts };
+  const file = `product_${b.brands.map((x) => String(x).replace(/\W+/g, "")).join("_")}_from_${from}.xlsx`;
+  const out = xlsx(header, keep.map((r) => header.map((h) => r[h] ?? "")), PM_GREEN);
+  const msg = await uploadFile(sTo, "/DataUpload/Upload/UploadProduct", file, out);
+  return { from, to: portalTo, file, uploaded: counts, rows: keep.length, message: msg };
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -473,6 +519,8 @@ module.exports = async (req, res) => {
     else if (b.action === "open_portal") out = await openPortal(s, b);
     else if (b.action === "rating_excel") out = await ratingExcel(s, b);
     else if (b.action === "rtb_dump") out = await rtbDump(s, b);
+    else if (b.action === "product_data") out = await productData(s, b, portal);
+    else if (b.action === "copy_products") out = await copyProducts(s, b, portal);
     else if (b.action === "page_links") {
       // read-only: the links, buttons and forms of an admin page (to find its download / export), no page data
       const path = String(b.path || "/DataUpload/Upload/Product");
