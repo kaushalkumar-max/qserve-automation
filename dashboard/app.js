@@ -547,7 +547,7 @@ async function runTests(override) {
   const q = S.qr;
   setPortalCookie(S.portal);
   if (!q.password) { S.error = "The login QR has no password - upload it again."; return renderRunbar(); }
-  S.error = ""; S.local.running = true; renderRunbar(); renderRunner();
+  S.error = ""; S.local.running = true; window.__qTesting = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
   const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   const appVersion = S.useBuildVersion && S.build?.app_version ? S.build.app_version : "";
@@ -557,7 +557,7 @@ async function runTests(override) {
   } catch (e) {
     S.error = "Run stopped: " + (e?.message || e);
   } finally {
-    S.local.running = false; window.onbeforeunload = null;
+    S.local.running = false; window.__qTesting = false; window.onbeforeunload = null;
     await loadRuns(); renderRuns(); renderRunbar(); renderRunner(); await refreshRun(true);
   }
 }
