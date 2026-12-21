@@ -473,6 +473,20 @@ module.exports = async (req, res) => {
     else if (b.action === "open_portal") out = await openPortal(s, b);
     else if (b.action === "rating_excel") out = await ratingExcel(s, b);
     else if (b.action === "rtb_dump") out = await rtbDump(s, b);
+    else if (b.action === "page_links") {
+      // read-only: the links, buttons and forms of an admin page (to find its download / export), no page data
+      const path = String(b.path || "/DataUpload/Upload/Product");
+      if (!/^\/[\w\/?=&.-]*$/.test(path)) throw new Error("bad path");
+      const pg = await s.html(path);
+      const items = [];
+      for (const m of pg.body.matchAll(/<(a|form|button|input)\b([^>]*)>([\s\S]{0,120}?)(?=<|$)/gi)) {
+        const href = attr(m[2], "href") || attr(m[2], "action") || attr(m[2], "onclick") || attr(m[2], "data-url") || "";
+        const t = (text(m[3]) || attr(m[2], "value") || attr(m[2], "title") || "").slice(0, 60);
+        if (href || t) items.push(`${m[1]} ${t} -> ${href.slice(0, 160)}`);
+      }
+      const scripts = [...pg.body.matchAll(/["'](\/[A-Za-z]+\/[A-Za-z]+\/[A-Za-z]*(?:Download|Export|Dump|Sample|Product)[A-Za-z]*[^"']{0,80})["']/g)].map((x) => x[1]);
+      out = { status: pg.status, items: items.filter((x) => /download|export|dump|sample|product|excel/i.test(x)).slice(0, 60), urls: [...new Set(scripts)].slice(0, 40) };
+    }
     else throw new Error("Unknown action");
     s.logout();
     if (out && "type_id" in out) delete out.type_id;
