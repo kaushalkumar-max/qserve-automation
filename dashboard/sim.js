@@ -877,7 +877,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const available = (W().visibleProducts?.() || []).filter((p) => p.Brand === b.brand && (!cat || String(p.Category).trim() === cat)).length;
     if (cat && !available) throw new StepFailed(`${b.brand} has no "${cat}" products in this retailer's catalogue`);
     const ck = b.brand + (cat ? "|" + cat : "");
-    let i = st.cursor[ck] || 0, booked = 0, pcs = 0, exhausted = false;
+    let i = st.cursor[ck] || 0, booked = 0, pcs = 0, exhausted = false, misses = 0; const missed = [];
     while (booked < b.options) {
       let list = cards();
       while (list.length <= i) {
@@ -901,7 +901,15 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       const thisPcs = shown || want;
       await d.addToCart();
       await d.waitSel("[onclick^='openDetail(']", 8000);
-      if (W().findCart?.(opt)) { booked++; pcs += thisPcs; }
+      if (W().findCart?.(opt)) { booked++; pcs += thisPcs; misses = 0; }
+      else {
+        // Add to cart did not put it in the cart: say so and stop after 10 in a row instead of walking the whole brand
+        misses++; missed.push(opt);
+        if (misses >= 10) {
+          const pop = d.one(".qa-dlg"); const said = pop && d.visible(pop) ? ` · the app shows: "${pop.innerText.replace(/\s+/g, " ").trim().slice(0, 120)}"` : "";
+          throw new StepFailed(`10 options in a row did not reach the cart after Add to cart (last: ${missed.slice(-3).join(", ")}) - booked ${booked} of ${b.options} before that${said}`);
+        }
+      }
     }
     st.cursor[ck] = i; st.expected += pcs; st.lines += booked;
     const what = b.brand + (cat ? " " + cat : "");
