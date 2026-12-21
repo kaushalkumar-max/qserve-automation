@@ -455,7 +455,14 @@ async function rtbDump(s, b) {
 const PM_GREEN = ["Season", "Brand", "Category", "SubCategory", "MRP", "OfferMonth", "Style Name", "Color", "Option", "Size", "QR Code"];
 async function downloadProducts(s) {
   const base = "/DataUpload/Upload/";
-  const tryGet = async () => { const r = await s.go(base + "DownloadProductData"); const t = r.headers.get("content-type") || ""; const buf = Buffer.from(await r.arrayBuffer());
+  const tryGet = async () => {
+    let r = await s.go(base + "DownloadProductData");
+    // the portal answers with a redirect to the file in its storage: follow it (a signed link - no portal cookie)
+    for (let k = 0; k < 3 && r.status >= 300 && r.status < 400 && r.headers.get("location"); k++) {
+      const loc = r.headers.get("location");
+      r = /^https?:/i.test(loc) ? await fetch(loc) : await s.go(loc.startsWith("/") ? loc : base + loc);
+    }
+    const t = r.headers.get("content-type") || ""; const buf = Buffer.from(await r.arrayBuffer());
     return { status: r.status, type: t, buf, xlsx: buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50 }; };
   let d = await tryGet();
   if (!d.xlsx) {   // no file ready: ask the portal to make one, then fetch it
