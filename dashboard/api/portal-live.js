@@ -1,7 +1,14 @@
 // Reads the real QArt portal report "Live Orders in Application" (Region-wise, all regions, all dates)
 // as the debug admin, and returns the row for one retailer plus the report totals.
 // The admin login lives in Vercel env vars (PORTAL_USER / PORTAL_PASSWORD), never in the page.
-const BASE = "https://debug.qartsolutions.com";
+
+// which portal: the dashboard's Debug/QA switch (cookie qportal, or "portal" in the request) - same admin login on both
+const PORTALS = { debug: "https://debug.qartsolutions.com", qa: "https://qa.qartsolutions.com" };
+function portalOf(req, b) {
+  const c = (String(req.headers?.cookie || "").match(/(?:^|;\s*)qportal=(\w+)/) || [])[1];
+  const p = String((b && b.portal) || req.query?.portal || c || "debug").toLowerCase();
+  return PORTALS[p] ? p : "debug";
+}
 
 function collect(jar, res) {
   const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
@@ -15,6 +22,7 @@ const cookieHeader = (jar) => [...jar].map(([k, v]) => `${k}=${v}`).join("; ");
 
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  const BASE = PORTALS[portalOf(req)];
   const retailer = String(req.query.retailer || "").trim();
   const user = process.env.PORTAL_USER, pass = process.env.PORTAL_PASSWORD;
   if (!user || !pass) return res.status(500).json({ error: "Portal login is not set up" });

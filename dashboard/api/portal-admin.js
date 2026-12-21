@@ -12,7 +12,14 @@
 //   rtb_dump         - Dashboard > Dump Downloads > Download (NSM level) > NSM wise RTB Dump: Request (once an hour),
 //                      then download every NSM's file and keep this retailer's rows
 const zlib = require("zlib");
-const BASE = "https://debug.qartsolutions.com";
+
+// which portal: the dashboard's Debug/QA switch (cookie qportal, or "portal" in the request) - same admin login on both
+const PORTALS = { debug: "https://debug.qartsolutions.com", qa: "https://qa.qartsolutions.com" };
+function portalOf(req, b) {
+  const c = (String(req.headers?.cookie || "").match(/(?:^|;\s*)qportal=(\w+)/) || [])[1];
+  const p = String((b && b.portal) || req.query?.portal || c || "debug").toLowerCase();
+  return PORTALS[p] ? p : "debug";
+}
 const TYPES = { booking: 1, rating: 2, mf: 3, mfstore: 4, mfebo: 5, rtb: 6 };
 const TYPE_NAME = { 1: "Booking", 2: "Rating", 3: "MF", 4: "MFStore", 5: "MFEbo", 6: "RTB" };
 const COPY = {
@@ -47,7 +54,7 @@ function pageMessage(html) {
 }
 
 // ---- admin session ----
-function session() {
+function session(BASE) {
   const jar = new Map();
   const keep = (r) => {
     for (const c of (typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : [])) {
@@ -447,7 +454,8 @@ module.exports = async (req, res) => {
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
   let b = {};
   try { b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body || {}; } catch { /* empty */ }
-  const s = session();
+  const portal = portalOf(req, b);
+  const s = session(PORTALS[portal]);
   try {
     await s.login();
     let out;

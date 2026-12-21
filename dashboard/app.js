@@ -12,13 +12,23 @@ const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (sel, root = document) => root.querySelector(sel);
 const app = $("#app");
 
+// ---- which QArt portal the tests use: Debug or QA (same app, same tests, same admin login - different data) ----
+// The choice is a cookie on this site: /api (the app's and the simulator's server calls) is sent to that portal by
+// vercel.json, and /api/portal-admin + /api/portal-live log in to that portal for the admin checks.
+const PORTALS = { debug: "https://debug.qartsolutions.com", qa: "https://qa.qartsolutions.com" };
+function getPortal() { try { const p = localStorage.getItem("qportal"); return PORTALS[p] ? p : "debug"; } catch { return "debug"; } }
+function setPortalCookie(p) { document.cookie = `qportal=${p}; path=/; max-age=31536000; SameSite=Lax`; }
+const portalUrl = () => PORTALS[S.portal] || PORTALS.debug;
+const portalHost = () => portalUrl().replace(/^https?:\/\//, "");
+
 const S = {
   cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
   frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "sim", shotView: null, shotCache: new Map(), useBuildVersion: false,
-  error: "", busy: false, timers: [],
+  error: "", busy: false, timers: [], portal: getPortal(),
   bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: true, err: "", keepDraft: false },
 };
+setPortalCookie(S.portal);
 
 // The simulator page sends Logout as GET, which the server rejects (405). The real app and the
 // API use POST, so the dashboard sends the simulator's Logout as POST (marked ✱ in API calls).
@@ -145,7 +155,7 @@ function renderRunner() {
   const el = $("#runnerPill"); if (!el) return;
   const busy = S.local.running;
   el.innerHTML = `<span class="dot ${busy ? "on" : S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
-    : S.phoneMode === "real" ? "Real app 8.10 · tests run in this browser" : S.simReady ? "Simulator ready · runs in this browser" : "Loading simulator…"}`;
+    : S.phoneMode === "real" ? `Real app 8.10 · ${S.portal.toUpperCase()} portal · tests run in this browser` : S.simReady ? `Simulator ready · ${S.portal.toUpperCase()} portal · runs in this browser` : "Loading simulator…"}`;
 }
 
 function renderCards() {
@@ -227,7 +237,7 @@ function renderRunbar() {
   const ready = n > 0 && q && !S.busy && !S.local.running;
   $("#runbar").innerHTML = `
     <div class="sum">
-      <b>${n}</b> test case${n === 1 ? "" : "s"} · retailer <b>${esc(q?.retailer_code || "-")}</b> · ${esc(q ? q.server_url.replace(/^https?:\/\//, "") : "no server")}
+      <b>${n}</b> test case${n === 1 ? "" : "s"} · retailer <b>${esc(q?.retailer_code || "-")}</b> · portal <b>${esc(portalHost())}</b>
       <br/>${b ? `build <b>${esc(b.file_name)}</b>${S.useBuildVersion && b.app_version ? ` (logs in as v${esc(b.app_version)})` : ""}` : "no build added"} · runs here in your browser
       ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     </div>
@@ -268,7 +278,11 @@ function ensureLiveShell() {
     el.innerHTML = `<div id="liveTop"></div>
       <div class="phone-mode" id="phoneMode">
         <button class="on" data-mode="sim" title="The simulator (my rebuild of the app screens)">Simulator</button>
-        <button data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps (debug server)">Real app <span id="realVer"></span></button>
+        <button data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps">Real app <span id="realVer"></span></button>
+      </div>
+      <div class="phone-mode portal-mode" id="portalMode" title="Which QArt portal the tests use: retailers, products, orders and the admin checks all come from it">
+        <button data-portal="debug" class="${S.portal === "debug" ? "on" : ""}">Debug portal</button>
+        <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA portal</button>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="/debug-app?t=${Date.now()}"></iframe></div>
@@ -289,6 +303,11 @@ function ensureLiveShell() {
     fetch("/app/qserve-build.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => {
       if (b && $("#realVer")) { $("#realVer").textContent = String(b.app || "").split("+")[0]; $("#realVer").title = `${b.branch} @ ${b.commit} · built ${b.built}`; }
     }).catch(() => {});
+    $("#portalMode").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-portal]"); if (!b) return;
+      if (S.local.running) { toast("A test is running - switch after it ends"); return; }
+      setPortal(b.dataset.portal);
+    });
     $("#phoneMode").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-mode]"); if (!b) return;
       if (S.local.running) { toast("A test is running - switch after it ends"); return; }
@@ -313,6 +332,21 @@ function markPhoneMode(mode) {
   document.querySelectorAll("#phoneMode button").forEach((x) => x.classList.toggle("on", x.dataset.mode === mode));
   $("#simClip")?.classList.toggle("real", mode === "real");
   if (S.cases && S.cases.length) { fitSelection(); try { renderCards(); renderRunbar(); } catch { /* first paint */ } }
+}
+
+// switch portal: remember it, point /api at it, forget what the app saved from the other portal (its login and
+// settings are kept in this site's browser storage under "flutter."), and reload the phone
+function setPortal(p) {
+  if (!PORTALS[p] || p === S.portal) return;
+  S.portal = p;
+  try { localStorage.setItem("qportal", p); } catch { /* */ }
+  setPortalCookie(p);
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith("flutter.")) localStorage.removeItem(k); } catch { /* */ }
+  document.querySelectorAll("#portalMode button").forEach((x) => x.classList.toggle("on", x.dataset.portal === p));
+  const f = S.frame;
+  if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : "/debug-app?p=" + p + "&t=" + Date.now();
+  toast(`Tests now use the ${p.toUpperCase()} portal (${portalHost()})`);
+  renderRunner(); renderRunbar(); renderLive();
 }
 
 function setPhoneMode(mode) {
@@ -368,7 +402,7 @@ function renderLive() {
   }
   if (!r) {
     $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live simulator</div><span class="badge b-idle">ready</span></div>
-      <div style="font-weight:600;margin-bottom:10px">QArt App Simulator · ${esc((S.qr?.server_url || "debug.qartsolutions.com").replace(/^https?:\/\//, ""))}</div>`;
+      <div style="font-weight:600;margin-bottom:10px">QArt App Simulator · ${esc(portalHost())}</div>`;
     $("#liveBottom").innerHTML = `<div class="now">Pick a test case and press Run - the test plays on this phone.</div>`;
     return;
   }
@@ -445,8 +479,8 @@ function renderPortal(r) {
       <th>Amount (In Lakhs)<small>${T.amount_lakhs ?? ""}</small></th>
       <th>Confirmed status<small>${T.yes != null ? `Yes:${T.yes}, No:${T.no}, Relogged:${T.relogged}` : ""}</small></th></tr></thead>
       <tbody>${tr(b, "Before")}${tr(a, "After")}</tbody></table>
-    <div class="pfoot">Header totals are the whole report${a ? " after the test" : ""} (${T.retailers ?? "?"} retailers) · read as admin from debug.qartsolutions.com
-      · <a href="https://debug.qartsolutions.com/Reports/RealTimeStatus/Index" target="_blank" rel="noopener">open in portal</a></div></div>`;
+    <div class="pfoot">Header totals are the whole report${a ? " after the test" : ""} (${T.retailers ?? "?"} retailers) · read as admin from ${esc(((r && r.server_url) || portalUrl()).replace(/^https?:\/\//, ""))}
+      · <a href="${esc((r && r.server_url) || portalUrl())}/Reports/RealTimeStatus/Index" target="_blank" rel="noopener">open in portal</a></div></div>`;
 }
 
 // ---------------- actions ----------------
@@ -511,9 +545,7 @@ async function portalLive(code) {
 async function runTests(override) {
   if (S.local.running || !S.qr) return;
   const q = S.qr;
-  if (!/debug\.qartsolutions\.com/i.test(q.server_url)) {
-    S.error = `This dashboard can only reach debug.qartsolutions.com for now (QR points at ${q.server_url}).`; return renderRunbar();
-  }
+  setPortalCookie(S.portal);
   if (!q.password) { S.error = "The login QR has no password - upload it again."; return renderRunbar(); }
   S.error = ""; S.local.running = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
@@ -534,7 +566,7 @@ async function runOne(c, batch, q, appVersion) {
   const t0 = Date.now();
   const { data: row, error } = await sb.from("test_runs").insert({
     batch_id: batch, test_case_key: c.key, test_case_name: c.name, step_names: c.step_names || [],
-    steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: q.server_url,
+    steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: portalUrl(),
     qr_id: q.id, build_id: appVersion ? S.build.id : null, build_name: S.build?.file_name || null,
     platform: S.phoneMode === "real" ? "real app" : "simulator", status: "running", started_at: new Date().toISOString(),
     runner_id: "browser", device: /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",

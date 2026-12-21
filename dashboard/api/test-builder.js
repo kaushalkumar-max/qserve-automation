@@ -9,13 +9,13 @@ login                      - log in with the retailer from the login QR. Can be 
 empty_cart                 - remove everything already in the cart (use right after login before booking)
 book {brand, category, options, sizes, pcs, sets}
                            - open a brand and book options one by one. brand: Men | Women | Collection.
-                             options 1-300 (how many different products), sizes 1-6 (how many sizes to fill on each;
+                             options 1-9999 (how many different products), sizes 1-6 (how many sizes to fill on each;
                              use 6 for "all sizes" - only the sizes a product really has get filled),
                              pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
                              Brand sizes: Men has 1645 options, Women 643, Collection 199.
 check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far.
                              Right after a re-login it checks the cart the server gave back.
-remove {count, brand}      - remove (delete) options from the cart. count 1-300, or 0 = all of them.
+remove {count, brand}      - remove (delete) options from the cart. count 1-9999, or 0 = all of them.
                              brand: Men | Women | Collection | Any (Any = whichever are on top of the cart).
                              "delete the men options" -> brand Men; "delete everything" -> count 0, brand Any.
 sync                       - only when the user asks: wait for the app's own auto-sync to send the cart (nothing is tapped)

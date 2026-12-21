@@ -861,7 +861,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   async function eachTile(brand, want, fn) {
     await d.openBrand(brand); await d.sleep(800);
     const seen = new Set(); let done = 0, scrolls = 0, idle = 0;
-    while (done < want && scrolls < 300) {
+    while (done < want && scrolls < 5000) {
       if (!d.productTiles().length) { await d.closeToGrid().catch(() => {}); if (!d.productTiles().length) { await d.openBrand(brand); await d.sleep(800); } }
       const tl = d.productTiles(), keys = d.tileKeys(tl);
       const ti = keys.findIndex((k) => !seen.has(k)), tile = ti >= 0 ? tl[ti] : null;
@@ -994,7 +994,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         const names = () => d.tileKeys(d.productTiles()).join("|");
         const before = names();
         let moved = false;
-        for (let tries = 0; tries < 2 && !moved && scrolls++ <= 400; tries++) { const r = d.scrollDown(); await d.sleep(r ? 500 : 900); moved = names() !== before; }
+        for (let tries = 0; tries < 2 && !moved && scrolls++ <= 5000; tries++) { const r = d.scrollDown(); await d.sleep(r ? 500 : 900); moved = names() !== before; }
         if (!moved) { trace.push(`end of the grid (tiles ${tiles.length})`); break; }
         // carry on from the first tile not handled yet
         idx = 0; idle = 0; continue;
@@ -1029,7 +1029,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       if (r.option) seen.add(r.option);
       // still on the product's own page ("N Options (Tap to book)"): book its other options from here, one after another,
       // instead of going back to the grid for each (much faster)
-      for (let k = 0; k < 40 && booked < b.options && d.find(/Options \(Tap to book\)/); k++) {
+      for (let k = 0; k < 200 && booked < b.options && d.find(/Options \(Tap to book\)/); k++) {
         if (d.sheetOpen()) { await d.sleep(500); if (d.sheetOpen()) break; }
         const next = d.pageOptions().find((t) => !seen.has(t.code) && !t.booked);
         if (!next) break;

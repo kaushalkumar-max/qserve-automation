@@ -564,11 +564,11 @@ export const BLOCKS = {
   empty_cart: { label: "Start from an empty cart", params: {} },
   book: { label: "Book options", params: {
     brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"),
-    options: int(1, 300, 1, "options"), sizes: int(1, 6, 1, "sizes each"),
+    options: int(1, 9999, 1, "options"), sizes: int(1, 6, 1, "sizes each"),
     pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   check_cart: { label: "Cart totals match what was booked", params: {} },
   remove: { label: "Remove options from the cart", params: {
-    count: int(0, 300, 1, "options (0 = all)"), brand: { type: "brandAny", default: "Any", label: "brand" } } },
+    count: int(0, 9999, 1, "options (0 = all)"), brand: { type: "brandAny", default: "Any", label: "brand" } } },
   sync: { label: "Let the app sync by itself (no tapping)", params: {} },
   confirm: { label: "Save, sign and confirm the order", params: {} },
   logout: { label: "Log out (cart SAVE → sign → Submit → Logout)", params: {} },
@@ -602,14 +602,14 @@ export const BLOCKS = {
   add_retailer: { label: "App: add a new Booking retailer (Add Retailers)", params: { name: txt("name", "auto") } },
   multi_book: { label: "Book options for all retailers together", params: {
     brand: { type: "brand", default: "Men", label: "brand" },
-    options: int(1, 300, 10, "options"), sizes: int(1, 6, 2, "sizes each"),
+    options: int(1, 9999, 10, "options"), sizes: int(1, 6, 2, "sizes each"),
     pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   multi_check: { label: "Every retailer's cart matches what was booked", params: {} },
   multi_confirm: { label: "Submit for all retailers, then Logout", params: {} },
   multi_portal_check: { label: "Portal Live Orders match for every retailer", params: {} },
   app_edit_size: { label: "App: edit a size from the Size Wise report", params: {
     report: choice(["Size at Category", "Size at Fit"], "Size at Category", "report"), size: txt("size", "first size"),
-    options: int(0, 300, 0, "options (0 = all)"), value: int(0, 999, 1, "new ratio") } },
+    options: int(0, 9999, 0, "options (0 = all)"), value: int(0, 999, 1, "new ratio") } },
   // Open Portal (post-venue booking): after the order is confirmed at the venue, the ASM opens it again.
   // The next login is refused "order locked" and the app switches to the Open Portal calls (sim-openportal.js).
   open_portal: { label: "Portal: make the retailer Open Portal (ASM page → OPEN PORTAL → Agree)", params: {} },
@@ -617,11 +617,11 @@ export const BLOCKS = {
   // Rating and RTB retailers (8.10): a Rating retailer only grades options; an RTB retailer fills its Rating to Qty
   // Conversion table (menu) and books by grade, the grade filling the sizes
   rate: { label: "Rating retailer: rate options (grades in turn)", params: {
-    brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "all"), options: int(1, 300, 50, "options") } },
+    brand: { type: "brand", default: "Collection", label: "brand" }, category: txt("category", "all"), options: int(1, 9999, 50, "options") } },
   rtb_config: { label: "RTB: fill Rating to Qty Conversion for categories and Save", params: {
     brand: { type: "brand", default: "Collection", label: "brand" }, categories: int(1, 20, 4, "categories") } },
   rtb_book: { label: "RTB: book options by grade (grade fills the sizes, + sets)", params: {
-    options: int(1, 300, 25, "options"), sets: int(1, 20, 1, "sets") } },
+    options: int(1, 9999, 25, "options"), sets: int(1, 20, 1, "sets") } },
   rating_portal: { label: "Portal: the retailer's rating Excel has every rated option", params: {} },
   rtb_portal: { label: "Portal: NSM wise RTB Dump has this retailer's RTB lines", params: {} },
 };
