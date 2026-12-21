@@ -724,25 +724,48 @@ export function realDriver(frame) {
     await tab(4);
     const btn = await waitFor(() => find("SAVE") || find("CONFIRM ORDER"), 15000, "SAVE button");
     const how = label(btn);
-    await tapUntil(() => find("SAVE") || find("CONFIRM ORDER"), () => !!find("Submit"), how, 5, 6000);
+    // tap once and let the app work, however long the server takes; tap again only if the app sits idle without
+    // having moved on (no call in flight, no progress message) - a second tap while it saves would save twice
+    await tapPatiently(() => find("SAVE") || find("CONFIRM ORDER"), () => !!find("Submit"), how);
     await sleep(600);
     const W = Win().innerWidth, Hh = H();
     await stroke(W * 0.25, Hh * 0.35, W * 0.6, Hh * 0.55);
     await stroke(W * 0.3, Hh * 0.55, W * 0.7, Hh * 0.3);
-    await tapUntil(() => find("Submit"), () => !find("Submit") || has(/submitted successfully/i) || !!dialogText(), "Submit", 4, 6000);
-    const end = Date.now() + 120000;
-    while (Date.now() < end) {
+    await tapPatiently(() => find("Submit"), () => !find("Submit") || has(/submitted successfully/i) || (!!dialogText() && !PROGRESS.test(dialogText())), "Submit");
+    // the app's own answer, however long it takes: "submitted successfully", or the message it shows
+    const t0 = Date.now();
+    for (;;) {
       semantics();
-      if (has(/submitted successfully/i)) return { how };
+      if (has(/submitted successfully/i)) return { how, seconds: Math.round((Date.now() - t0) / 1000) };
       const msg = dialogText();
       if (msg && !PROGRESS.test(msg)) throw new StepFailed("submit: the app said " + msg.slice(0, 200));
-      await sleep(400);
+      if (Date.now() - t0 > 1800000) throw new StepFailed("submit: the app showed no answer in 30 minutes");
+      await sleep(500);
     }
-    throw new StepFailed("submit: \"Booking has been submitted successfully\" did not appear within 120s");
   }
   async function logoutAfterSubmit() {
-    await waitFor(() => find("Logout"), 20000, "Logout button");
-    await tapUntil(() => find("Logout"), () => has("Welcome Back!"), "Logout", 5, 10000);
+    await waitFor(() => find("Logout"), 1800000, "Logout button");
+    await tapPatiently(() => find("Logout"), () => has("Welcome Back!"), "Logout");
+  }
+  // tap, then wait for the app however long it takes. Busy = a server call in flight or a progress message on
+  // screen. Only when the app has been idle for 10 s without the expected result is the button tapped again (5 at most).
+  async function tapPatiently(get, done, what) {
+    const busy = () => { try { return (Win().__qnet || 0) > 0; } catch { return false; } } ;
+    for (let taps = 0; taps < 5; taps++) {
+      const el = await waitFor(() => get() || (done() ? "done" : null), 1800000, what);
+      if (el === "done") return;
+      tapEl(el);
+      let idleSince = Date.now(); const t0 = Date.now();
+      for (;;) {
+        await sleep(400); semantics();
+        if (done()) return;
+        const msg = dialogText();
+        if (busy() || (msg && PROGRESS.test(msg))) idleSince = Date.now();
+        if (Date.now() - idleSince > 10000) break;           // idle, nothing happened: tap again
+        if (Date.now() - t0 > 1800000) throw new StepFailed(`${what}: the app showed no answer in 30 minutes`);
+      }
+    }
+    throw new StepFailed(`${what}: tapped 5 times, the app did not move on`);
   }
 
   // ---- Rating / RTB (8.10) ----

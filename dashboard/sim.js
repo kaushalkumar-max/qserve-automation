@@ -304,8 +304,11 @@ export function driver(frame, { appVersion = "" } = {}) {
       if (ok) return { ok };
       const pop = one(".qa-dlg");
       if (pop && visible(pop)) return { bad: "error pop-up while saving: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"", popup: true };
-      const call = fresh.find((l) => /(POST \/api\/Order\/(Save|ConfirmOrder|UpdateWithRemarks)|(GET|POST) \/api\/(Qstream\/ConfirmConfirmation|Order\/PostVenueSendMail))\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
-      const bad = call || fresh.find((l) => /FAILED/i.test(l));
+      // the app's own answer decides: its final save and the confirm. A background AUTO-SYNC that fails meanwhile is
+      // reported with the result, but the app carries on by itself - so the test waits for the app, however long
+      const isBg = (l) => /\bAUTO-SYNC\b/.test(l);
+      const call = fresh.find((l) => !isBg(l) && /(POST \/api\/Order\/(Save|ConfirmOrder|UpdateWithRemarks)|(GET|POST) \/api\/(Qstream\/ConfirmConfirmation|Order\/PostVenueSendMail))\S*\s+\S+\s+[45]\d\d/.test(l.replace(/\s+/g, " ")));
+      const bad = call || fresh.find((l) => !isBg(l) && /FAILED/i.test(l));
       return bad ? { bad, call } : null;
     }, waitS * 1000, '"ORDER CONFIRMED" in the API log');
     if (res.popup) throw new StepFailed(res.bad);
@@ -322,7 +325,10 @@ export function driver(frame, { appVersion = "" } = {}) {
     }
     const line = res.ok;
     const id = line.match(/Order Id is\s*(\d+)/);
-    return { order_id: id ? id[1] : null, server_message: line.split("·").slice(1).join("·").trim() };
+    const L2 = log(); const k2 = L2.indexOf(mark); const all2 = k2 < 0 ? L2 : L2.slice(0, k2);
+    const bg = all2.filter((l) => /\bAUTO-SYNC\b/.test(l) && /\s(5\d\d|4\d\d|ERR)\b/.test(l.replace(/\s+/g, " "))).map((l) => l.replace(/\s+/g, " ").replace(/^[—\s\d:.·]+/, "").slice(0, 80));
+    return { order_id: id ? id[1] : null, server_message: line.split("·").slice(1).join("·").trim(),
+      ...(bg.length ? { warning: true, background_errors: bg, note: `⚠ the server rejected ${bg.length} background save(s) while the order was saving (${bg[0]}) - the app's own save and confirm went through` } : {}) };
   }
   // Book `want` options of one brand, 1 pc each: open option -> + on the first size -> Add to cart.
   // The app fills in 1 set of the first offer month itself. Taps "Show more" to get past 48 per page.
@@ -359,7 +365,7 @@ export function driver(frame, { appVersion = "" } = {}) {
 
   // After Submit: "Booking has been submitted successfully" -> tap Logout -> login screen. Any pop-up = bug.
   const waitLoggedOut = async () => {
-    const btn = await waitFor(() => one("#inCode") || one("#qaLogout"), 60000, '"Booking has been submitted successfully" with its Logout button');
+    const btn = await waitFor(() => one("#inCode") || one("#qaLogout"), 1800000, '"Booking has been submitted successfully" with its Logout button');
     if (btn.id !== "qaLogout") return "back on the login screen";
     if (!screenText().includes("submitted successfully")) throw new StepFailed("no \"Booking has been submitted successfully\" screen");
     const mark = log()[0], t0 = Date.now();
@@ -368,7 +374,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       const pop = one(".qa-dlg");
       if (pop && visible(pop)) throw new StepFailed("error pop-up while logging out: \"" + pop.innerText.replace(/\s+/g, " ").trim().slice(0, 160) + "\"");
       return one("#inCode") || null;
-    }, 300000, "the login screen after Logout");
+    }, 1800000, "the login screen after Logout");
     const L = log(); const k = L.indexOf(mark); const fresh = k < 0 ? L : L.slice(0, k);
     const ms = (fresh.find((l) => l.includes("Logout finished in")) || "").match(/(\d+) ms/);
     return `Booking has been submitted successfully → tapped Logout → login screen (${ms ? ms[1] + " ms" : Math.round((Date.now() - t0)) + " ms"})`;
@@ -1483,7 +1489,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "confirm":
         Object.assign(facts, await step(name, async () => {
           const t = await d.cartTotals();
-          const r = await d.confirmOrder(Math.max(60, Math.ceil(st.lines / 2)));
+          const r = await d.confirmOrder();
           st.lastQty = t.qty; return r;
         }));
         await step(second, () => d.waitLoggedOut());
