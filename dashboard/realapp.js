@@ -592,9 +592,18 @@ export function realDriver(frame) {
   const backButton = () => tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 20 && q.right >= 20 && q.top <= 20 && q.bottom >= 20; })
     .sort((x, y) => box(x).width * box(x).height - box(y).width * box(y).height)[0] || null;
   // back to the product grid from a booking card or a product's own page - each step confirmed
+  // a confirmation the app shows when a sheet with typed values is closed ("Do you still want to continue?" Yes/No):
+  // when the test is leaving the sheet on purpose, the answer is Yes
+  async function answerLeave() {
+    const msg = texts().join(" ");
+    if (!/continue\?|discard|are you sure|unsaved|changes will be lost/i.test(msg)) return false;
+    const yes = find(/^(Yes|OK|Continue|Discard|Leave)$/i); if (!yes) return false;
+    tapEl(yes); await sleep(700); return true;
+  }
   async function closeToGrid() {
-    for (let k = 0; k < 8; k++) {
+    for (let k = 0; k < 10; k++) {
       if (productTiles().length) return true;
+      if (await answerLeave()) continue;
       if (sheetOpen()) {
         // give a closing sheet a moment first; then prefer the sheet's own Dismiss (back would leave the grid if the
         // sheet closed in between)
@@ -869,7 +878,7 @@ export function realDriver(frame) {
     return true;
   }
   return { bridge: QB, valOf, openByCode, tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
-    productTiles, tileName, tileKey, tileKeys, bookOne, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
+    productTiles, tileName, tileKey, tileKeys, bookOne, answerLeave, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
 // The test steps on the real app. env: { portalLive(code), caseName }
@@ -1012,7 +1021,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       problems.list.push(`${code}: ${String(e && e.message || e).slice(0, 90)}`); problems.consecutive++;
       trace.push(`${code}: skipped (problem)`);
       if (problems.consecutive >= 8) throw new StepFailed(`8 options in a row could not be booked - last: ${problems.list.slice(-3).join(" | ")}`);
-      for (let k = 0; k < 3 && d.sheetOpen(); k++) { const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(700); }
+      for (let k = 0; k < 4 && (d.sheetOpen() || /continue\?/i.test(d.texts().join(" "))); k++) { if (await d.answerLeave()) continue; const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(700); }
       if (toGrid) await d.closeToGrid().catch(() => {});
     }
     while (booked < b.options) {
@@ -1083,7 +1092,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         trace.push(`  ${r2.option || next.code}${r2.skipped ? (r2.inCart ? " in-cart" : " skipped") : ` ${r2.pcs} pcs`} ov ${ov0}->${ov1}`);
         if (!r2.skipped) { booked++; pcs += r2.pcs; out.push(r2.option); idle = 0; }
         seen.add(r2.option || next.code);
-        if (d.sheetOpen()) { const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(500); }
+        if (d.sheetOpen()) { const x = d.find("Dismiss"); if (x) d.tapEl(x); await d.sleep(500); await d.answerLeave(); }
       }
       await d.closeToGrid();
     }
@@ -1109,7 +1118,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
-  const IN_APP = new Set(["book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book"]);
+  const IN_APP = new Set(["empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
@@ -1165,6 +1174,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         else await d.logoutAfterSubmit();
         st.loggedIn = false; st.expected = 0; st.options = 0; st.rtbSyncedAt = Date.now() - 5000; break;
       }
+      case "empty_cart": await step(name, async () => {
+        // delete every option in the cart (cart -> trash per option), so the booking that follows counts from 0
+        if (!st.expected && !st.options) { st.expected = 0; st.options = 0; return "cart already empty"; }
+        const r = await d.removeOptions(0, "Any");
+        st.expected = 0; st.options = 0; st.loginCart = 0; st.bookedPcs = 0;
+        return { removed: r.removed, pcs: r.pcs, note: r.removed ? `emptied the cart: removed ${r.removed} option(s), ${r.pcs} pcs` : "cart already empty" };
+      }); break;
       case "remove": await step(name, async () => {
         const want = +b.count || 0;
         const r = await d.removeOptions(want, b.brand || "Any");
