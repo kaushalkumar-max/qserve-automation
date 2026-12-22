@@ -250,3 +250,48 @@ void qtestInstall() {
   }).toJS;
   globalContext['qtestDart'] = q;
 }
+
+
+// ---------- what the dashboard's phone tells the app (web test build only) ----------
+JSAny? _fromParent(String name) {
+  try {
+    final JSAny? p = globalContext['parent'];
+    if (p == null) return null;
+    return (p as JSObject)[name];
+  } catch (_) {
+    return null;
+  }
+}
+
+/// true while a dashboard test runs: the app then saves only when SAVE / Submit is pressed, never in the background.
+bool qtestHold() {
+  final JSAny? v = _fromParent('__qTesting');
+  try {
+    return v != null && v.dartify() == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+double _inset(String name) {
+  final JSAny? v = _fromParent(name);
+  try {
+    final Object? d = v?.dartify();
+    return d is num ? d.toDouble() : 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+/// The phone frame's status bar, given to the app the way a real phone does it: as the screen's safe area. App bars
+/// then draw their colour behind the status bar and start their content below it.
+Widget qtestFrame(BuildContext context, Widget? child) {
+  final Widget c = child ?? const SizedBox();
+  final double top = _inset('__qTop');
+  if (top <= 0) return c;
+  final MediaQueryData mq = MediaQuery.of(context);
+  return MediaQuery(
+    data: mq.copyWith(padding: mq.padding.copyWith(top: top), viewPadding: mq.viewPadding.copyWith(top: top)),
+    child: c,
+  );
+}

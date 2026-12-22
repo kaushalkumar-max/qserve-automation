@@ -368,6 +368,41 @@ if os.path.exists(mq):
             open(mq, "w").write(s1); n_br = 1
 report.append(f"test bridge (qtest: read / press the app's widgets, idle, animation speed): {'yes' if n_br else 'NOT ADDED'}")
 
+# 3c. main.dart (web test build only): no background sync while a dashboard test runs (the app's 5-minute
+#     _syncAllRetailers), and the dashboard phone's status bar given to the app as its safe area (MaterialApp builder)
+md = os.path.join(app, "lib", "main.dart")
+n_hold = n_frame = 0
+if n_br and os.path.exists(md):
+    s0 = open(md).read()
+    s1 = re.sub(r"(\n\s*Future<void>\s+_syncAllRetailers\(\)\s*async\s*\{\s*\n)", r'\1    if (qtest.qtestHold()) { return; } // web test build: the test saves on screen, never in the background\n', s0)
+    n_hold = 1 if s1 != s0 else 0
+    # the live MaterialApp( (not the commented one), when it has no builder of its own
+    ms = [m for m in re.finditer(r"\n[ \t]*return MaterialApp\(", s1)]
+    if ms:
+        m = ms[-1]; depth = 0; e = m.end() - 1
+        for k in range(m.end() - 1, len(s1)):
+            if s1[k] == "(": depth += 1
+            elif s1[k] == ")":
+                depth -= 1
+                if depth == 0: e = k; break
+        body = s1[m.end():e]
+        if not re.search(r"\n\s*builder\s*:", body):
+            s1 = s1[:m.end()] + "\n        builder: qtest.qtestFrame, // web test build: phone status bar as safe area" + s1[m.end():]
+            n_frame = 1
+    if s1 != s0:
+        s1 = f"import 'package:{pkg}/qtest_bridge.dart' as qtest;\n" + s1
+        open(md, "w").write(s1)
+report.append(f"background sync held during a dashboard test: {'yes' if n_hold else 'NOT FOUND'} · status bar safe area: {'yes' if n_frame else 'NOT ADDED'}")
+
+# 3d. app version shown and sent (APP_VERSION_SHOWN, e.g. 8.10.010+810010): what the app reports at login and in its (i)
+#     dialog. The code is still the branch's own (its version is kept in qserve-build.json as "source").
+shown = os.environ.get("APP_VERSION_SHOWN", "").strip()
+if shown:
+    pp = os.path.join(app, "pubspec.yaml"); ys = open(pp).read()
+    src_v = (re.search(r"^version:\s*(\S+)", ys, re.M) or [None, "?"])[1]
+    open(pp, "w").write(re.sub(r"^version:.*$", f"version: {shown}", ys, count=1, flags=re.M))
+    report.append(f"app version: {shown} (source code version {src_v})")
+
 # 4. web/index.html: send the app's debug-server calls to the dashboard's same-origin /api proxy
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):

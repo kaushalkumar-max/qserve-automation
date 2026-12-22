@@ -627,9 +627,11 @@ export function realDriver(frame) {
   // categories in the cart: their name cell + the tappable "options" cell on the same row
   function cartCategoryCells(brand) {
     const cells = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)));
-    const names = nodes().filter((e) => /^[A-Za-z].*-.+/.test(label(e)) && !e.matches("[flt-tappable]"));
+    // the category name is plain text on one portal and the link itself on another (QA): take the row either way
+    const seenN = new Set(), names = nodes().filter((e) => /^[A-Za-z].*-.+/.test(label(e)) && !/total/i.test(label(e)))
+      .filter((e) => { const k = label(e) + "@" + Math.round(box(e).top / 8); if (seenN.has(k)) return false; seenN.add(k); return true; });
     return names.filter((n) => !brand || brand === "Any" || label(n).toLowerCase().startsWith(String(brand).toLowerCase().replace(/s?$/, "")))
-      .map((n) => ({ name: label(n), cell: cells.filter((c) => Math.abs(box(c).top + box(c).height / 2 - (box(n).top + box(n).height / 2)) < 20).sort((a, b) => box(a).left - box(b).left)[0] }))
+      .map((n) => ({ name: label(n), cell: cells.filter((c) => Math.abs(box(c).top + box(c).height / 2 - (box(n).top + box(n).height / 2)) < 20).sort((a, b) => box(a).left - box(b).left)[0] || (n.matches("[flt-tappable]") ? n : null) }))
       .filter((x) => x.cell);
   }
   // every option in the cart with its quantity, read from each category's Detailed Brand Report (10 rows a page)
@@ -1175,11 +1177,15 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         st.loggedIn = false; st.expected = 0; st.options = 0; st.rtbSyncedAt = Date.now() - 5000; break;
       }
       case "empty_cart": await step(name, async () => {
-        // delete every option in the cart (cart -> trash per option), so the booking that follows counts from 0
-        if (!st.expected && !st.options) { st.expected = 0; st.options = 0; return "cart already empty"; }
-        const r = await d.removeOptions(0, "Any");
+        // delete every option in the cart (cart -> trash per option) and prove it: the cart itself must read 0
+        let t = await d.cartTotals(), removed = 0, pcs = 0;
+        for (let round = 0; round < 3 && t.qty > 0; round++) {
+          const r = await d.removeOptions(0, "Any"); removed += r.removed; pcs += r.pcs;
+          await d.sleep(800); t = await d.cartTotals();
+        }
+        if (t.qty > 0) throw new StepFailed(`the cart still shows ${t.qty} pcs in ${t.options} option(s) after deleting ${removed}`);
         st.expected = 0; st.options = 0; st.loginCart = 0; st.bookedPcs = 0;
-        return { removed: r.removed, pcs: r.pcs, note: r.removed ? `emptied the cart: removed ${r.removed} option(s), ${r.pcs} pcs` : "cart already empty" };
+        return { removed, pcs, note: removed ? `emptied the cart: removed ${removed} option(s), ${pcs} pcs · cart now 0` : "cart already empty" };
       }); break;
       case "remove": await step(name, async () => {
         const want = +b.count || 0;

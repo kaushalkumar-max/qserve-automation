@@ -168,31 +168,26 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .phone .pb2 { left: calc(-1 * var(--pw) * .018 - 6px); top: 25%; height: 8%; }
 .phone .pb3 { left: calc(-1 * var(--pw) * .018 - 6px); top: 35%; height: 8%; }
 .phone .pb4 { right: calc(-1 * var(--pw) * .018 - 6px); top: 28%; height: 12%; background: linear-gradient(270deg, #4a2431, #8a5866); }
-/* screen = status bar (with the island) + the app + the home indicator; the app area never sits under the island */
-.phone .sbar { position: absolute; top: 0; left: 0; right: 0; height: calc(var(--pw) * .135); z-index: 5; display: flex; align-items: center;
-  justify-content: space-between; padding: 0 calc(var(--pw) * .085) 0 calc(var(--pw) * .1); background: #fff;
-  border-radius: calc(var(--pw) * .152) calc(var(--pw) * .152) 0 0; color: #000; font: 600 calc(var(--pw) * .046) var(--sans); }
-.phone .island { position: absolute; left: 50%; top: calc(var(--pw) * .03); transform: translateX(-50%); width: calc(var(--pw) * .29);
-  height: calc(var(--pw) * .083); border-radius: 99px; background: #05050a; }
-.phone .island::after { content: ""; position: absolute; right: 12%; top: 50%; width: calc(var(--pw) * .03); height: calc(var(--pw) * .03);
+/* the app fills the whole screen; the status bar and the island lie over it, as on a real phone. The frame is drawn
+   last, over the app's edges, so nothing can stick out at the corners. */
+.phone { isolation: isolate; overflow: visible; }
+.phone .simclip { position: absolute; inset: 0; border-radius: calc(var(--pw) * .152); overflow: hidden; background: #fff; }
+.phone .simguard { position: absolute; inset: 0; border-radius: calc(var(--pw) * .152); }
+.phone .simclip::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 calc(var(--pw) * .03) #0c0b12; pointer-events: none; z-index: 3; }
+.phone .sbar { position: absolute; top: 0; left: 0; right: 0; height: calc(var(--pw) * .11); z-index: 4; display: flex; align-items: center;
+  justify-content: space-between; padding: calc(var(--pw) * .012) calc(var(--pw) * .075) 0 calc(var(--pw) * .1); pointer-events: none;
+  color: #fff; font: 600 calc(var(--pw) * .046) var(--sans); mix-blend-mode: difference; }
+.phone .island { position: absolute; z-index: 5; left: 50%; top: calc(var(--pw) * .028); transform: translateX(-50%); width: calc(var(--pw) * .27);
+  height: calc(var(--pw) * .076); border-radius: 99px; background: #05050a; pointer-events: none; }
+.phone .island::after { content: ""; position: absolute; right: 12%; top: 50%; width: calc(var(--pw) * .028); height: calc(var(--pw) * .028);
   transform: translateY(-50%); border-radius: 50%; background: radial-gradient(circle at 40% 40%, #2c3a6b, #0b0d1c 70%); }
 .phone .sb-i { display: inline-flex; align-items: center; gap: 4px; }
-.phone .sb-i svg { fill: #000; }
-.phone .batt { width: 22px; height: 11px; border: 1.3px solid rgba(0,0,0,.45); border-radius: 3.5px; padding: 1px; position: relative; display: inline-block; }
-.phone .batt::after { content: ""; position: absolute; right: -3.5px; top: 3px; width: 1.6px; height: 4px; border-radius: 0 1px 1px 0; background: rgba(0,0,0,.45); }
-.phone .batt i { display: block; height: 100%; width: 78%; background: #000; border-radius: 1.5px; }
-.phone .hbar { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--pw) * .06); z-index: 5; background: #fff;
-  border-radius: 0 0 calc(var(--pw) * .152) calc(var(--pw) * .152); }
-.phone .hbar::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--pw) * .02); transform: translateX(-50%);
-  width: 36%; height: 4px; border-radius: 99px; background: #111; }
-.phone .simclip { top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); left: 0; right: 0; inset: auto 0 auto 0;
-  border-radius: 0; background: #fff; }
-.phone .simclip { position: absolute; top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); }
-.phone .simguard { top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); inset: auto 0 auto 0; }
-.phone .simguard { position: absolute; top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); }
+.phone .sb-i svg { fill: #fff; }
+.phone .batt { width: 21px; height: 10.5px; border: 1.2px solid rgba(255,255,255,.75); border-radius: 3.5px; padding: 1px; position: relative; display: inline-block; }
+.phone .batt::after { content: ""; position: absolute; right: -3.5px; top: 2.6px; width: 1.6px; height: 4px; border-radius: 0 1px 1px 0; background: rgba(255,255,255,.75); }
+.phone .batt i { display: block; height: 100%; width: 78%; background: #fff; border-radius: 1.5px; }
 .phone .ph, .phone .ph-alt { border-radius: calc(var(--pw) * .152); z-index: 6; }
-.phone .tag-live, .phone .tag-step { top: calc(var(--pw) * .15); }
+.phone .tag-live, .phone .tag-step { top: calc(var(--pw) * .13); }
 /* the phone always fits the window height (the live panel is sticky) */
-.phone { --pw: min(300px, calc((100vh - 250px) / 2.11)); }
+.phone { --pw: min(300px, calc((100vh - 250px) / 2.11)); width: var(--pw); height: calc(var(--pw) * 2.11); }
 @media (max-width: 1400px) { .phone { --pw: min(280px, calc((100vh - 250px) / 2.11)); } }
-.phone { width: var(--pw); height: calc(var(--pw) * 2.11); }

@@ -262,8 +262,8 @@ function ensureLiveShell() {
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <i class="pbtn pb1"></i><i class="pbtn pb2"></i><i class="pbtn pb3"></i><i class="pbtn pb4"></i>
-        <div class="sbar"><span class="sb-t" id="sbTime">9:41</span><span class="island"></span><span class="sb-i"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3A5 5 0 0 1 8 5.8zm0 3.6c.4 0 .8.2 1.1.4L8 11.1 6.9 9.8c.3-.2.7-.4 1.1-.4z"/></svg><span class="batt"><i></i></span></span></div>
-        <div class="hbar"></div>
+        <div class="sbar"><span class="sb-t" id="sbTime">9:41</span><span class="sb-i"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3A5 5 0 0 1 8 5.8zm0 3.6c.4 0 .8.2 1.1.4L8 11.1 6.9 9.8c.3-.2.7-.4 1.1-.4z"/></svg><span class="batt"><i></i></span></span></div>
+        <span class="island"></span>
         <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="${(window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app")}?t=${Date.now()}"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
         <div class="ph-alt" id="phAlt"></div>
@@ -278,6 +278,7 @@ function ensureLiveShell() {
     });
     window.addEventListener("resize", fitSim);
     S.frame = f;
+    window.__qTop = 47;   // before the app's first frame; fitReal() measures it
     const tick = () => { const el = $("#sbTime"); if (el) { const d = new Date(); el.textContent = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; } };
     tick(); setInterval(tick, 20000);
     // Simulator / real app switch (a test run always loads the simulator again: sim.js load())
@@ -347,6 +348,7 @@ function setPhoneMode(mode) {
 function fitReal() {
   const f = S.frame, clip = $("#simClip"); if (!f || !clip || !clip.clientWidth) return;
   const W = 412, scale = clip.clientWidth / W, H = Math.round(clip.clientHeight / scale);
+  const sb = $(".phone .sbar"); window.__qTop = sb ? Math.round(sb.offsetHeight / scale) : 0;
   f.style.width = W + "px"; f.style.height = H + "px";
   f.style.transform = `scale(${scale})`; f.style.left = "0px"; f.style.top = "0px";
 }
@@ -364,7 +366,7 @@ function fitSim() {
   let st = doc.getElementById("qfit");
   if (!st) { st = doc.createElement("style"); st.id = "qfit"; doc.head.appendChild(st); }
   const css = `#phone{padding:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;width:auto!important;height:auto!important;border:0!important}
-    #notch,.notch{display:none!important} #screen{width:${W}px!important;height:${H}px!important;border-radius:0!important}`;
+    #notch,.notch{display:none!important} .appbar,.qa-bar,.qa-cartbar,.qh-bar,.qh-sbar{padding-top:${Math.round(($(".phone .sbar")?.offsetHeight || 33) / (clip.clientWidth / W)) + 4}px!important} #screen{width:${W}px!important;height:${H}px!important;border-radius:0!important}`;
   if (st.textContent !== css) st.textContent = css;
   f.style.width = ""; f.style.height = "";
   f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";
@@ -556,7 +558,7 @@ async function runTests(override) {
   }
   S.error = ""; S.local.running = true; window.__qTesting = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
-  const appVersion = "";
+  const appVersion = "810010";   // 8.10.010 - the version the app reports at login (both portals accept it)
   window.onbeforeunload = () => "A test is still running in this tab.";
   try {
     for (const c of cases) await runOne(c, batch, q, appVersion);

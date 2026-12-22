@@ -21,6 +21,8 @@ permissions:
 env:
   # oldCode: the 8.10.002 branch that still has the Open Portal library (loads earlier orders at login, like the phone app)
   APP_BRANCH: ${{ github.event.inputs.app_branch || 'oldCode' }}
+  # the version the build reports (login, (i) dialog, dashboard) - the source on Azure is still 8.10.002
+  APP_VERSION_SHOWN: '8.10.010+810010'
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -122,7 +124,7 @@ jobs:
           {"cleanUrls": false, "headers": [{"source": "/app/(index.html|flutter_bootstrap.js|flutter_service_worker.js|version.json)?", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}]}
           JSON
           sed -i 's/^ *//' deploy/vercel.json
-          echo '{"app":"${{ steps.app.outputs.version }}","commit":"${{ steps.app.outputs.commit }}","branch":"'"$APP_BRANCH"'","built":"'"$(date -u +%FT%TZ)"'"}' > deploy/app/qserve-build.json
+          echo '{"app":"'"${APP_VERSION_SHOWN:-${{ steps.app.outputs.version }}}"'","source":"${{ steps.app.outputs.version }}","commit":"${{ steps.app.outputs.commit }}","branch":"'"$APP_BRANCH"'","built":"'"$(date -u +%FT%TZ)"'"}' > deploy/app/qserve-build.json
           if npx --yes vercel@latest deploy deploy --prod --yes --token "$VERCEL_TOKEN" > report/vercel.txt 2> report/vercel.err; then
             echo "- published: yes · $(tail -1 report/vercel.txt) · dashboard /app" >> report/build.md
           else
