@@ -4,7 +4,8 @@
 // Same steps, in the same order, as ci/sim/run_sim.py.
 
 export class StepFailed extends Error {}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { wsleep } from "./wtimer.js";
+const sleep = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const APP_VERSION_API = 809023;
 // QArt server calls from the dashboard go to this tab's portal: /api = debug, /qa/api = QA (vercel.json)
 const apiBase = () => (typeof window !== "undefined" && window.__qPortal === "qa" ? "/qa" : "");

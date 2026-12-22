@@ -4,7 +4,8 @@
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
 import { StepFailed, normalizeSteps, blockSteps, retailerName } from "./sim.js";
 
-const sleep0 = (ms) => new Promise((r) => setTimeout(r, ms));
+import { wsleep } from "./wtimer.js";
+const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const sleep = sleep0;
 // pop-ups that only say the app is busy (or that a step went fine) - wait through these
 const PROGRESS = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Saved Successfully|Uploading|Processing/i;
