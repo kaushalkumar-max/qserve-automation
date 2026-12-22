@@ -751,8 +751,28 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   // give exactly that back, so check_cart right after a re-login checks the server kept the cart. Unknown after confirm.
   // loggedIn / lastQty: what the app cart should be on the server when the app is not logged in
   // (the cart at logout, the order at confirm, 0 for a brand-new retailer) - used by portal_check
-  const st = { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null, op: false };
+  const st = { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null, op: false, pendingLogin: false };
   const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
+  // log in as the retailer the test is using (the Log in step, or by itself before a step that needs the app)
+  const doLogin = async () => {
+    const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
+    if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
+    const op = (() => { try { return !!W().eval("S").op; } catch { return false; } })();
+    st.op = op;
+    return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}${op ? " · Open Portal (order locked → Login_2)" : ""}`,
+      ...(op ? { open_portal: true } : {}), ...(kept ? { expected_from_server: kept.qty } : {}) };
+  };
+  // a step that needs the app open, with no Log in before it, logs in inside its own row (as the real-app tests do)
+  const IN_APP = new Set(["empty_cart", "book", "check_cart", "remove", "sync", "confirm", "search", "filter", "app_report", "qps_check", "qps_reach", "rate", "rtb_config", "rtb_book", "app_edit_size", "add_retailer"]);
+  { const runStep = step;
+    step = (n, fn) => runStep(n, async () => {
+      let pre = "";
+      if (st.pendingLogin) { st.pendingLogin = false; const l = await doLogin(); pre = `⚠ the test has no Log in step here - logged in first · ${l.note} · cart ${l.cart} pcs · `; }
+      const out = await fn();
+      if (!pre) return out;
+      if (out && typeof out === "object") return { ...out, warning: true, note: pre + (out.note || "") };
+      return { warning: true, note: pre + (out ?? "") };
+    }); }
   const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
   const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
 
@@ -1504,15 +1524,9 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   for (const b0 of steps) {
     const [name, second] = blockSteps(b0);
     const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand0: b0.brand, brand: d.brandName(b0.brand) } : b0;
+    if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
     switch (b.type) {
-      case "login": await step(name, async () => {
-        const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
-        if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
-        const op = (() => { try { return !!W().eval("S").op; } catch { return false; } })();
-        st.op = op;
-        return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}${op ? " · Open Portal (order locked → Login_2)" : ""}`,
-          ...(op ? { open_portal: true } : {}), ...(kept ? { expected_from_server: kept.qty } : {}) };
-      }); break;
+      case "login": await step(name, doLogin); break;
       case "empty_cart": await step(name, async () => { const r = await d.emptyCart(); st.expected = 0; st.lines = 0; return r; }); break;
       case "book": await step(name, () => book(b)); break;
       case "check_cart": await step(name, async () => {
