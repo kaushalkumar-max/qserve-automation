@@ -384,7 +384,7 @@ export function realDriver(frame) {
   //  (the "NAME PRICE" label sits on a child, marked as a picture or not)
   const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && !/^Add to cart$/i.test(label(c)));
   // (a product's own page - "N Options (Tap to book)" - is not the grid, even though its picture has a price too)
-  const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => (!label(e) || /MRP:?\s*[\d.]+$/i.test(label(e)) || /^[\w-]+$/.test(label(e))) && (tileLabel(e) || /MRP:?\s*[\d.]+$/i.test(label(e))))
+  const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => (!label(e) || /M(?:S)?RP:?\s*[\d.]+$/i.test(label(e)) || /^[\w-]+$/.test(label(e))) && (tileLabel(e) || /M(?:S)?RP:?\s*[\d.]+$/i.test(label(e))))
     .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
     .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
   const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
@@ -621,6 +621,12 @@ export function realDriver(frame) {
     return productTiles().length > 0;
   }
 
+  // "Mens | 2 Option | Non-Core": the count in the Detailed Brand Report's header. The middle word is the portal's own
+  // name for an option ("Option" on debug, "PC9" on QA), so it is read by its place between the bars.
+  function hdrOptions() {
+    for (const x of texts()) { const m = x.match(/^[^|]+\|\s*(\d+)\s+[^|]+\|/); if (m) return +m[1]; }
+    return null;
+  }
   /* ---------- cart: delete options (Detailed Brand Report: trash button per row, checked by the "N Option" count) ---------- */
   const backArrow = () => tappables().filter((e) => { const q = box(e); return q.top <= 8 && q.left <= 8 && q.width <= 64; })[0] || null;
   async function goBackOnce() { const b = backArrow(); if (b) { tapEl(b); await sleep(1200); return true; } return false; }
@@ -643,7 +649,7 @@ export function realDriver(frame) {
       await tab(4); await sleep(700);
       const cat = cartCategoryCells("Any")[c]; if (!cat) break;
       tapEl(cat.cell);
-      await waitFor(() => has(/\d+ Option/) || null, 8000, "the category's options").catch(() => {});
+      await waitFor(() => hdrOptions() != null || null, 8000, "the category's options").catch(() => {});
       await sleep(800);
       for (let pg = 0; pg < 60; pg++) {
         const head = nodes().find((e) => label(e) === "Qty");
@@ -671,7 +677,7 @@ export function realDriver(frame) {
     // semantics click works without swiping). A page refills to 10 rows after a delete, so the proof is the header's
     // "N Option" going down by one, not the number of trash buttons.
     let removed = 0, pcs = 0; const gone = [];
-    const hdrN = () => { const t = texts().find((x) => /\d+ Option \|/.test(x)); return t ? +t.match(/(\d+) Option/)[1] : null; };
+    const hdrN = hdrOptions;
     for (let round = 0; round < 60 && (count === 0 || removed < count); round++) {
       await tab(4); await sleep(700);
       const cats = cartCategoryCells(brand);
@@ -681,7 +687,10 @@ export function realDriver(frame) {
       await sleep(600);
       for (let k = 0; k < 400 && (count === 0 || removed < count); k++) {
         const n0 = hdrN(); if (!n0) break;
-        const row = nodes().filter((e) => /^(\S+) \1$/.test(label(e))).sort((a, b) => box(a).top - box(b).top)[0];
+        // a row's option: "CODE CODE" (picture + link) or just "CODE", under the table's header row
+        const headTop = Math.max(0, ...nodes().filter((e) => /^(Category|Qty)$/.test(label(e))).map((e) => box(e).top));
+        const row = nodes().filter((e) => /^(\S+)( \1)?$/.test(label(e)) && /-/.test(label(e)) && /\d/.test(label(e)) && box(e).top > headTop)
+          .sort((a, b) => box(a).top - box(b).top || label(b).length - label(a).length)[0];
         if (!row) break;
         const y = box(row).top + box(row).height / 2;
         const same = (e) => Math.abs(box(e).top + box(e).height / 2 - y) < 26;
