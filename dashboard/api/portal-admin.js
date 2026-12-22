@@ -690,7 +690,9 @@ async function typeQuantities(buf, format, plan) {
     } else if (left.add > 0 && g.cells.length) { left.add--; how = "new"; todo = first().map((c) => [c, qty]); }
     for (const [c, n] of todo || []) { g.rows[c.i] = put(g.rows[c.i], c.ref, n); edits.push({ option: g.option, delivery: c.delivery, size: c.size, from: c.q, to: n, how, ...(g.rating ? { rating: g.rating } : {}) }); c.q = n; }
     const now = g.cells.reduce((a, c) => a + c.q, 0); after += now; if (now) order[g.option] = now;
-    return plan.only && !now && !todo ? "" : g.rows.join("");
+    if (!plan.only) return g.rows.join("");
+    const keep = new Set([...g.cells.filter((c) => c.q > 0), ...(todo || []).map(([c]) => c)].map((c) => c.i));   // the lines of the order and what was typed
+    return g.rows.filter((_, i) => keep.has(i)).join("");
   };
   const sheet = await rewriteSheet(sheetE, (x) => {
     if (x === null) return flush();
