@@ -407,6 +407,11 @@ if shown:
 idx = os.path.join(app, "web", "index.html")
 if os.path.exists(idx):
     h = open(idx).read()
+    # timers and animation frames that keep running when the dashboard tab is in the background: first thing in <head>
+    _bg = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bg_timers.js")
+    if os.path.exists(_bg) and "__qTimers" not in h:
+        h = re.sub(r"<head>", lambda m: "<head>\n<script>\n" + open(_bg).read() + "\n</script>", h, count=1)
+        report.append("web/index.html: timers and frames keep running in a background tab")
     js = """<script>
   // QServe web test build: debug-server API calls go through this site's /api proxy (same origin, no CORS)
   (function () {

@@ -1,3 +1,4 @@
+import { wsleep } from "./wtimer.js";
 // QServe Test Manager - static dashboard (no build step).
 // Tests run right here: the real QArt App Simulator loads in the phone frame on
 // the right (served from this site, see vercel.json) and sim.js taps through it.
@@ -264,7 +265,7 @@ function ensureLiveShell() {
         <i class="pbtn pb1"></i><i class="pbtn pb2"></i><i class="pbtn pb3"></i><i class="pbtn pb4"></i>
         <div class="sbar"><span class="sb-t" id="sbTime">9:41</span><span class="sb-i"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3A5 5 0 0 1 8 5.8zm0 3.6c.4 0 .8.2 1.1.4L8 11.1 6.9 9.8c.3-.2.7-.4 1.1-.4z"/></svg><span class="batt"><i></i></span></span></div>
         <span class="island"></span>
-        <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="${(window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app")}?t=${Date.now()}"></iframe></div>
+        <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="${(window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d")}?t=${Date.now()}"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
         <div class="ph-alt" id="phAlt"></div>
       </div>
@@ -326,7 +327,7 @@ function setPortal(p) {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith("flutter.")) localStorage.removeItem(k); } catch { /* */ }
   document.querySelectorAll("#portalMode button").forEach((x) => x.classList.toggle("on", x.dataset.portal === p));
   const f = S.frame;
-  if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app") + "?t=" + Date.now();
+  if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
   toast(`Tests now use the ${p.toUpperCase()} portal (${portalHost()})`);
   renderRunner(); renderCards(); renderRunbar(); renderLive();
 }
@@ -339,7 +340,7 @@ function setPhoneMode(mode) {
     f.src = "/app/";
     renderLive();
   } else if (!/\/debug-app/.test(f.src)) {
-    f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app") + "?t=" + Date.now();
+    f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
   }
 }
 
@@ -703,6 +704,33 @@ document.addEventListener("click", async (e) => {
   if (act === "studio-draft") return openBuilder(null);
 
 });
+
+// Run several tests back to back without clicks (used to check everything after a change). Each item is a saved test
+// ({ key }) or steps ({ name, steps }), with mode "sim" | "real" and portal "debug" | "qa". Every run is kept in the run
+// history as usual; window.qSuiteState shows the progress.
+window.qSuite = async (list) => {
+  const st = (window.qSuiteState = { total: list.length, done: 0, now: "", results: [], stop: false });
+  for (const t of list) {
+    if (st.stop) break;
+    while (S.local.running) await wsleep(1000);
+    if (t.portal && t.portal !== S.portal) { setPortal(t.portal); await wsleep(1500); }
+    const want = t.mode === "real" ? "real" : "sim";
+    if (S.phoneMode !== want) { setPhoneMode(want); await wsleep(2500); }
+    if (t.retailer != null) { setDefaultRetailer(t.retailer); renderCards(); renderRunbar(); }
+    const steps = t.key ? null : normalizeSteps(t.steps || []);
+    const c = t.key ? S.cases.find((x) => x.key === t.key) : { key: "draft", name: "Suite: " + t.name, description: "", steps, step_names: stepNames(steps) };
+    st.now = `${t.mode} · ${t.portal} · ${c ? c.name : t.key}`;
+    if (!c) { st.results.push(`${st.now}: no such test`); st.done++; continue; }
+    const before = S.local.runId;
+    try { await runTests([c]); } catch (e) { st.results.push(`${st.now}: ${e.message}`); }
+    const id = S.local.runId !== before ? S.local.runId : null;
+    const { data } = id ? await sb.from("test_runs").select("status,message,duration_seconds").eq("run_id", id).single() : { data: null };
+    st.results.push(`${st.now}: ${data ? `${data.status} ${data.duration_seconds}s ${data.status === "failed" ? data.message : ""}` : "did not start: " + (S.error || "")}`);
+    st.done++;
+  }
+  st.now = "finished";
+  return st.results;
+};
 
 function openLightbox(src, cap) {
   const lb = $("#lightbox"); lb.querySelector("img").src = src; lb.querySelector(".lb-cap").textContent = cap;

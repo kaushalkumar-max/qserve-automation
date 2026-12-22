@@ -704,7 +704,12 @@ export function realDriver(frame) {
         const confirmDel = async () => { const y1 = find(/^(Yes|Delete|OK|Confirm|Remove)$/i); if (y1 && /delete|remove|sure|continue/i.test(texts().join(" "))) { tapEl(y1); await sleep(500); return true; } return false; };
         const tries = [];
         const q = QB();
-        if (q) for (const n of q.scan().filter((n) => n.kind === "button" && n.on !== false && !String(n.label || "").trim() && Math.abs(n.y + n.h / 2 - y) < 26 && n.w < 80).sort((a, b) => b.x - a.x)) tries.push(() => q.press(n.id));
+        const rowBtns = () => (q ? q.scan().filter((n) => n.kind === "button" && Math.abs(n.y + n.h / 2 - y) < 26) : []);
+        const isBin = (n) => n.icon === "delete" || /^[\ue000-\uf8ff]$/.test(String(n.label || "").trim());   // older builds: the icon is the label
+        if (q) {
+          for (const n of rowBtns().filter(isBin).sort((a, b) => b.x - a.x).slice(0, 2)) tries.push(() => q.press(n.id));
+          tries.push(() => { const n = rowBtns().filter((n) => !/[A-Za-z0-9]/.test(n.label || "")).sort((a, b) => b.x - a.x)[0]; if (n) q.press(n.id); });
+        }
         const sem = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && same(e)).sort((a, b) => box(b).left - box(a).left);
         for (const e of sem) { tries.push(() => e.click()); tries.push(() => tapEl(e)); }
         if (!tries.length) throw new StepFailed(`no trash button on the row of ${label(row).split(" ")[0]}`);

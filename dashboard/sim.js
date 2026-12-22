@@ -112,7 +112,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     await new Promise((res, rej) => {
       const t = setTimeout(() => rej(new StepFailed("simulator did not load")), 45000);
       frame.onload = () => { clearTimeout(t); guardDialogs(); res(); };
-      frame.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app") + "?t=" + Date.now();
+      frame.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
     });
   }
 

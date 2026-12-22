@@ -21,9 +21,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 class _QNode {
-  _QNode(this.kind, this.label, this.rect, {this.tap, this.ctl, this.onChanged, this.onSubmitted, this.onDone, this.enabled = true, this.hint = ''});
+  _QNode(this.kind, String text, this.rect, {this.tap, this.ctl, this.onChanged, this.onSubmitted, this.onDone, this.enabled = true, this.hint = ''})
+      : label = _stripIcons(text),
+        icon = _iconOf(text);
   final String kind; // button | input | text
-  final String label;
+  final String label; // the words only (icon characters taken out)
+  final String icon; // what icon the button carries: delete, add, remove, back, menu... or its code; '' = none
   final Rect rect;
   final VoidCallback? tap;
   final TextEditingController? ctl;
@@ -47,6 +50,35 @@ Rect? _rectOf(Element e) {
     }
   }
   return null;
+}
+
+bool _isIconRune(int r) => (r >= 0xe000 && r <= 0xf8ff) || (r >= 0xf0000 && r <= 0x10fffd);
+
+String _stripIcons(String s) {
+  if (!s.runes.any(_isIconRune)) return s;
+  return String.fromCharCodes(s.runes.where((int r) => !_isIconRune(r))).replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+final Map<int, String> _iconNames = <int, String>{
+  for (final IconData i in const <IconData>[Icons.delete, Icons.delete_outline, Icons.delete_outlined, Icons.delete_outline_outlined, Icons.delete_outline_rounded, Icons.delete_rounded, Icons.delete_forever]) i.codePoint: 'delete',
+  for (final IconData i in const <IconData>[Icons.arrow_back, Icons.arrow_back_ios, Icons.arrow_back_ios_new, Icons.chevron_left]) i.codePoint: 'back',
+  for (final IconData i in const <IconData>[Icons.edit, Icons.edit_outlined, Icons.edit_note]) i.codePoint: 'edit',
+  for (final IconData i in const <IconData>[Icons.info, Icons.info_outline, Icons.info_outlined]) i.codePoint: 'info',
+  Icons.add.codePoint: 'add',
+  Icons.remove.codePoint: 'remove',
+  Icons.menu.codePoint: 'menu',
+  Icons.close.codePoint: 'close',
+  Icons.search.codePoint: 'search',
+  Icons.home.codePoint: 'home',
+  Icons.check.codePoint: 'check',
+  Icons.chevron_right.codePoint: 'next',
+};
+
+String _iconOf(String s) {
+  for (final int r in s.runes) {
+    if (_isIconRune(r)) return _iconNames[r] ?? r.toRadixString(16);
+  }
+  return '';
 }
 
 String _textUnder(Element e, [int max = 160]) {
@@ -93,6 +125,7 @@ String _scan() {
       'id': _qNodes.length - 1,
       'kind': n.kind,
       'label': n.label,
+      if (n.icon.isNotEmpty) 'icon': n.icon,
       'hint': n.hint,
       'x': n.rect.left.round(),
       'y': n.rect.top.round(),
@@ -169,7 +202,7 @@ String _scan() {
     if (w is RichText) {
       final Rect? r = _rectOf(e);
       final String t = w.text.toPlainText().replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (r != null && t.isNotEmpty && _isCurrent(e)) add(_QNode('text', t, r), sy);
+      if (r != null && _stripIcons(t).isNotEmpty && _isCurrent(e)) add(_QNode('text', t, r), sy);
       return;
     }
     e.visitChildren((Element c) => walk(c, nextTap, nextLabel, nextSy));

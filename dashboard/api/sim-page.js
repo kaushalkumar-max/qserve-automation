@@ -1,7 +1,7 @@
 // The simulator page for one portal. The simulator itself lives on the debug server (/debug-app) and calls /api/...;
 // for QA it is served from here with a small script at the top of <head> that sends every /api/ call to /qa/api/
 // (vercel.json sends /qa/api to qa.qartsolutions.com) - from the page's very first request, and only in that frame,
-// so two dashboard tabs on different portals never mix.
+// so two dashboard tabs on different portals never mix. Debug is served the same way, without the routing.
 const SRC = "https://debug.qartsolutions.com/debug-app";
 
 const wrapper = (prefix) => `<script>(function(){var P=${JSON.stringify(prefix)};window.__qPortalPage=P?"qa":"debug";
@@ -15,7 +15,8 @@ module.exports = async (req, res) => {
   try {
     const r = await fetch(SRC, { headers: { "Cache-Control": "no-cache" } });
     let html = await r.text();
-    if (portal === "qa") html = html.replace(/<head([^>]*)>/i, (m) => m + wrapper("/qa"));
+    // first in <head>: timers that keep running in a background tab, then (QA) the call routing
+    html = html.replace(/<head([^>]*)>/i, (m) => m + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.status(r.status).send(html);
