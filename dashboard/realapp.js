@@ -697,12 +697,26 @@ export function realDriver(frame) {
         const head = nodes().find((e) => label(e) === "Qty");
         const qtyCell = nodes().filter((e) => e.matches("[flt-tappable]") && /^\d+$/.test(label(e)) && same(e))
           .sort((a, b) => head ? Math.abs(box(a).left - box(head).left) - Math.abs(box(b).left - box(head).left) : box(a).left - box(b).left)[0];
-        const trash = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && same(e)).sort((a, b) => box(b).left - box(a).left)[0];
-        if (!trash) throw new StepFailed(`no trash button on the row of ${label(row).split(" ")[0]}`);
-        trash.click();
-        const ok = await waitFor(() => { const n = hdrN(); return (n == null || n < n0) || null; }, 6000, "the option to go").catch(() => null);
-        if (!ok) { tapEl(trash); if (!(await waitFor(() => { const n = hdrN(); return (n == null || n < n0) || null; }, 4000, "the option to go").catch(() => null)))
-          throw new StepFailed(`tapping the trash icon of ${label(row).split(" ")[0]} did not remove it (the list still shows ${n0} options)`); }
+        // the trash icon: in the web test build every button of the row is known, also the ones off to the right of the
+        // table - try the row's unlabelled buttons from the right; otherwise the row's right-most unlabelled tap target
+        const gone1 = () => { const n = hdrN(); return (n == null || n < n0) || null; };
+        const confirmDel = async () => { const y1 = find(/^(Yes|Delete|OK|Confirm|Remove)$/i); if (y1 && /delete|remove|sure|continue/i.test(texts().join(" "))) { tapEl(y1); await sleep(500); return true; } return false; };
+        const tries = [];
+        const q = QB();
+        if (q) for (const n of q.scan().filter((n) => n.kind === "button" && n.on !== false && !String(n.label || "").trim() && Math.abs(n.y + n.h / 2 - y) < 26 && n.w < 80).sort((a, b) => b.x - a.x)) tries.push(() => q.press(n.id));
+        const sem = nodes().filter((e) => e.matches("[flt-tappable]") && !label(e) && same(e)).sort((a, b) => box(b).left - box(a).left);
+        for (const e of sem) { tries.push(() => e.click()); tries.push(() => tapEl(e)); }
+        if (!tries.length) throw new StepFailed(`no trash button on the row of ${label(row).split(" ")[0]}`);
+        let ok = null;
+        for (const t of tries.slice(0, 5)) {
+          t(); await sleep(400); await confirmDel();
+          ok = await waitFor(gone1, 4000, "the option to go").catch(() => null);
+          if (ok) break;
+          if (!hdrN()) { const b = backButton(); if (b) { tapEl(b); await sleep(800); } }   // the wrong button opened a page: come back
+          if (!hdrN()) break;
+        }
+        if (!ok && gone1()) ok = true;
+        if (!ok) throw new StepFailed(`the trash icon of ${label(row).split(" ")[0]} did not remove it (the list still shows ${n0}; screen: ${texts().slice(0, 12).join(" / ").slice(0, 200)})`);
         removed++; pcs += qtyCell ? +label(qtyCell) || 0 : 0; gone.push(label(row).split(" ")[0]);
         await sleep(300);
         if (hdrN() == null) break;   // the category is empty: the app went back to the cart
