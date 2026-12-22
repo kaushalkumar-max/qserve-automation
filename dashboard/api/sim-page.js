@@ -13,13 +13,22 @@ var sb=navigator.sendBeacon&&navigator.sendBeacon.bind(navigator);if(sb)navigato
 // each dashboard tab is its own phone: the simulator's saved carts and settings stay in that tab
 const ownStore = `<script>try{Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return window.sessionStorage;}});}catch(e){}</script>`;
 
+// The app screens rebuilt from the app source (Reports, booking page, cart, Home, Open Portal, grids, rating) come with the
+// page itself, in this order, right after its own script. __qhook tells sim-hook.js that they are here; __qready is set
+// when the last one has run, and a test starts only then.
+const FILES = ["/sim-reports.js", "/sim-booking.js", "/sim-home.js", "/sim-openportal.js", "/sim-grid.js", "/sim-rating.js"];
+const VER = (process.env.VERCEL_GIT_COMMIT_SHA || String(Date.now())).slice(0, 10);
+const screens = FILES.map((f) => `<script src="${f}?v=${VER}" onerror="window.__qmissing='${f}'"></script>`).join("") + "<script>window.__qready=1</script>";
+
 module.exports = async (req, res) => {
   const portal = String(req.query?.portal || "debug").toLowerCase() === "qa" ? "qa" : "debug";
   try {
     const r = await fetch(SRC, { headers: { "Cache-Control": "no-cache" } });
     let html = await r.text();
     // first in <head>: timers that keep running in a background tab, then (QA) the call routing
-    html = html.replace(/<head([^>]*)>/i, (m) => m + ownStore + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
+    html = html.replace(/<head([^>]*)>/i, (m) => m + ownStore + "<script>window.__qhook=true</script>" + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
+    const at = html.toLowerCase().lastIndexOf("</body>");
+    html = at >= 0 ? html.slice(0, at) + screens + html.slice(at) : html + screens;
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.status(r.status).send(html);

@@ -155,12 +155,25 @@ export function driver(frame, { appVersion = "" } = {}) {
     return waitFor(() => log().find((l) => l.includes(needle)) || null, s * 1000, `"${needle}" in the API log`);
   }
 
+  // start the simulator page; it counts as started only when all the app screens that come with it have run
   async function load() {
-    await new Promise((res, rej) => {
-      const t = setTimeout(() => rej(new StepFailed("simulator did not load")), 45000);
-      frame.onload = () => { clearTimeout(t); guardDialogs(); res(); };
-      frame.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
-    });
+    for (let k = 0; ; k++) {
+      let why = "";
+      await new Promise((res) => {
+        const t = setTimeout(() => { why = "it did not load"; res(); }, 90000);
+        frame.onload = () => { clearTimeout(t); res(); };
+        frame.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
+      });
+      if (!why) {
+        guardDialogs();
+        const W = () => frame.contentWindow;
+        const ok = await waitFor(() => (W().__qready && !W().__qmissing) || (W().__qmissing ? "missing" : null), 30000, "the app screens").catch(() => null);
+        if (ok === true) return;
+        why = W().__qmissing ? `${W().__qmissing} did not load` : "the app screens did not load";
+      }
+      if (k >= 3) throw new StepFailed(`the simulator did not start: ${why}`);
+      await sleep(3000);
+    }
   }
 
   async function login(code, pw) {
