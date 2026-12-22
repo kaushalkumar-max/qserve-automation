@@ -3,7 +3,7 @@
 // on screen or not. Nothing is aimed at by position, and a list is never scrolled by guess: item N is brought up by
 // its number. Every press is confirmed by what the app shows afterwards, and repeated only when the app sat idle.
 // Older web builds (no version 2 bridge) keep the accessibility-layer driver in realapp.js.
-import { StepFailed } from "./sim.js";
+import { StepFailed, noReport } from "./sim.js";
 import { wsleep } from "./wtimer.js";
 
 const num = (t) => +(String(t ?? "").match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
@@ -882,7 +882,7 @@ export function idDriver(frame, old) {
     const own = (window.__qHeaders || {})[FIELD[w.replace(/[^a-z]/g, "")]];
     return new RegExp("^(" + [own, name || "Brand"].filter(Boolean).map(rx).join("|") + ")", "i");
   };
-  async function openReport(re) {
+  async function openReport(re, name) {
     if (!byId()) return old.openReport(re);
     await goTab(3); await rest(800);
     const L = () => read().lists.find((l) => !l.grid && l.count > 2);
@@ -892,7 +892,8 @@ export function idDriver(frame, old) {
       const b = read().item(L().i, i).find((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)); if (!b) continue;
       all.push(b.label); if (re.test(b.label)) { hit = { i, label: b.label }; break; }
     }
-    if (!hit) { const e = new StepFailed(`the Reports tab has no such report (it has: ${all.join(", ")})`); e.shown = all; throw e; }
+    if (!hit && !all.length) throw new StepFailed(`the Reports tab shows no reports (screen: ${read().brief()})`);
+    if (!hit) throw noReport(name || String(re), all);
     await act((s) => { const n = s.item(L()?.i, hit.i).find((x) => x.kind === "button" && re.test(x.label)); if (!n && L()) q().showItem(L().i, hit.i); return n || null; },
       (s) => !s.nodes.some((n) => n.kind === "button" && n.list != null && n.item === hit.i && n.label === hit.label) && !(s.nav().length === 5 && SHOWS[3](s)), hit.label, { wait: 4000 });
     await rest(2500); await soon((s) => s.tables().length > 0 || s.has(/no data|no record|nothing/i), 4000);
@@ -920,7 +921,7 @@ export function idDriver(frame, old) {
   async function sizeEdit(kind, size, options, value, progress) {
     if (!byId()) return old.sizeEdit(kind, size, options, value);
     const re = reportName(kind), want = String(size || "").trim().toLowerCase();
-    await openReport(re);
+    await openReport(re, kind);
     const groups = await reportGroups();
     const g = groups.find((x) => x.rows.some((r) => (want ? r.name.trim().toLowerCase() === want : true) && r.qty > 0)) || groups.find((x) => x.rows.length);
     if (!g) throw new StepFailed(`${kind}: no size on the report (empty cart?)`);
@@ -955,7 +956,7 @@ export function idDriver(frame, old) {
     await act((s) => (form(s) ? s.btn(/Save Changes/i) : null), (s) => !form(s), "Save Changes", { wait: 5000 });
     await rest(2000); const d = read().dialog(); if (d && !PROGRESS.test(d.text)) await dismiss();
     // the same row of the report again: what the size holds now
-    await toTabs(); await openReport(re);
+    await toTabs(); await openReport(re, kind);
     const after = (await reportGroups()).filter((x) => x.name === g.name).flatMap((x) => x.rows).find((r) => r.name.trim() === theSize);
     const newQty = (after?.qty || 0) - ((row.qty || 0) - oldQty);      // the ticked options' pieces now
     await toTabs();

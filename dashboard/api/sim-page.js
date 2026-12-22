@@ -26,7 +26,7 @@ module.exports = async (req, res) => {
     const r = await fetch(SRC, { headers: { "Cache-Control": "no-cache" } });
     let html = await r.text();
     // first in <head>: timers that keep running in a background tab, then (QA) the call routing
-    html = html.replace(/<head([^>]*)>/i, (m) => m + ownStore + "<script>window.__qhook=true</script>" + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
+    html = html.replace(/<head([^>]*)>/i, (m) => m + ownStore + "<script>window.__qhook=true</script>" + "<style>*{scrollbar-width:none!important}*::-webkit-scrollbar{display:none!important}</style>" + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
     const at = html.toLowerCase().lastIndexOf("</body>");
     html = at >= 0 ? html.slice(0, at) + screens + html.slice(at) : html + screens;
     res.setHeader("Content-Type", "text/html; charset=utf-8");

@@ -1306,13 +1306,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "app_report": await step(name, async () => {
         if (byId()) {
           // the report must open and its pieces must add up to the cart (reports without a Qty column: rows only)
-          let label;
-          try { label = await d.openReport(d.reportName(b.name)); }
-          catch (e) {
-            if (!e.shown || !e.shown.length) throw e;
-            await d.toTabs();
-            return { report: b.name, warning: true, note: `⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${b.name}" report (the client settings hide it) - nothing to check here. It shows: ${e.shown.join(", ")}` };
-          }
+          const label = await d.openReport(d.reportName(b.name), b.name);
           let g = await d.reportGroups(), sum = g.every((x) => x.qty != null) ? g.reduce((a, x) => a + x.qty, 0) : null;
           if (sum != null && sum !== st.expected) { await d.sleep(2000); g = await d.reportGroups(); sum = g.reduce((a, x) => a + (x.qty || 0), 0); }
           const rows = g.reduce((a, x) => a + x.rows.length, 0); await d.toTabs();

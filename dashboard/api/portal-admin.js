@@ -210,8 +210,13 @@ async function setCountry(s, b) {
 async function uploadStatus(s, b) {
   const page = { retailer: "/DataUpload/Upload/Retailer", product: "/DataUpload/Upload/Product" }[norm(b.kind)] || "/DataUpload/Upload/Retailer";
   const h = await s.html(page);
-  const row = [...h.body.matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((m) => [...m[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => text(c[1]))).find((c) => c.some((x) => x === b.file));
-  return { file: b.file, status: row ? row[2] : "not in the log yet", at: row ? row[4] : null };
+  const rows = [...h.body.matchAll(/<tr[\s\S]*?<\/tr>/gi)].map((m) => ({ head: [...m[0].matchAll(/<th[^>]*>([\s\S]*?)<\/th>/gi)].map((c) => text(c[1])), cells: [...m[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((c) => text(c[1])) }));
+  const head = (rows.find((r) => r.head.length > 2) || { head: [] }).head, list = rows.map((r) => r.cells).filter((c) => c.length > 2);
+  const row = list.find((c) => c.some((x) => x === b.file)) || list.find((c) => c.some((x) => b.file && x.includes(b.file)));
+  // the status by its heading, or the cell that reads like one (the portals' tables differ a little)
+  const iS = head.findIndex((x) => /status/i.test(x)), like = (c) => c.find((x) => /^(Prelim|Insertion|Validat|Upload|Fail|Error|Complet|Process|Queue|Pending)/i.test(x));
+  const status = row ? (iS >= 0 && row[iS]) || like(row) || row[2] : "not in the log yet";
+  return { file: b.file, status, at: row ? row[4] : null, ...(b.file ? {} : { head, rows: list.slice(0, 6).map((c) => c.map((x) => String(x).slice(0, 60))) }) };
 }
 
 async function findRetailer(s, q) {

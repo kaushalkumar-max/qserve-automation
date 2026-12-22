@@ -4,6 +4,10 @@
 // Same steps, in the same order, as ci/sim/run_sim.py.
 
 export class StepFailed extends Error {}
+// something this portal's client settings switch off (a report that is not in the list): there is nothing to check, which is said
+// as a warning - the step does not fail and the test goes on
+export class NotHere extends StepFailed { constructor(m) { super(m); this.nothere = true; } }
+export const noReport = (name, shown) => new NotHere(`⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${name}" report (the client settings hide it) - nothing to check here. It shows: ${(shown || []).join(", ") || "none"}`);
 import { wsleep } from "./wtimer.js";
 const sleep = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const APP_VERSION_API = 809023;
@@ -1234,7 +1238,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     if (!q) throw new StepFailed("the Reports tab did not load in the simulator");
     const names = q.list();
     const shownAs = q.open(id);
-    if (!shownAs) return { report: b.name, warning: true, note: `⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${b.name}" report (the client settings hide it) - nothing to check here. It shows: ${names.join(", ") || "none"}` };
+    if (!shownAs) throw noReport(b.name, names);
     await d.sleep(600);
     const Sx = W().eval("S"), prod = (o) => Sx.prodByOption[o] || null;
     const cart = (W().activeCart?.() || []).map((c) => {
@@ -1302,7 +1306,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     for (let i = 0; i < 40 && !(q = W().qrep); i++) await d.sleep(250);
     if (!q) throw new StepFailed("the Reports tab did not load in the simulator");
     const names = q.list(), shown = q.open(id);
-    if (!shown) throw new StepFailed(`"${label}" is not in this retailer's Reports list (client settings hide it). Reports shown: ${names.join(", ") || "none"}`);
+    if (!shown) throw noReport(label, names);
     await d.sleep(600);
     return { q, shown };
   }
@@ -1500,7 +1504,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     await d.click(`.nav-it[onclick="go('reports')"]`);
     const id = b.report === "Size at Fit" ? "sizeFit" : "sizeCat";
     const item = d.one(`.qr-item[data-report="${id}"]`);
-    if (!item) throw new StepFailed(`"${b.report}" is not in this retailer's Reports list (client settings hide it)`);
+    if (!item) throw noReport(b.report, q.list());
     item.click(); await d.sleep(500);
     const data = q.data() || [];
     let ri = -1, rj = -1;
