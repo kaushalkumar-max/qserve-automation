@@ -722,7 +722,7 @@ function renderStudio() {
       <div class="st-rh"><span>Your test cases</span><b>${own.length}</b></div>
       <div class="st-list">${own.length ? own.map((c) => `<div class="st-case ${S.selected.size === 1 && S.selected.has(c.key) ? "on" : ""}">
           <button class="st-pick" data-act="studio-pick" data-key="${esc(c.key)}" title="Select this test case"><b>${esc(c.name)}</b><small>${(c.step_names || []).length} steps</small></button>
-          <button class="st-run" data-act="studio-run" data-key="${esc(c.key)}" title="Run now" ${!S.qr || S.local.running ? "disabled" : ""}>${ICON.play}</button>
+          <button class="st-run" data-act="studio-run" data-key="${esc(c.key)}" title="Run now" ${S.local.running ? "disabled" : ""}>${ICON.play}</button>
           <button class="st-del" data-act="studio-del" data-key="${esc(c.key)}" title="Delete this test case" ${S.local.running ? "disabled" : ""}>×</button></div>`).join("")
         : `<div class="muted st-empty">Test cases you save from the builder show up here, ready to run.</div>`}</div>
       <div class="st-foot">${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
@@ -777,7 +777,6 @@ function draftCase() {
   return { key: "draft", name: "Draft: " + (S.bld.name.trim() || "new test case"), description: S.bld.description, steps, step_names: stepNames(steps) };
 }
 function tryDraft() {
-  if (!S.qr) { S.bld.err = "Upload a login QR first"; return renderBuilder(); }
   if (S.local.running) return;
   Object.assign(S.bld, { open: false, keepDraft: true }); renderBuilder(); renderCards();
   toast("Trying the draft on the phone - pick “Continue the draft” in the test case list to save it");
