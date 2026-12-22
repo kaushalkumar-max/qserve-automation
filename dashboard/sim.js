@@ -713,7 +713,7 @@ export function blockSteps(b) {
     case "filter": return [`Filter: ${b.brand} shows only ${b.brand} products`];
     case "wait": return [`Wait ${b.seconds}s`];
     case "create_retailer": return [`Portal: create a ${b.rtype} retailer${b.name ? ` “${b.name}”` : ""}`];
-    case "use_retailer": return [b.code ? `Use retailer ${b.code}` : "Use the QR retailer"];
+    case "use_retailer": return [b.code ? `Use retailer ${b.code}` : "Use the login retailer"];
     case "copy_order": return [`Portal: copy ${b.kind === "Ratings" ? "ratings" : `order (${b.kind.toLowerCase()})`} ${b.from || "QR retailer"} → ${b.to || "this retailer"}`
       + (b.kind !== "Ratings" && b.multiply > 1 ? ` ×${b.multiply}` : "")];
     case "report": return [`Portal: ${b.format.startsWith("Email") ? `email ${b.format.slice(6)} report` : `download ${b.format} report`} - ${b.retailer || "this retailer"}`];
@@ -743,11 +743,36 @@ export function retailerName(caseName, extra = "") {
   const tail = `${/test$/i.test(core) ? "" : " Test"}${extra ? " " + extra : ""}`;
   return `Claude ${core.slice(0, 40 - 7 - tail.length).trim()}${tail}`;
 }
-async function portalAdmin(action, body) {
-  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new StepFailed(j.error || `portal step failed (${r.status})`);
-  return j;
+// a portal action through /api/portal-admin. Actions that only read are asked again (3 times) when the portal hiccups.
+const READS = new Set(["find_retailer", "order_status", "rating_excel", "upload_status", "page_links"]);
+const HICCUP = /fetch failed|timed? ?out|timeout|socket|network|ECONN|50[0234]\b|gateway|login page|try again|not JSON|Unexpected token/i;
+export async function portalAdmin(action, body) {
+  for (let i = 0; ; i++) {
+    let err = "";
+    try {
+      const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok && !j.error) return j;
+      err = j.error || `portal step failed (${r.status})`;
+    } catch (e) { err = "portal step failed: " + (e.message || e); }
+    if (i >= 2 || !READS.has(action) || !HICCUP.test(err)) throw new StepFailed(err);
+    await sleep(2500);
+  }
+}
+// what the retailer used from step i on must be able to do (until the test changes to another one)
+export function retailerPlan(steps) {
+  return (i) => {
+    let openPortal = null, type = "Booking";
+    for (let k = i; k < steps.length; k++) {
+      const t = steps[k].type;
+      if (k > i && /^(create_retailer|use_retailer)$/.test(t)) break;
+      if (/^(rate|rating_portal)$/.test(t)) type = "Rating";
+      if (/^rtb_/.test(t)) type = "RTB";
+      if (openPortal == null && t === "open_portal") openPortal = false;
+      if (openPortal == null && t === "op_check") openPortal = true;
+    }
+    return { type, openPortal: !!openPortal };
+  };
 }
 
 // env: { upload(name, base64, type) -> stored path, portalLive(code) -> Live Orders row }
@@ -767,12 +792,31 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   const st = { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null, op: false, pendingLogin: false };
   const syncState = async () => { const t = await d.cartTotals(); st.expected = t.qty; st.lines = lines(); return t; };
   // log in as the retailer the test is using (the Log in step, or by itself before a step that needs the app)
+  const say = (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } };
+  // a retailer the test can work with: the one it names, or a new one when that is not possible on this portal
+  const plan = retailerPlan(steps); let stepNo = 0;
+  const standIn = async (why) => {
+    const need = plan(stepNo), r = await portalAdmin("create_retailer", { type: need.type, name: retailerName(env.caseName) });
+    switchTo(r); st.kept = null; st.lastQty = 0; st.cursor = {};
+    if (!qr.code) { qr.code = r.code; qr.pw = r.password; }          // it is this run's login retailer from now on
+    facts.portal_before = { listed: false, quantity: 0, retailer: r.code, created: true }; facts.qty_before = { items: 0, units: 0, lines: [] };
+    let did = "";
+    if (need.openPortal) {
+      say(`preparing ${r.code}: venue order, then Open Portal`);
+      await d.login(who.code, who.pw); await book({ brand: d.brandName("Men"), options: 2, sizes: 1, pcs: 1, sets: 1 }); await d.logout();
+      Object.assign(st, { expected: 0, lines: 0, cursor: {}, kept: null, loggedIn: false, lastQty: null });
+      const o = await portalAdmin("open_portal", { retailer: r.code }); facts.open_portal = { retailer: o.retailer, order_id: o.order_id, venue_qty: o.venue_qty };
+      did = ", booked and submitted a venue order and made it Open Portal";
+    }
+    return `⚠ ${why} - created ${need.type} retailer ${r.code}${did}, and the test uses that one`;
+  };
   const doLogin = async () => {
+    let made = ""; if (!who.code) made = (await standIn("no login retailer is set for this portal")) + " · ";
     const shown = await d.login(who.code, who.pw); const kept = st.kept; const t = await syncState(); st.loggedIn = true;
     if (kept) { st.expected = kept.qty; st.lines = kept.lines; }   // check_cart now compares against what was kept
     const op = (() => { try { return !!W().eval("S").op; } catch { return false; } })();
     st.op = op;
-    return { who: shown, retailer: who.code, cart: t.qty, note: `as ${who.code}${op ? " · Open Portal (order locked → Login_2)" : ""}`,
+    return { who: shown, retailer: who.code, cart: t.qty, ...(made ? { warning: true } : {}), note: `${made}as ${who.code}${op ? " · Open Portal (order locked → Login_2)" : ""}`,
       ...(op ? { open_portal: true } : {}), ...(kept ? { expected_from_server: kept.qty } : {}) };
   };
   // a step that needs the app open, with no Log in before it, logs in inside its own row (as the real-app tests do)
@@ -962,7 +1006,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       const thisPcs = shown || want;
       await d.addToCart();
       await d.waitSel("[onclick^='openDetail(']", 8000);
-      if (W().findCart?.(opt)) { booked++; pcs += thisPcs; misses = 0; }
+      if (W().findCart?.(opt)) { booked++; pcs += thisPcs; misses = 0; if (booked % 5 === 0) say(`${booked} of ${b.options} options booked`); }
       else {
         // Add to cart did not put it in the cart: say so and stop after 10 in a row instead of walking the whole brand
         misses++; missed.push(opt);
@@ -985,16 +1029,16 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const inCart = (W().activeCart?.() || []).map((c) => c.option);
     const pick = b.brand === "Any" ? inCart : inCart.filter((o) => brandOf(o) === b.brand);
     const what = b.brand === "Any" ? "" : `${b.brand} `;
-    if (!pick.length) throw new StepFailed(`there are no ${what}options in the cart to remove`);
-    const want = b.count || pick.length;
-    if (pick.length < want) throw new StepFailed(`only ${pick.length} ${what}option(s) are in the cart, the test wanted to remove ${want}`);
+    if (!pick.length) return { removed: 0, qty: before.qty, warning: true, note: `⚠ there was nothing to delete - no ${what}option in the cart` };
+    const want = Math.min(b.count || pick.length, pick.length);
+    const fewer = b.count && pick.length < b.count ? `⚠ the cart had only ${pick.length} ${what}option(s), not ${b.count}: deleted all of them` : "";
     let removed = 0;
     for (const opt of pick.slice(0, want)) { W().removeFromCart(opt); removed++; await d.sleep(120); }
     await d.sleep(500);
     const after = await syncState();
     const left = b.brand === "Any" ? null : (W().activeCart?.() || []).filter((c) => brandOf(c.option) === b.brand).length;
     if (l0 - st.lines !== removed || after.qty >= before.qty) throw new StepFailed(`cart went from ${before.qty} to ${after.qty} pcs after removing ${removed}`);
-    return { removed, ...(b.brand === "Any" ? {} : { brand: b.brand, [`${b.brand.toLowerCase()}_left`]: left }), qty: after.qty };
+    return { removed, ...(fewer ? { warning: true, note: fewer } : {}), ...(b.brand === "Any" ? {} : { brand: b.brand, [`${b.brand.toLowerCase()}_left`]: left }), qty: after.qty };
   }
 
   async function search(b) {
@@ -1536,6 +1580,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
 
   for (const b0 of steps) {
     const [name, second] = blockSteps(b0);
+    stepNo = steps.indexOf(b0);
     const b = b0.brand && b0.brand !== "Any" && b0.brand !== "All" ? { ...b0, brand0: b0.brand, brand: d.brandName(b0.brand) } : b0;
     if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
     switch (b.type) {
@@ -1576,8 +1621,19 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         return { retailer: r.code, name: r.name, type: r.type, note: `Created ${r.type} retailer ${r.code} · ${r.name} · the next login uses it` };
       }); break;
       case "use_retailer": await step(name, async () => {
-        if (!b.code || b.code === qr.code) { switchTo({ code: qr.code, password: qr.pw }); st.kept = null; st.lastQty = null; return { retailer: qr.code, note: `Back to the QR retailer ${qr.code}` }; }
-        const r = await portalAdmin("find_retailer", { query: b.code });
+        const need = plan(stepNo), portal = window.__qPortal === "qa" ? "QA" : "debug";
+        const opOk = async (c) => !need.openPortal || (await portalAdmin("order_status", { retailer: c }).catch(() => ({}))).status === 2;
+        if (!b.code || b.code === qr.code) {
+          if (!qr.code) return { warning: true, note: await standIn("no login retailer is set for this portal"), retailer: who.code };
+          switchTo({ code: qr.code, password: qr.pw }); st.kept = null; st.lastQty = null;
+          if (!(await opOk(qr.code))) return { warning: true, note: await standIn(`the login retailer ${qr.code} is not Open Portal on ${portal}, which this test needs`), retailer: who.code };
+          return { retailer: qr.code, note: `the login retailer ${qr.code}` };
+        }
+        let r = null;
+        try { r = await portalAdmin("find_retailer", { query: b.code }); }
+        catch (e) { if (!/no retailer|not found|does not exist/i.test(e.message)) throw e; }
+        if (!r) return { warning: true, note: await standIn(`retailer ${b.code} does not exist on the ${portal} portal`), retailer: who.code };
+        if (!(await opOk(r.code))) return { warning: true, note: await standIn(`retailer ${r.code} is not Open Portal on ${portal}, which this test needs`), retailer: who.code };
         switchTo(r); st.kept = null; st.lastQty = null;
         facts.portal_before = env.portalLive ? await env.portalLive(r.code).catch(() => null) : null;
         facts.qty_before = null;

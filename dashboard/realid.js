@@ -1,0 +1,679 @@
+// The real app by element (web test build, bridge version 2).
+// Every button, box, tile, table row and icon is read straight from the app with its own ID and pressed by that ID,
+// on screen or not. Nothing is aimed at by position, and a list is never scrolled by guess: item N is brought up by
+// its number. Every press is confirmed by what the app shows afterwards, and repeated only when the app sat idle.
+// Older web builds (no version 2 bridge) keep the accessibility-layer driver in realapp.js.
+import { StepFailed } from "./sim.js";
+import { wsleep } from "./wtimer.js";
+
+const num = (t) => +(String(t ?? "").match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
+// messages that only say the app is busy
+const PROGRESS = /Logging in|Logging out|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Uploading|Processing|Requesting|Downloading|Preparing/i;
+const ADD = /^(Add to cart|Update( cart)?)$/i;
+const short = (t, n = 160) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
+
+// ---------- one reading of the screen ----------
+class Screen {
+  constructor(raw, H) {
+    this.H = H; this.route = raw.route || {}; this.lists = raw.lists || []; this.all = raw.nodes || [];
+    this.nodes = this.all.filter((n) => !n.over);                       // the page itself (toasts are kept apart)
+    this.toast = this.all.filter((n) => n.over && n.kind === "text").map((n) => n.label).join(" ");
+    // a button of a table cell belongs to the row of the text in it, an icon to the row of its line
+    const T = this.nodes.filter((n) => n.table != null && n.row != null);
+    for (const n of this.nodes) if (n.table != null && n.row == null) {
+      const mid = n.y + n.h / 2, own = T.find((x) => x.table === n.table && x.kind === "text" && x.x >= n.x - 1 && x.x + x.w <= n.x + n.w + 1 && x.y >= n.y - 1 && x.y + x.h <= n.y + n.h + 1);
+      const line = own || T.find((x) => x.table === n.table && Math.abs(x.y + x.h / 2 - mid) < Math.max(8, n.h / 2));
+      if (line) { n.row = line.row; if (own) n.col = own.col; }
+    }
+  }
+  texts() { return this.nodes.filter((n) => n.kind === "text").map((n) => n.label); }
+  text(re) { return this.nodes.find((n) => n.kind === "text" && re.test(n.label)) || null; }
+  has(re) { return this.nodes.some((n) => n.kind !== "input" && re.test(n.label)); }
+  buttons(re, f) { return this.nodes.filter((n) => n.kind === "button" && n.enabled && re.test(n.label) && (!f || f(n))); }
+  btn(re, f) { return this.buttons(re, f).sort((a, b) => a.w * a.h - b.w * b.h)[0] || null; }
+  icon(name, f) { return this.nodes.find((n) => n.kind === "button" && n.enabled && n.icon === name && (!f || f(n))) || null; }
+  inputs(f) { return this.nodes.filter((n) => n.kind === "input" && (!f || f(n))); }
+  line(n, tol = 14) { const m = n.y + n.h / 2; return this.nodes.filter((x) => x !== n && Math.abs(x.y + x.h / 2 - m) < tol); }
+  item(li, i) { return this.nodes.filter((n) => n.list === li && n.item === i); }
+  // the bottom bar: five tabs in a row at the foot of the phone
+  nav() {
+    const l = this.nodes.filter((n) => n.kind === "button" && n.table == null && n.list == null && n.w <= 110 && n.h <= 100 && n.y > this.H * 0.8 && n.y + n.h > this.H - 100).sort((a, b) => a.x - b.x);
+    return l.length === 5 && this.route.kind !== "sheet" && this.route.kind !== "dialog" ? l : [];
+  }
+  busy() { return this.all.some((n) => n.kind === "text" && n.label.length < 60 && PROGRESS.test(n.label)); }
+  // a message box of the app (the signature pad is a form, not a message)
+  dialog() {
+    if (this.route.kind !== "dialog" && this.route.kind !== "popup") return null;
+    const text = this.texts().join(" · ");
+    if (!text || (/\bClear\b/.test(text) && /\bSubmit\b/.test(text))) return null;
+    return { text, buttons: this.nodes.filter((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)) };
+  }
+  brief() { return short(this.texts().filter((t) => !/^\d{1,2}$/.test(t)).slice(0, 7).join(" / "), 170) || (this.all.length ? "no text" : "app not ready"); }
+  // the tables on the screen: rows of cells { text, btn, icons }
+  tables(keep) {
+    const by = new Map();
+    for (const n of this.nodes) {
+      if (n.table == null || n.row == null || (keep && !keep(n))) continue;
+      if (!by.has(n.table)) by.set(n.table, { table: n.table, list: n.list, item: n.item, rows: [] });
+      const t = by.get(n.table), r = (t.rows[n.row] ||= { cells: [], btns: [], icons: {} });
+      if (n.kind === "text" && n.col != null) r.cells[n.col] = (r.cells[n.col] ? r.cells[n.col] + " " : "") + n.label;
+      if (n.kind === "button" && n.enabled) { if (n.icon) r.icons[n.icon] = n; if (/[A-Za-z0-9]/.test(n.label)) r.btns.push(n); }
+      if (n.kind === "button" && n.checked != null) r.check = n;
+      if (n.kind === "input") (r.inputs ||= [])[n.col ?? 0] = n;
+    }
+    return [...by.values()].map((t) => ({ ...t, rows: t.rows.map((r) => r || { cells: [], btns: [], icons: {} }), head: (t.rows[0]?.cells || []).map((c) => c || "") }));
+  }
+}
+
+export function idDriver(frame, old) {
+  const Win = () => frame.contentWindow;
+  const byId = () => { try { const w = Win(); return !!(w.qtest && w.qtest.scan2 && w.qtestDart && w.qtestDart.scan2); } catch { return false; } };
+  const q = () => Win().qtest;
+  const H = () => Win()?.innerHeight || 885;
+  const net = () => { try { return Win().__qnet || 0; } catch { return 0; } };
+  const idle = () => { try { return q().idle(); } catch { return true; } };
+  const sleep = (ms) => wsleep(ms);
+  const tick = () => wsleep(45);
+  const EMPTY = { route: { kind: "", name: "", first: true, settled: false }, lists: [], nodes: [] };
+  const read = () => { let r = null; try { r = q().scan2(); } catch { /* the page is loading */ } return new Screen(r || EMPTY, H()); };
+
+  async function until(fn, ms, what) {
+    const end = Date.now() + ms; let s = read();
+    for (;;) {
+      const v = fn(s); if (v) return v;
+      if (Date.now() > end) throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s (screen: ${s.brief()})`);
+      await tick(); s = read();
+    }
+  }
+  const soon = (fn, ms) => until(fn, ms, "it").catch(() => null);
+  // wait until the app has nothing left to draw or fetch (at most ms)
+  async function rest(ms = 1500) {
+    const end = Date.now() + ms; let k = 0;
+    while (Date.now() < end) { await wsleep(35); if (idle()) { if (++k >= 2) return true; } else k = 0; }
+    return false;
+  }
+  // Press what find(s) names and see it work: done(s). While the app is busy (a server call, "Saving...") it is left
+  // alone, however long that takes; a press is repeated only after the app sat idle without reacting.
+  async function act(find, done, what, { tries = 4, wait = 2500, appear = 15000, longest = 1800000 } = {}) {
+    for (let i = 0; i < tries; i++) {
+      const n = await until((s) => (done(s) ? "done" : find(s)), appear, what);
+      if (n === "done") return true;
+      q().press(n.id);
+      const t0 = Date.now(); let quiet = Date.now();
+      for (;;) {
+        await tick(); const s = read();
+        if (done(s)) return true;
+        if (net() > 0 || s.busy()) quiet = Date.now();
+        if (Date.now() - quiet > wait) break;
+        if (Date.now() - t0 > longest) throw new StepFailed(`${what}: no answer from the app in ${Math.round(longest / 60000)} minutes (screen: ${s.brief()})`);
+      }
+    }
+    throw new StepFailed(`${what}: pressed ${tries} times, the app did not react (screen: ${read().brief()})`);
+  }
+  // an unexpected pop-up: answer it the harmless way (No / Cancel / OK) - "Yes" on "Do you still want to continue?" would
+  // clear the option and leave for Home. Returns what it said.
+  async function dismiss(s = read()) {
+    const d = s.dialog(); if (!d) return null;
+    if (PROGRESS.test(d.text) && d.text.length < 80) { await wsleep(300); return d.text; }
+    const b = d.buttons.find((n) => /^(no|cancel|close|dismiss|later|not now|skip)$/i.test(n.label)) || d.buttons.find((n) => /^(ok|okay|got it|done)$/i.test(n.label));
+    if (b) q().press(b.id); else q().back();
+    await rest(900);
+    return d.text;
+  }
+
+  // ---------- login ----------
+  const loginPage = (s) => s.inputs((n) => /password/i.test(n.label)).length > 0 && !!s.btn(/^log ?in$/i);
+  const HOME = /^(Quantity Summary|No Summary Data|Scan Multiple QR Code|Value Summary|Total Booking)/i;
+  async function load() {
+    await old.load();
+    if (byId()) await until((s) => loginPage(s), 60000, "the app's login form").catch(() => {});
+  }
+  async function login(code, pw) {
+    if (!byId()) return old.login(code, pw);
+    if (!loginPage(read())) await load();
+    const boxes = (s) => { const l = s.inputs().sort((a, b) => a.y - b.y); return { code: l.find((n) => /code/i.test(n.label)) || l[0], pass: l.find((n) => /password/i.test(n.label)) || l[1] }; };
+    await until((s) => { const b = boxes(s); return b.code && b.pass; }, 30000, "the login form");
+    await rest(3000);
+    const fill = async () => {
+      for (let i = 0; i < 5; i++) {
+        const b = boxes(read()); if (!b.code || !b.pass) { await wsleep(300); continue; }
+        if (b.code.value === String(code) && b.pass.value === String(pw)) return true;
+        q().setText(b.code.id, String(code)); q().setText(b.pass.id, String(pw));
+        await wsleep(150);
+      }
+      const b = boxes(read()); return !!b.code && b.code.value === String(code) && b.pass?.value === String(pw);
+    };
+    const home = (s) => s.nav().length === 5;
+    let said = "", refused = 0;
+    for (let t = 0; t < 6; t++) {
+      if (!(await fill())) throw new StepFailed("the retailer code or password did not stay in the login form");
+      const n = read().btn(/^log ?in$/i); if (!n) { if (home(read())) break; await wsleep(500); continue; }
+      q().press(n.id);
+      let quiet = Date.now(); const t0 = Date.now(); said = "";
+      for (;;) {
+        await wsleep(120); const s = read();
+        if (home(s)) break;
+        const d = s.dialog();
+        if (d && !(PROGRESS.test(d.text) && d.text.length < 80)) { said = d.text; break; }
+        if (net() > 0 || s.busy()) quiet = Date.now();
+        if (Date.now() - quiet > 15000) break;                    // idle and still on the form: press again
+        if (Date.now() - t0 > 600000) throw new StepFailed("login: the app showed no answer in 10 minutes");
+      }
+      if (home(read())) break;
+      if (said) {
+        await dismiss();
+        // the start-up online check or a server hiccup: a person presses Login again; anything else is the app's answer
+        if (/No Internet|timed? ?out|try again|something went wrong|server|5\d\d|connection/i.test(said) && refused++ < 4) { await wsleep(2500); continue; }
+        throw new StepFailed("login: the app said " + short(said, 200));
+      }
+    }
+    if (!home(read())) throw new StepFailed(`login: the home screen did not appear (screen: ${read().brief()})`);
+    await rest(8000); justIn = Date.now();
+    const s = read(); return (s.nodes.find((n) => n.kind === "text" && n.y < 140 && /[A-Za-z]{3}/.test(n.label)) || {}).label || "";
+  }
+  let justIn = 0;
+
+  // ---------- tabs ----------
+  const NAMES = ["Home", "Catalogue", "Scan", "Reports", "Cart"];
+  const BRAND = /^(.+?)\s+([\d,]+)\s+options?$/i;
+  const SHOWS = [
+    (s) => s.has(HOME) || (!s.has(/^Your Cart$/) && !s.nodes.some((n) => n.kind === "button" && BRAND.test(n.label)) && !s.has(/^(Brand|Fit|MRP) Report$/)),
+    (s) => s.nodes.some((n) => n.kind === "button" && BRAND.test(n.label)),
+    () => true,
+    (s) => s.nodes.some((n) => n.kind === "button" && / Report\b/i.test(n.label) && n.list != null),
+    (s) => s.has(/^Your Cart$/),
+  ];
+  // back to the page with the five tabs, closing whatever is on top the way the phone's Back button does
+  async function toTabs() {
+    for (let k = 0; k < 16; k++) {
+      const s = read();
+      if (s.nav().length === 5) return s;
+      if (s.dialog()) { await dismiss(s); continue; }
+      const r = q().back();
+      await rest(900);
+      if (r !== "popped") {
+        const s2 = read(); if (s2.nav().length === 5) return s2;
+        // no page to close: an in-app back arrow (Open Portal pages) or the page is still being built
+        const a = s2.icon("back", (n) => n.y < 130 && n.x < 60); if (a) { q().press(a.id); await rest(900); } else await wsleep(400);
+      }
+    }
+    throw new StepFailed(`the bottom tabs are not on screen (screen: ${read().brief()})`);
+  }
+  async function goTab(i) {
+    for (let k = 0; k < 6; k++) {
+      const s = await toTabs();
+      if (SHOWS[i](s)) { await rest(400); return read(); }
+      q().press(s.nav()[i].id);
+      if (await soon((x) => x.nav().length === 5 && SHOWS[i](x), 5000)) { await rest(700); return read(); }
+      const d = read(); if (d.dialog()) await dismiss(d);
+    }
+    throw new StepFailed(`the ${NAMES[i]} tab did not open (screen: ${read().brief()})`);
+  }
+
+  // ---------- cart ----------
+  const headQty = (s) => { const t = s.text(/Total\s*Qty\s*:?\s*[\d,]+/i); return t && t.list == null ? num(t.label.replace(/^.*?Qty\s*:?/i, "")) : null; };
+  const headAmt = (s) => { const t = s.text(/Total\s*Amt\s*:?\s*[\d,]+/i); return t && t.list == null ? num(t.label.replace(/^.*?Amt\s*:?/i, "")) : null; };
+  // every brand of the cart with its category rows; a brand that is folded in is opened, one below the screen is brought up
+  async function cartBrands() {
+    let s = read(); const out = [];
+    const li = () => { const x = read(); return x.lists.find((l) => !l.grid && l.count > 0 && x.nodes.some((n) => n.list === l.i && (n.table != null || /Total Qty/i.test(n.label) || (n.kind === "button" && n.w > 250)))) || null; };
+    let L = li(); if (!L) return out;
+    for (let i = 0; i < (L?.count ?? 0); i++) {
+      s = read(); let it = s.item(L.i, i);
+      if (!it.length) { q().showItem(L.i, i); await rest(500); s = read(); it = s.item(L.i, i); }
+      if (!it.length) continue;
+      if (!it.some((n) => n.table != null)) {
+        const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue;
+        q().press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 2500); s = read(); it = s.item(L.i, i);
+        if (!it.some((n) => n.table != null)) continue;
+      }
+      const name = (it.find((n) => n.kind === "text" && n.table == null && /[A-Za-z0-9]/.test(n.label)) || {}).label || "";
+      for (const t of s.tables((n) => n.list === L.i && n.item === i)) {
+        const col = (re, d) => { const k = t.head.findIndex((h) => re.test(h)); return k < 0 ? d : k; };
+        const cQ = col(/^Qty$/i, 2), cA = col(/amount|amt|value/i, 3), rows = [];
+        t.rows.forEach((r, k) => {
+          if (!k || !r.cells[0] || /^Total\s*:?$/i.test(r.cells[0])) return;
+          rows.push({ brand: name, category: r.cells[0], options: num(r.cells[1]), qty: num(r.cells[cQ]), amount: num(r.cells[cA]), li: L.i, item: i, row: k, table: t.table });
+        });
+        out.push({ name, item: i, rows, options: rows.reduce((a, r) => a + r.options, 0), qty: rows.reduce((a, r) => a + r.qty, 0), amount: rows.reduce((a, r) => a + r.amount, 0) });
+      }
+      L = li() || L;
+    }
+    return out;
+  }
+  async function cartTotals() {
+    if (!byId()) return old.cartTotals();
+    await goTab(4);
+    // totals on screen, or a cart that stays without any while the app has nothing left to load = empty
+    // (the "Your Cart is Empty" picture has no text)
+    const need = Date.now() - justIn < 20000 ? 3000 : 1300; let quiet = Date.now(); const t0 = Date.now(); let s = read();
+    for (;;) {
+      s = read(); if (headQty(s) != null) break;
+      if (!idle() || s.busy()) quiet = Date.now();
+      if (Date.now() - quiet > need || Date.now() - t0 > 30000) break;
+      if (s.nav().length !== 5) { await goTab(4); }
+      await wsleep(80);
+    }
+    if (headQty(s) == null) return { qty: 0, amount: 0, options: 0, empty: true, how: "the cart is empty" };
+    await rest(600); s = read();
+    const br = await cartBrands(); s = read();
+    const qty = headQty(s) ?? br.reduce((a, b) => a + b.qty, 0), sum = br.reduce((a, b) => a + b.qty, 0);
+    return { qty, amount: headAmt(s) ?? br.reduce((a, b) => a + b.amount, 0), options: br.reduce((a, b) => a + b.options, 0), brands: br.map((b) => ({ name: b.name, options: b.options, qty: b.qty })),
+      how: br.length && sum !== qty ? `header ${qty}, tables ${sum}` : "header" };
+  }
+  const brandMatch = (names, want) => {
+    const w = String(want || "").trim().toLowerCase(), low = (x) => x.toLowerCase();
+    return names.find((x) => low(x) === w) || names.find((x) => low(x).startsWith(w + " ")) || names.find((x) => low(x).startsWith(w)) || null;
+  };
+  // the list behind a category of the cart: "Mens | 13 Option | Non-Core", one row per option with its delete icon
+  const listCount = (s) => { for (const t of s.texts()) { const m = t.match(/^[^|]+\|\s*(\d+)\s+[^|]+\|/); if (m) return +m[1]; } return null; };
+  function listRows(s) {
+    const t = s.tables().sort((a, b) => b.rows.length - a.rows.length)[0]; if (!t) return [];
+    const cQ = t.head.findIndex((h) => /^Qty$/i.test(h));
+    return t.rows.map((r, k) => ({ k, code: (r.cells[0] || "").split(" ")[0], category: r.cells[1] || "", qty: cQ >= 0 ? num(r.cells[cQ]) : null, bin: r.icons.delete || null, open: r.btns[0] || null })).filter((r) => r.k > 0 && r.code);
+  }
+  async function openCategory(c) {
+    const find = (s) => {
+      const L = s.lists.find((l) => l.i === c.li); if (L && !s.item(c.li, c.item).length) { q().showItem(c.li, c.item); return null; }
+      const t = s.tables((n) => n.item === c.item).find((x) => x.rows.some((r) => r.cells[0] === c.category && r.btns.length));
+      return t ? t.rows.find((r) => r.cells[0] === c.category && r.btns.length).btns.sort((a, b) => b.x - a.x).slice(-2)[0] : null;
+    };
+    await act(find, (s) => listCount(s) != null, `the ${c.category} options of the cart`, { tries: 4, wait: 3000 });
+    await soon((s) => listRows(s).length > 0 || listCount(s) === 0, 4000);
+  }
+  async function removeOptions(count, brand, progress) {
+    if (!byId()) return old.removeOptions(count, brand);
+    let removed = 0, pcs = 0; const gone = [], other = [];
+    for (let round = 0; round < 400 && (!count || removed < count); round++) {
+      await goTab(4); await rest(500);
+      const all = await cartBrands();
+      const names = all.map((b) => b.name);
+      let pick = all;
+      if (brand && brand !== "Any") {
+        let n = brandMatch(names, brand);
+        if (!n && /^collection$/i.test(brand)) n = all.filter((b) => !/^(mens?|womens?)\b/i.test(b.name)).sort((a, b) => b.options - a.options)[0]?.name;
+        pick = all.filter((b) => b.name === n);
+      }
+      const c = pick.flatMap((b) => b.rows).find((r) => r.options > 0); if (!c) break;
+      await openCategory(c);
+      for (let k = 0; k < 3000 && (!count || removed < count); k++) {
+        const s = read(), n0 = listCount(s); if (!n0) break;
+        const row = listRows(s)[0]; if (!row) { if (!(await soon((x) => listRows(x).length > 0 || !listCount(x), 3000))) break; continue; }
+        const left = (x) => { const n = listCount(x); return n == null || n < n0; };
+        const bin = (x) => listRows(x).find((r) => r.code === row.code)?.bin || null;
+        if (!row.bin) throw new StepFailed(`${row.code} has no delete icon in the cart's list`);
+        await act(bin, left, `delete ${row.code}`, { tries: 4, wait: 1500 }).catch(async (e) => {
+          // another way a person has: open the option and book it down to 0
+          if (!(await zeroOption(row.code).catch(() => false))) throw e;
+          other.push(row.code);
+        });
+        removed++; pcs += row.qty || 0; gone.push(row.code);
+        if (progress && removed % 5 === 0) progress(`deleted ${removed}${count ? ` of ${count}` : ""}`);
+        if (other.includes(row.code)) break;                         // that way leaves the list: read the cart again
+      }
+      await toTabs();
+    }
+    await rest(600);
+    return { removed, pcs, options: gone, ...(other.length ? { other } : {}) };
+  }
+  // delete an option through its booking sheet: every size empty, Add to cart, "Do you still want to continue?" - Yes
+  async function zeroOption(code) {
+    await act((s) => listRows(s).find((r) => r.code === code)?.open || null, (s) => !!sheetOf(s) || s.has(/Options \(Tap to book\)/), `open ${code}`, { tries: 2 });
+    await sheetReady(code);
+    const sh = sheetOf(read()); if (!sh) return false;
+    for (const b of sh.boxes.filter((x) => x.enabled && +x.value > 0)) q().setText(b.id, "");
+    await rest(400);
+    const a = sheetOf(read()).adds[0]; if (!a) return false;
+    q().press(a.id);
+    const d = await soon((s) => s.dialog(), 3000);
+    if (d) { const y = d.buttons.find((n) => /^yes$/i.test(n.label)); if (y) { q().press(y.id); await rest(2000); } }
+    return true;
+  }
+  // every option in the cart with its quantity
+  async function cartOptionQtys() {
+    if (!byId()) return old.cartOptionQtys();
+    await goTab(4); const out = [], cats = (await cartBrands()).flatMap((b) => b.rows);
+    for (const c of cats) {
+      await goTab(4); await openCategory(c);
+      for (let pg = 0; pg < 100; pg++) {
+        const s = read(); for (const r of listRows(s)) if (!out.some((o) => o.code === r.code)) out.push({ code: r.code, qty: r.qty, category: c.category });
+        const range = s.text(/^\d+[–-]\d+ of \d+$/), m = range && range.label.match(/[–-](\d+) of (\d+)/);
+        const nx = s.icon("next"); if (!m || +m[1] >= +m[2] || !nx) break;
+        q().press(nx.id); if (!(await soon((x) => x.text(/^\d+[–-]\d+ of \d+$/)?.label !== range.label, 3000))) break;
+      }
+      await toTabs();
+    }
+    return out;
+  }
+
+  // ---------- catalogue ----------
+  async function openBrand(want) {
+    if (!byId()) { return old.openBrand(want); }
+    const rows = (s) => s.nodes.filter((n) => n.kind === "button" && BRAND.test(n.label)).map((n) => { const m = n.label.match(BRAND); return { n, name: m[1].trim(), count: num(m[2]) }; });
+    await goTab(1);
+    await until((s) => rows(s).length > 0, 45000, "the catalogue's brands"); await rest(700);
+    const list = rows(read());
+    const L = read().lists.find((l) => !l.grid && l.count > l.last + 1);   // brands further down
+    if (L) for (let i = L.last + 1; i < L.count; i++) { q().showItem(L.i, i); await rest(300); for (const r of rows(read())) if (!list.some((x) => x.name === r.name)) list.push(r); }
+    let note = "", name = brandMatch(list.map((r) => r.name), want);
+    const others = list.filter((r) => !/^(mens?|womens?)\b/i.test(r.name)).sort((a, b) => b.count - a.count);
+    if (!name && /^collection$/i.test(String(want))) name = others[0]?.name;      // the biggest brand that is not Men / Women
+    if (!name) { const alt = list.slice().sort((a, b) => b.count - a.count)[0]; if (!alt) throw new StepFailed("the catalogue shows no brands"); name = alt.name; note = `"${want}" is not in this retailer's catalogue (it has ${list.map((r) => r.name).join(", ")}) - used ${name}`; }
+    const total = list.find((r) => r.name === name).count;
+    await act((s) => rows(s).find((r) => r.name === name)?.n || null, (s) => !!gridOf(s) || s.has(/No (core )?products found/i), `the ${name} brand`, { tries: 5, wait: 4000 });
+    await rest(1200);
+    return { name, total, note };
+  }
+  // the brand's product grid (two tiles a row), told apart from a product's own option grid
+  const optionPage = (s) => !!s.text(/Options? \(Tap to book\)/i);
+  function gridOf(s) {
+    if (optionPage(s) || s.route.kind === "sheet" || s.route.kind === "dialog") return null;
+    return s.lists.filter((l) => l.grid && l.vertical !== false && l.count > 0).sort((a, b) => b.count - a.count)[0] || null;
+  }
+  const tileBtn = (s, li, i) => s.item(li, i).filter((n) => n.kind === "button").sort((a, b) => b.w * b.h - a.w * a.h)[0] || null;
+  // tile number i of the grid; pages of the brand load when the grid is at its very end
+  async function tile(i, total) {
+    let dry = 0;
+    for (let k = 0; k < 400; k++) {
+      let s = read(); const g = gridOf(s); if (!g) return { lost: true };
+      const n = tileBtn(s, g.i, i);
+      if (n && i >= g.first && i <= g.last) {
+        if (!n.on) { q().showItem(g.i, i); await rest(400); s = read(); const g2 = gridOf(s), n2 = g2 && tileBtn(s, g2.i, i); if (n2) return { n: n2, li: g2.i, i, label: n2.label }; continue; }
+        return { n, li: g.i, i, label: n.label };
+      }
+      if (i < g.count) { q().showItem(g.i, i); await rest(500); if (tileBtn(read(), g.i, i)) continue; await wsleep(120); if (++dry > 25) return { end: true, count: g.count }; continue; }
+      const c0 = g.count; q().toEnd(g.i);
+      const more = await soon((x) => { const y = gridOf(x); return y && y.count > c0 && (y.count > c0 + 1 || !!tileBtn(x, y.i, c0)); }, 5000);
+      if (!more) { if ((total && c0 >= total) || ++dry >= 3) return { end: true, count: c0 }; } else dry = 0;
+      await rest(300);
+    }
+    return { end: true };
+  }
+
+  // ---------- the booking sheet ----------
+  // the option's code: the value beside the detail label just above the price (portals name that label themselves)
+  function sheetCode(s) {
+    const T = s.nodes.filter((n) => n.kind === "text");
+    const right = (l) => T.filter((n) => n !== l && Math.abs(n.y - l.y) < 9 && n.x > l.x + 10).sort((a, b) => a.x - b.x)[0]?.label.trim() || "";
+    const o = T.find((n) => /^Option$/i.test(n.label)); if (o && right(o)) return right(o);
+    const price = T.filter((n) => /^₹\s*[\d.,]+$/.test(n.label)).sort((a, b) => a.y - b.y)[0];
+    if (price) {
+      const pl = T.filter((n) => Math.abs(n.y - price.y) < 9 && n.x < price.x).sort((a, b) => b.x - a.x)[0];
+      const up = pl && T.filter((n) => Math.abs(n.x - pl.x) < 8 && n.y < pl.y - 4 && n.y > pl.y - 60).sort((a, b) => b.y - a.y)[0];
+      if (up && right(up)) return right(up);
+    }
+    return T.map((n) => n.label.trim()).find((t) => /^[0-9A-Z]{3,}-[0-9A-Z-]{3,}$/i.test(t)) || "";
+  }
+  function sheetOf(s) {
+    const marks = s.nodes.filter((n) => n.kind === "text" && ADD.test(n.label)).sort((a, b) => a.y - b.y);
+    if (!marks.length) return null;
+    const adds = s.nodes.filter((n) => n.kind === "button" && n.enabled && ADD.test(n.label)).sort((a, b) => a.y - b.y);
+    const boxes = s.nodes.filter((n) => n.kind === "input" && !/remark|comment|note|search/i.test(n.label)).sort((a, b) => a.y - b.y || a.x - b.x);
+    const grades = s.nodes.filter((n) => n.kind === "button" && /^[A-J]$/.test(n.label)).sort((a, b) => a.y - b.y || a.x - b.x);
+    // month rows: name, minus, number, plus
+    const months = s.nodes.filter((n) => n.kind === "button" && (n.icon === "remove" || /^[-−–]$/.test(n.label))).map((m) => {
+      const l = s.line(m), plus = l.filter((n) => n.kind === "button" && n.x > m.x && (n.icon === "add" || n.label === "+")).sort((a, b) => a.x - b.x)[0];
+      const v = l.find((n) => n.kind === "text" && /^\d+$/.test(n.label) && n.x > m.x && (!plus || n.x < plus.x));
+      const name = l.filter((n) => n.kind === "text" && n.x < m.x && /[A-Za-z0-9]/.test(n.label)).sort((a, b) => b.x - a.x)[0];
+      return { name: name?.label || "", minus: m, plus, value: v ? +v.label : null, y: m.y };
+    }).filter((m) => m.plus && m.value != null).sort((a, b) => a.y - b.y);
+    const totals = s.nodes.filter((n) => n.kind === "text" && /^Total\s*:?(\s*\d+)?$/i.test(n.label)).sort((a, b) => a.y - b.y).map((t) => {
+      if (/\d/.test(t.label)) return { y: t.y, value: num(t.label) };
+      const v = s.nodes.filter((n) => n.kind === "text" && n !== t && /^\(?\d+\)?\d*$/.test(n.label) && n.y >= t.y - 6 && n.y <= t.y + t.h + 34 && Math.abs(n.x - t.x) < 90).sort((a, b) => Math.abs(a.y - t.y) + Math.abs(a.x - t.x) - Math.abs(b.y - t.y) - Math.abs(b.x - t.x))[0];
+      return { y: t.y, value: v ? num(v.label) : null };
+    });
+    // sections: Open Portal sheets repeat boxes + Total + Add to Cart for every offer month
+    const perMonth = !months.length && !grades.length;
+    const sections = perMonth ? marks.map((m, k) => {
+      const from = k ? marks[k - 1].y + 20 : 0, inIt = (n) => n.y > from && n.y <= m.y + 40;
+      const bx = boxes.filter(inIt), top = bx[0]?.y ?? m.y;
+      const head = s.nodes.filter((n) => n.kind === "text" && inIt(n) && n.y < top - 30 && /[A-Za-z]/.test(n.label) && !/digit/i.test(n.label) && n.x < 200).sort((a, b) => b.y - a.y)[0];
+      return { name: head?.label || "", boxes: bx, total: totals.find((t) => inIt(t))?.value ?? null, add: adds.find((a) => Math.abs(a.y + a.h / 2 - m.y - m.h / 2) < 34) || null, booked: /^Update/i.test(m.label), mark: m };
+    }) : [];
+    const first = boxes[0]?.y ?? grades[0]?.y ?? marks[0].y;
+    const badge = s.nodes.find((n) => n.kind === "text" && /^\(?\d+\)?\d*$/.test(n.label) && n.x < 150 && n.y < first - 60);
+    const min = s.text(/Minimum Booking Required/i);
+    const g = s.text(/^Grade\s*:/i); const gv = g && (s.line(g).filter((n) => n.kind === "text" && /^[A-J]$/.test(n.label) && n.x > g.x).sort((a, b) => a.x - b.x)[0]?.label || (g.label.match(/:\s*([A-J])$/) || [])[1] || "");
+    return { code: sheetCode(s), boxes, months, grades, totals, total: totals[0]?.value ?? null, adds, sections, perMonth, badge: badge ? num(badge.label) : 0,
+      booked: marks.some((m) => /^Update/i.test(m.label)), min: min ? num(min.label) : 0, grade: g ? gv : null };
+  }
+  const sheetUp = (s) => { const x = sheetOf(s); return !!x && s.route.settled !== false && (x.boxes.length > 0 || x.grades.length > 0); };
+  // after a tile was pressed: the sheet opens by itself; when only the product's page shows, press its option
+  async function sheetReady(code) {
+    const t0 = Date.now(); let page = 0, blank = 0, tried = 0;
+    for (;;) {
+      const s = read();
+      if (sheetUp(s)) return true;
+      const d = s.dialog(); if (d && !PROGRESS.test(d.text)) { const said = await dismiss(s); throw new StepFailed(`the app said: ${short(said, 120)}`); }
+      if (s.route.kind === "sheet" && s.route.settled && idle() && !s.nodes.some((n) => n.kind === "text")) { blank ||= Date.now(); if (Date.now() - blank > 4000) return "blank"; } else blank = 0;
+      if (optionPage(s) && idle()) {
+        page ||= Date.now();
+        if (Date.now() - page > 1800) {
+          const its = optionItems(s), title = s.nodes.filter((n) => n.kind === "text" && n.y < 110).map((n) => n.label.trim());
+          const it = its.find((x) => x.code === code) || its.find((x) => title.includes(x.code)) || its.find((x) => !x.qty) || its[0];
+          if (it && tried < 4) { tried++; q().press(it.btn.id); page = 0; }
+        }
+      } else page = 0;
+      if (Date.now() - t0 > 30000) throw new StepFailed(`the booking sheet did not open (screen: ${s.brief()})`);
+      await tick();
+    }
+  }
+  // the options on a product's own page: code, price and the pieces already booked
+  function optionItems(s) {
+    const L = s.lists.filter((l) => l.grid && l.count > 0).sort((a, b) => b.cols - a.cols)[0]; if (!L || !optionPage(s)) return [];
+    const out = [];
+    for (let i = Math.max(0, L.first); i <= L.last; i++) {
+      const it = s.item(L.i, i), btn = it.filter((n) => n.kind === "button").sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!btn) continue;
+      const T = it.filter((n) => n.kind === "text"), c = T.find((n) => /[A-Za-z-]/.test(n.label) && !/^MRP/i.test(n.label)) || T.sort((a, b) => b.label.length - a.label.length)[0]; if (!c) continue;
+      const q0 = T.find((n) => n !== c && /^\(?\d+\)?\d*$/.test(n.label) && n.y < c.y - 20), g = T.find((n) => /^[A-J]$/.test(n.label) && n.y < c.y - 20);
+      out.push({ i, code: c.label.trim(), qty: q0 ? num(q0.label) : 0, grade: g?.label || "", btn });
+    }
+    return out;
+  }
+  // type size values and see them (and nothing else) in the boxes; a value with more digits switches the app's digit mode
+  async function fillBoxes(pick, sizes, pcs) {
+    let boxes = pick(sheetOf(read())).filter((b) => b.enabled);
+    if (!boxes.length) throw new StepFailed("every size of this option is switched off");
+    const n = Math.min(sizes, boxes.length), want = (i) => (i < n ? String(pcs) : "");
+    const len = String(pcs).length;
+    if (boxes[0].max != null && boxes[0].max < len) {
+      const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { q().press(b.id); await soon((s) => (pick(sheetOf(s) || { boxes: [], sections: [] })[0]?.max ?? 9) >= len, 2000); }
+      boxes = pick(sheetOf(read())).filter((x) => x.enabled);
+    }
+    const right = (b, i) => String(b.value ?? "") === want(i) || (want(i) === "" && +b.value === 0);
+    for (let k = 0; k < 4; k++) {
+      boxes = pick(sheetOf(read())).filter((x) => x.enabled);
+      const bad = boxes.map((b, i) => [b, i]).filter(([b, i]) => !right(b, i)); if (!bad.length) return n;
+      for (const [b, i] of bad) q().setText(b.id, want(i));
+      await rest(300);
+    }
+    return n;
+  }
+  // sets of the first offer month (every other month 0), by the number shown - never by counting presses
+  async function setMonths(sets) {
+    for (let k = 0; k < 80; k++) {
+      const m = sheetOf(read())?.months || []; if (!m.length) return false;
+      const bad = m.map((x, i) => [x, i === 0 ? sets : 0]).find(([x, w]) => x.value !== w); if (!bad) return true;
+      q().press((bad[0].value < bad[1] ? bad[0].plus : bad[0].minus).id); await rest(250);
+    }
+    return true;
+  }
+  // press Add to cart and see the sheet go. { closed } or what the app said
+  async function pressAdd(find) {
+    for (let k = 0; k < 4; k++) {
+      const s = read(); if (!sheetOf(s)) return { closed: true };
+      const a = find(sheetOf(s)); if (!a) { await wsleep(200); continue; }
+      q().press(a.id);
+      const r = await soon((x) => (x.dialog() ? { said: x.dialog().text } : !sheetOf(x) ? { closed: true } : null), 3500);
+      if (r) { if (r.said) await dismiss(); return r; }
+    }
+    return { stuck: true };
+  }
+  // book the option whose sheet is open. Returns { code, pcs, sizes } or { skip: why }
+  async function bookSheet(sizes, pcs, sets, done) {
+    let sh = sheetOf(read()); const code = sh.code;
+    if (done && done.has(code)) return { code, skip: "already handled in this test" };
+    if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true, qty: sh.badge };
+    let n, want, note = "";
+    if (sh.perMonth) {
+      // Open Portal: the first month's own boxes, Total and Add to Cart
+      const sec = (x) => x?.sections[0]?.boxes || [];
+      const cnt = Math.min(sizes, sec(sh).filter((b) => b.enabled).length) || 1;
+      let each = pcs; if (sh.min > cnt * pcs) { each = Math.ceil(sh.min / cnt); note = `needs at least ${sh.min} pcs`; }
+      n = await fillBoxes(sec, sizes, each); want = n * each;
+      const ok = await soon((s) => sheetOf(s)?.sections[0]?.total === want, 3000); sh = sheetOf(read());
+      if (!ok) return { code, skip: `the sheet's Total shows ${sh?.sections[0]?.total}, not ${want}` };
+      const r = await pressAdd((x) => x.sections[0]?.add); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to Cart did nothing" };
+    } else {
+      const cnt = Math.min(sizes, sh.boxes.filter((b) => b.enabled).length) || 1;
+      let st = sets; if (sh.min > cnt * pcs * sets) { st = Math.ceil(sh.min / (cnt * pcs)); note = `needs at least ${sh.min} pcs`; }
+      n = await fillBoxes((x) => x?.boxes || [], sizes, pcs);
+      const hasMonth = await setMonths(st); want = n * pcs * (hasMonth ? st : 1);
+      const ok = await soon((s) => sheetOf(s)?.total === want, 3000); sh = sheetOf(read());
+      if (!ok) return { code, skip: `the sheet's Total shows ${sh?.total}, not ${want}` };
+      const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
+    }
+    return { code, pcs: want, sizes: n, note };
+  }
+  // back to the brand's grid from wherever the last option left the app
+  async function toGrid() {
+    for (let k = 0; k < 10; k++) {
+      const s = read(); if (gridOf(s)) return true;
+      if (s.dialog()) { await dismiss(s); continue; }
+      if (s.nav().length === 5) return false;                         // fell back to the tabs: the brand must be opened again
+      q().back(); await soon((x) => !!gridOf(x) || x.nav().length === 5 || !!x.dialog(), 1200); await rest(250);
+    }
+    return !!gridOf(read());
+  }
+  // Walk a brand's grid tile by tile in its own order - 1st, 2nd, 3rd ... - and never open a tile twice. fn() works on the
+  // open sheet and says { ok } or { skip }. Anything unexpected on a tile is noted and the next tile is taken.
+  async function walk(brand, count, mem, fn, progress, what = "booked") {
+    let B = await openBrand(brand); const key = B.name; mem.pos ||= {}; mem.done ||= new Set();
+    const out = [], skipped = [], problems = []; let i = mem.pos[key] || 0, bad = 0, end = false, lost = 0;
+    while (out.length < count) {
+      const t = await tile(i, B.total);
+      if (t.lost) { if (++lost > 6) throw new StepFailed(`the ${key} products did not come back (screen: ${read().brief()})`); await toTabs(); await openBrand(key); continue; }
+      if (t.end) { end = true; break; }
+      let r;
+      try {
+        q().press(tileBtn(read(), t.li, i)?.id ?? t.n.id);
+        const up = await sheetReady("");
+        r = up === "blank" ? { skip: "opens an empty booking sheet (the app hit an error)", app: true } : await fn(t);
+      } catch (e) { r = { skip: short(e.message || e, 110) }; }
+      i++; mem.pos[key] = i; lost = 0;
+      if (r.code) mem.done.add(r.code);
+      if (r.skip) {
+        if (r.inCart || /already handled/.test(r.skip)) skipped.push(r); else { problems.push({ ...r, code: r.code || t.label }); bad++; }
+        if (bad >= 12) throw new StepFailed(`12 options in a row could not be ${what} - last: ${problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`);
+      } else { bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options ${what}`); }
+      if (!(await toGrid())) { await toTabs(); await openBrand(key); }
+    }
+    return { brand: key, total: B.total, note: B.note, out, skipped, problems, end };
+  }
+  // Book `count` options of a brand; after each one the product's page must show its pieces (as a person would look)
+  async function bookMany({ brand, options, sizes, pcs, sets }, mem, progress) {
+    return walk(brand, options, mem, async () => {
+      const r = await bookSheet(sizes, pcs, sets, mem.done);
+      if (r.skip) return r;
+      const seen = await soon((s) => { if (gridOf(s)) return { grid: true }; const it = optionItems(s).find((x) => x.code === r.code); return it && it.qty > 0 ? it : null; }, 2500);
+      if (!seen && optionPage(read())) {
+        const it = optionItems(read()).find((x) => x.code === r.code);
+        if (it) {                                                     // on the page without pieces: it did not land, add it again
+          q().press(it.btn.id); await sheetReady(r.code);
+          const again = await bookSheet(sizes, pcs, sets, null); if (again.skip && !again.inCart) return again;
+          return { ...r, note: "added twice - the first Add to cart did not land" };
+        }
+      }
+      if (seen && !seen.grid && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
+      return r;
+    }, progress);
+  }
+
+  // ---------- SAVE - sign - Submit - Logout ----------
+  const pad = (s) => { const c = s.btn(/^Clear$/), u = s.btn(/^Submit$/); return c && u ? { clear: c, submit: u } : null; };
+  const submitted = (s) => s.has(/submitted\s+successfully/i);
+  async function sign() {
+    const s = read(), p = pad(s), W = Win().innerWidth;
+    const top = Math.max(120, ...s.nodes.filter((n) => n.kind === "text" && n.y < p.clear.y - 200).map((n) => n.y + n.h)) + 20, bot = Math.min(p.clear.y - 25, H() * 0.66), h = Math.max(60, bot - top);
+    await old.stroke(W * 0.25, top + h * 0.25, W * 0.6, top + h * 0.7);
+    await old.stroke(W * 0.3, top + h * 0.7, W * 0.7, top + h * 0.2);
+    await rest(400);
+  }
+  async function confirmOrder(progress) {
+    if (!byId()) return old.confirmOrder();
+    const notes = [], SAVE = /^(SAVE|CONFIRM ORDER)$/i; let how = "SAVE";
+    await goTab(4);
+    how = (await until((s) => s.btn(SAVE), 15000, "the cart's SAVE button")).label;
+    for (let turn = 0; turn < 5; turn++) {
+      if (!pad(read()) && !submitted(read())) {
+        await goTab(4);
+        await act((s) => s.btn(SAVE), (s) => !!pad(s) || submitted(s) || !!s.dialog(), how, { wait: 8000, appear: 30000 });
+        const d = read().dialog();
+        if (d && !PROGRESS.test(d.text)) {
+          await dismiss();
+          if (/minimum order quantity/i.test(d.text)) throw new StepFailed(`${how}: the app said ${short(d.text, 220)}`);
+          notes.push(`${how}: "${short(d.text, 90)}"`); await wsleep(3000); continue;
+        }
+      }
+      if (submitted(read())) break;
+      await rest(800); await sign();
+      if (progress) progress("submitting - waiting for the app's answer");
+      // the app saves the whole cart now, then confirms: wait for its answer, however long the server takes
+      const t0 = Date.now(); let said = "";
+      await act((s) => pad(s)?.submit, (s) => { if (submitted(s)) return true; const d = s.dialog(); if (d && !(PROGRESS.test(d.text) && d.text.length < 80)) { said = d.text; return true; } return false; }, "Submit", { tries: 5, wait: 10000 });
+      if (submitted(read())) return { how, seconds: Math.round((Date.now() - t0) / 1000), notes };
+      const d = read().dialog();
+      if (d && /must ?buy/i.test(d.text)) { const b = d.buttons.find((n) => /bypass/i.test(n.label)); if (b) { q().press(b.id); if (await soon((s) => submitted(s) || (s.dialog() && !PROGRESS.test(s.dialog().text)), 1800000)) { if (submitted(read())) return { how, seconds: Math.round((Date.now() - t0) / 1000), notes: [...notes, "MustBuy: bypassed"] }; } continue; } }
+      await dismiss();
+      if (/no signature/i.test(said)) { const p = pad(read()); if (p) { q().press(p.clear.id); await rest(300); } continue; }
+      // the app's own error (a server error, unsynced lines): it says to try again, so press Submit again like a person
+      notes.push(`Submit ${turn + 1}: the app said "${short(said, 140)}"`);
+      if (turn >= 4) break;
+      await wsleep(5000);
+    }
+    if (submitted(read())) return { how, seconds: null, notes };
+    throw new StepFailed(`the order was not submitted after ${notes.length} tries - ${short(notes.slice(-2).join(" · "), 230)}`);
+  }
+  async function logoutAfterSubmit() {
+    if (!byId()) return old.logoutAfterSubmit();
+    await until((s) => s.btn(/^Logout$/i), 1800000, "the Logout button");
+    await act((s) => s.btn(/^Logout$/i), (s) => loginPage(s), "Logout", { tries: 5, wait: 12000, appear: 60000 });
+  }
+
+  // ---------- rating and RTB ----------
+  async function rateMany({ brand, options }, mem, progress) {
+    mem.rated ||= {}; let n = Object.keys(mem.rated).length;
+    return walk(brand, options, mem, async () => {
+      const sh = sheetOf(read()), code = sh.code;
+      if (!sh.grades.length) throw new StepFailed("no grade buttons - this is not a Rating retailer");
+      if (mem.rated[code]) return { code, skip: "already handled in this test" };
+      if (sh.grade || sh.booked) return { code, skip: "in the cart", inCart: true };
+      const g = sh.grades[n % sh.grades.length].label;
+      await act((s) => sheetOf(s)?.grades.find((x) => x.label === g) || null, (s) => sheetOf(s)?.grade === g || sheetOf(s)?.grade == null, `grade ${g}`, { tries: 4, wait: 1500 });
+      const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
+      mem.rated[code] = g; n++; return { code, grade: g };
+    }, progress, "rated");
+  }
+  // book by grade: the grade fills the sizes from the conversion table, then the sets. conf = { "Brand|Category": { grade: { size: ratio } } }
+  async function rtbMany({ brand, options, sets }, conf, mem, progress) {
+    mem.rtb ||= {}; let n = Object.keys(mem.rtb).length;
+    return walk(brand, options, mem, async () => {
+      let sh = sheetOf(read()); const code = sh.code;
+      if (!sh.grades.length) throw new StepFailed("no grade buttons - this is not an RTB retailer");
+      if (mem.rtb[code]) return { code, skip: "already handled in this test" };
+      if (sh.badge > 0 || sh.booked) return { code, skip: "in the cart", inCart: true };
+      const g = sh.grades[n % sh.grades.length].label;
+      q().press(sh.grades.find((x) => x.label === g).id); await rest(500);
+      await setMonths(sets); await rest(300);
+      sh = sheetOf(read()); const total = sh?.total || 0;
+      const match = Object.entries(conf).find(([, t]) => t[g] && Object.values(t[g]).reduce((a, v) => a + v, 0) * sets === total);
+      if (!total || !match) return { code, skip: "already handled in this test", why: "its category is not in the conversion table" };
+      const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
+      mem.rtb[code] = { grade: g, ratios: match[1][g], sets, qty: total, category: match[0].split("|")[1] };
+      n++; return { code, grade: g, pcs: total };
+    }, progress);
+  }
+
+  return { ...old, byId, read, until, soon, rest, act, dismiss, q, load, login, goTab, toTabs, cartTotals, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+    walk, bookMany, rateMany, rtbMany, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+}

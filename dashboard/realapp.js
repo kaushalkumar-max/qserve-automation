@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -13,12 +13,6 @@ const PROGRESS = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please w
 let FOCUS_WAIT = 4;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-async function portalAdmin(action, body) {
-  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || j.error) throw new StepFailed(j.error || `portal step failed (${r.status})`);
-  return j;
-}
 
 export function realDriver(frame) {
   const D = () => frame.contentDocument;
@@ -908,7 +902,7 @@ export function realDriver(frame) {
     if (r && r.tagName) await tapUntil(() => (r.isConnected ? r : null), () => sheetOpen() || gradeButtons().length || find(/Options \(Tap to book\)/) || null, `product ${codeText}`, 3, 5000);
     return true;
   }
-  return { bridge: QB, valOf, openByCode, tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
+  return { stroke, bridge: QB, valOf, openByCode, tab, cartOptionQtys, overallQty, gradeButtons, gradeShown, tapGrade, addFromSheet, openDrawer, rtbConfigure, setMonths, sheetTotal, typeInto, setFocusWait: (n) => { FOCUS_WAIT = n; }, pageOptions, removeOptions, sizeEdit, openReport, reveal, D, Win, nodes, label, texts, has, find, tap, tapEl, tapAt, tapUntil, pressEl, back, wheel, scrollDown, waitFor, sleep, load, login, cartTotals, brands, openBrand,
     productTiles, tileName, tileKey, tileKeys, bookOne, answerLeave, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
@@ -928,9 +922,11 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   });
   const qr = { code, pw };
   const who = { code, pw };
-  const switchTo = (r) => { who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
+  const switchTo = (r) => { if (r.code !== who.code) { st.walk = {}; st.tried = {}; } who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
   const liveQty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
-  const st = { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {} };
+  const st = { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {}, walk: {} };
+  const byId = () => !!(d.byId && d.byId());                       // the web build tells every element by ID (realid.js)
+  const say = (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } };
 
   // ---- Rating / RTB retailers (the real 8.10 sheets) ----
   // walk the brand's grid: every tile not seen yet, scrolling down when the screen's tiles are done
@@ -957,7 +953,50 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     return done;
   }
   const sheetCode = () => d.texts().find((t) => /^[0-9A-Z]{3,6}-[\w-]{3,}$/.test(t) && !/^(MRP|WSP)/.test(t)) || null;
+  // what a walk over the grid came to: said in words, a warning for anything that was passed over
+  function walkNotes(r, want, word) {
+    const w = [];
+    if (r.note) w.push(r.note);
+    if (r.out.length < want) w.push(r.out.length ? `only ${r.out.length} more ${r.brand} options could be ${word} - all of them were` : `no ${r.brand} option was left to be ${word}`);
+    if (r.problems.length) w.push(`${r.problems.length} option(s) passed over: ${r.problems.slice(0, 4).map((p) => `${p.code} (${p.skip})`).join("; ")}`);
+    const min = r.out.filter((x) => x.note); if (min.length) w.push(`${min.length} option(s): ${min.slice(0, 3).map((x) => `${x.code} ${x.note}`).join("; ")}`);
+    const odd = r.out.filter((x) => x.odd != null); if (odd.length) w.push(`${odd.length} option(s) show other pieces than typed: ${odd.slice(0, 4).map((x) => `${x.code} ${x.odd} instead of ${x.pcs}`).join("; ")}`);
+    return w;
+  }
+  const listed = (codes) => codes.slice(0, 12).join(", ") + (codes.length > 12 ? ` ... and ${codes.length - 12} more` : "");
+  async function rateById(b) {
+    st.walk.rated = st.rated ||= {};
+    const r = await d.rateMany({ brand: b.brand, options: b.options }, st.walk, say);
+    if (!r.out.length) throw new StepFailed(`no option could be rated${r.problems.length ? `: ${r.problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}` : ""}`);
+    const by = {}; r.out.forEach((x) => { by[x.grade] = (by[x.grade] || 0) + 1; });
+    const w = walkNotes(r, b.options, "rated");
+    return { rated: r.out.length, grades: by, ...(w.length ? { warning: true } : {}), note: `${r.out.length} ${r.brand} options rated · ` + Object.entries(by).map(([g, c]) => `${g}: ${c}`).join(", ") + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
+  }
+  async function rtbBookById(b) {
+    const conf = st.rtbConf || {}; if (!Object.keys(conf).length) throw new StepFailed("fill Rating to Qty Conversion first (rtb_config in this test)");
+    const brand = Object.keys(conf)[0].split("|")[0];
+    st.walk.rtb = st.rtbBooked ||= {};
+    const r = await d.rtbMany({ brand, options: b.options, sets: b.sets }, conf, st.walk, say);
+    const pcs = r.out.reduce((a, x) => a + x.pcs, 0), got = r.out.length;
+    st.expected += pcs; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.options += got; st.bookedOpts = (st.bookedOpts || 0) + got;
+    if (!got) throw new StepFailed(`no option could be booked by grade${r.problems.length ? `: ${r.problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}` : ""}`);
+    const cats = {}; r.out.forEach((x) => { const c = st.rtbBooked[x.code]?.category || "?"; cats[c] = (cats[c] || 0) + 1; });
+    const w = walkNotes(r, b.options, "booked");
+    return { booked: got, pcs, ...(w.length ? { warning: true } : {}), note: `${got} options booked by grade · ${pcs} pcs · ` + Object.entries(cats).map(([c, k]) => `${c}: ${k}`).join(", ") + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
+  }
+  async function bookById(b) {
+    const r = await d.bookMany({ brand: b.brand, options: b.options, sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, st.walk, say);
+    try { globalThis.__lastBook = r; } catch { /* */ }
+    const got = r.out.length, pcs = r.out.reduce((a, x) => a + (x.odd ?? x.pcs), 0);
+    st.expected += pcs; st.options += got; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.bookedOpts = (st.bookedOpts || 0) + got;
+    if (!got && r.problems.length) throw new StepFailed(`no ${r.brand} option could be booked: ${r.problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`);
+    const w = walkNotes(r, b.options, "booked");
+    return { brand: r.brand, booked: got, pcs, options: r.out.map((x) => x.code), ...(w.length ? { warning: true } : {}),
+      note: `${r.brand}: ${got} option(s), ${pcs} pcs · ${listed(r.out.map((x) => x.code))}` + (r.skipped.length ? ` · ${r.skipped.length} already in the cart were passed over` : "") + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
+  }
+
   async function rate(b) {
+    if (byId()) return rateById(b);
     st.rated ||= {};
     let n = 0;
     const got = await eachTile(b.brand, b.options, async () => {
@@ -989,6 +1028,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   // book by grade: tap a grade (the sizes fill from the conversion table), set the sets, Add to cart.
   // An option of a category that is not in the table (Total stays 0) is closed and another one is taken.
   async function rtbBook(b) {
+    if (byId()) return rtbBookById(b);
     const conf = st.rtbConf || {}; if (!Object.keys(conf).length) throw new StepFailed("fill Rating to Qty Conversion first (rtb_config in this test)");
     const brand = Object.keys(conf)[0].split("|")[0];
     st.rtbBooked ||= {}; let n = 0, pcs = 0;
@@ -1040,6 +1080,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
 
   async function book(b) {
+    if (byId()) return bookById(b);
     const brand = await d.openBrand(b.brand);
     const seen = (st.tried[brand] ||= new Set());   // option codes already handled in this test
     let booked = 0, pcs = 0, scrolls = 0, idx = 0, idle = 0;
@@ -1139,19 +1180,41 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         (problems.list.length ? ` · ⚠ ${problems.list.length} option(s) skipped and replaced by others: ${problems.list.slice(0, 4).join("; ")}` : "") };
   }
 
+  // ---- a retailer the test can work with: the one it names, or a new one when that is not possible on this portal ----
+  const plan = retailerPlan(steps);
+  let stepNo = 0;                                                  // the step being run (what follows decides what is needed)
+  async function standIn(why) {
+    const need = plan(stepNo), r = await portalAdmin("create_retailer", { type: need.type, name: retailerName(env.caseName) });
+    switchTo(r);
+    if (!qr.code) { qr.code = r.code; qr.pw = r.password; }          // it is this run's login retailer from now on
+    facts.portal_before = { listed: false, quantity: 0, retailer: r.code, created: true }; facts.qty_before = { items: 0, units: 0, lines: [] };
+    let did = "";
+    if (need.openPortal) {
+      // an Open Portal retailer = a submitted venue order, opened again by the ASM
+      say(`preparing ${r.code}: venue order, then Open Portal`);
+      await d.login(who.code, who.pw); st.op = false; await book({ brand: "Men", options: 2, sizes: 1, pcs: 1, sets: 1 });
+      await d.confirmOrder(say); await d.logoutAfterSubmit();
+      Object.assign(st, { expected: 0, options: 0, bookedPcs: 0, bookedOpts: 0, loggedIn: false, walk: {}, tried: {} });
+      await portalAdmin("open_portal", { retailer: r.code }); did = ", booked and submitted a venue order and made it Open Portal";
+    }
+    return `⚠ ${why} - created ${need.type} retailer ${r.code}${did}, and the test uses that one`;
+  }
+
   async function doLogin(added) {
+    let made = ""; if (!who.code) made = (await standIn("no login retailer is set for this portal")) + " · ";
     const shown = await d.login(who.code, who.pw);
     const t = await d.cartTotals();
     st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0;
     st.op = !!d.find("CONFIRM ORDER");
-    return { who: shown, retailer: who.code, cart: t.qty, ...(added ? { warning: true } : {}),
-      note: (added ? "⚠ the test has no Log in step here - logged in first · " : "") + `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
+    return { who: shown, retailer: who.code, cart: t.qty, ...(added || made ? { warning: true } : {}),
+      note: made + (added ? "⚠ the test has no Log in step here - logged in first · " : "") + `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
   const IN_APP = new Set(["empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
+    stepNo = steps.indexOf(b);
     if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
     switch (b.type) {
       case "login": await step(name, doLogin); break;
@@ -1197,9 +1260,11 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         const t0 = { v: null };
         await step(name, async () => {
           const t = await d.cartTotals(); t0.v = t;
-          const r = await d.confirmOrder();
+          const r = await d.confirmOrder(say);
           st.lastQty = t.qty; st.submitted = { code: who.code, qty: t.qty, op: st.op };
-          return { cart_qty: t.qty, amount: t.amount, note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${t.qty} pcs` };
+          const w = r.notes || [];
+          return { cart_qty: t.qty, amount: t.amount, ...(w.length ? { warning: true } : {}),
+            note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${t.qty} pcs${r.seconds != null ? ` · the app took ${r.seconds}s` : ""}` + (w.length ? ` · ⚠ on the way: ${w.join(" · ")} - pressed again, then it went through` : "") };
         });
         if (b.type === "confirm") await step(second, () => d.logoutAfterSubmit());
         else await d.logoutAfterSubmit();
@@ -1209,7 +1274,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         // delete every option in the cart (cart -> trash per option) and prove it: the cart itself must read 0
         let t = await d.cartTotals(), removed = 0, pcs = 0;
         for (let round = 0; round < 3 && t.qty > 0; round++) {
-          const r = await d.removeOptions(0, "Any"); removed += r.removed; pcs += r.pcs;
+          const r = await d.removeOptions(0, "Any", say); removed += r.removed; pcs += r.pcs;
           await d.sleep(800); t = await d.cartTotals();
         }
         if (t.qty > 0) throw new StepFailed(`the cart still shows ${t.qty} pcs in ${t.options} option(s) after deleting ${removed}`);
@@ -1218,9 +1283,15 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "remove": await step(name, async () => {
         const want = +b.count || 0;
-        const r = await d.removeOptions(want, b.brand || "Any");
-        if (want && r.removed < want) throw new StepFailed(`removed only ${r.removed} of ${want} options (the cart ran out or the trash icon stopped responding)`);
+        const r = await d.removeOptions(want, b.brand || "Any", say);
         st.expected -= r.pcs; st.options -= r.removed;
+        // fewer in the cart than asked for: all of them are gone, which is said; options still listed would be a failure
+        if (!r.removed || (want && r.removed < want)) {
+          const left = (await d.cartTotals()).brands || [], w = String(b.brand || "Any").toLowerCase();
+          const same = left.filter((x) => w === "any" || x.name.toLowerCase().startsWith(w) || (w === "collection" && !/^(mens?|womens?)/i.test(x.name))).reduce((a, x) => a + x.options, 0);
+          if (same > 0) throw new StepFailed(`removed ${r.removed} of ${want || "all"} options, ${same} are still in the cart`);
+          return { removed: r.removed, pcs: r.pcs, warning: true, note: r.removed ? `⚠ the cart had only ${r.removed} ${w === "any" ? "" : b.brand + " "}option(s), not ${want}: deleted all of them (${r.pcs} pcs)` : `⚠ there was nothing to delete - no ${w === "any" ? "" : b.brand + " "}option in the cart` };
+        }
         return { removed: r.removed, pcs: r.pcs, note: `removed ${r.removed} option(s), ${r.pcs} pcs (cart → trash per option)${r.options.length ? " · " + r.options.slice(0, 5).join(", ") + (r.options.length > 5 ? "…" : "") : ""}` };
       }); break;
       case "app_report": await step(name, async () => {
@@ -1240,8 +1311,19 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
       case "sync": await step(name, async () => { await d.sleep(60000); return "waited 60s for the app's own sync"; }); break;
       case "use_retailer": await step(name, async () => {
-        if (!b.code || b.code === qr.code) { switchTo({ code: qr.code, password: qr.pw }); return { retailer: qr.code, note: `Back to the QR retailer ${qr.code}` }; }
-        const r = await portalAdmin("find_retailer", { query: b.code });
+        const need = plan(stepNo), portal = window.__qPortal === "qa" ? "QA" : "debug";
+        const opOk = async (c) => !need.openPortal || (await portalAdmin("order_status", { retailer: c }).catch(() => ({}))).status === 2;
+        if (!b.code || b.code === qr.code) {
+          if (!qr.code) return { warning: true, note: await standIn("no login retailer is set for this portal"), retailer: who.code };
+          switchTo({ code: qr.code, password: qr.pw });
+          if (!(await opOk(qr.code))) return { warning: true, note: await standIn(`the login retailer ${qr.code} is not Open Portal on ${portal}, which this test needs`), retailer: who.code };
+          return { retailer: qr.code, note: `the login retailer ${qr.code}` };
+        }
+        let r = null;
+        try { r = await portalAdmin("find_retailer", { query: b.code }); }
+        catch (e) { if (!/no retailer|not found|does not exist/i.test(e.message)) throw e; }
+        if (!r) return { warning: true, note: await standIn(`retailer ${b.code} does not exist on the ${portal} portal`), retailer: who.code };
+        if (!(await opOk(r.code))) return { warning: true, note: await standIn(`retailer ${r.code} is not Open Portal on ${portal}, which this test needs`), retailer: who.code };
         switchTo(r);
         facts.portal_before = env.portalLive ? await env.portalLive(r.code).catch(() => null) : null;
         facts.qty_before = null;

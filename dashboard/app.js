@@ -7,6 +7,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import jsQR from "https://esm.sh/jsqr@1.4.0";
 import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, stepNames, runCustom } from "./sim.js";
 import { realDriver, runReal } from "./realapp.js";
+import { idDriver } from "./realid.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
@@ -534,29 +535,39 @@ async function portalLive(code) {
   return j;
 }
 
-async function runTests(override) {
+// the login retailer with its password (looked up by code, never typed or shown). None set, or a code this portal does not
+// have, is no reason to stop: a new Booking retailer is created for it (kept as this portal's login retailer when none was set)
+async function loginRetailer(code, cases) {
+  const none = { id: null, retailer_code: "", password: "", server_url: portalUrl(), note: "" };
+  const ask = async (action, body) => {
+    for (let i = 0; ; i++) {
+      const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: S.portal }) }).then((x) => x.json()).catch((e) => ({ error: "the portal did not answer: " + (e.message || e) }));
+      if (!r.error) return r;
+      if (i >= 2 || /no retailer|not found/i.test(r.error)) throw new Error(r.error);
+      await wsleep(2500);
+    }
+  };
+  if (code) {
+    try { const r = await ask("find_retailer", { query: code }); return { ...none, retailer_code: r.code, password: r.password }; }
+    catch (e) { if (!/no retailer|not found/i.test(e.message || "")) throw e; }
+  }
+  // tests made of steps create their own when they need one; the built-in ones need it before they start
+  if (cases.every((c) => c.steps)) return { ...none, note: code ? `The login retailer ${code} does not exist on the ${S.portal.toUpperCase()} portal` : "" };
+  const r = await ask("create_retailer", { type: "Booking", name: "Claude Login Test" });
+  if (!code) setDefaultRetailer(r.code);
+  return { ...none, retailer_code: r.code, password: r.password, note: code ? `The login retailer ${code} does not exist on the ${S.portal.toUpperCase()} portal - created ${r.code} for this run` : `No login retailer was set for the ${S.portal.toUpperCase()} portal - created ${r.code} and set it` };
+}
+
+async function runTests(override, opts = {}) {
   if (S.local.running) return;
   setPortalCookie(S.portal);
   const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   if (!cases.length) return;
-  // the login retailer: its password comes from the portal by code (never typed or shown)
-  const code = defaultRetailer();
-  let q = { id: null, retailer_code: "", password: "", server_url: portalUrl() };
-  const picksOwn = (c) => { const t = (c.steps || [])[0]?.type; return t === "create_retailer" || (t === "use_retailer" && (c.steps[0].code || "").trim()); };
-  if (code) {
-    S.busy = true; renderRunbar();
-    try {
-      const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "find_retailer", query: code, portal: S.portal }) }).then((x) => x.json());
-      if (r.error) throw new Error(r.error);
-      q = { id: null, retailer_code: r.code, password: r.password, server_url: portalUrl() };
-    } catch (e) {
-      S.busy = false;
-      if (!cases.every(picksOwn)) { S.error = `Login retailer ${code} on ${S.portal.toUpperCase()}: ${e.message || e}`; return renderRunbar(); }
-    }
-    S.busy = false;
-  } else if (!cases.every(picksOwn)) {
-    S.error = `Set the login retailer for the ${S.portal.toUpperCase()} portal, or start the test with "Create a retailer" / "Use another retailer".`; return renderRunbar();
-  }
+  let q;
+  S.busy = true; S.error = ""; renderRunbar();
+  try { q = await loginRetailer(opts.retailer != null ? opts.retailer : defaultRetailer(), cases); }
+  catch (e) { S.busy = false; S.error = `Login retailer on ${S.portal.toUpperCase()}: ${e.message || e}`; return renderRunbar(); }
+  S.busy = false;
   S.error = ""; S.local.running = true; window.__qTesting = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
   const appVersion = "810010";   // 8.10.010 - the version the app reports at login (both portals accept it)
@@ -587,7 +598,7 @@ async function runOne(c, batch, q, appVersion) {
   await loadRuns(); renderRuns(); await refreshRun(true);
   const save = (patch) => sb.from("test_runs").update(patch).eq("run_id", id);
 
-  const notes = [];
+  const notes = q.note ? [q.note] : [];
   // portal first: the API check logs in as the retailer, which the portal then shows as "relogged"
   if (q.retailer_code) {
     try { await save({ portal_before: await portalLive(q.retailer_code) }); } catch (e) { notes.push("Real portal (before): " + e.message); }
@@ -595,10 +606,18 @@ async function runOne(c, batch, q, appVersion) {
   }
 
   const real = S.phoneMode === "real";
-  const d = real ? realDriver(S.frame) : driver(S.frame, { appVersion });
+  const d = real ? idDriver(S.frame, realDriver(S.frame)) : driver(S.frame, { appVersion });
+  window.__drv = d;
+  // "42 of 100 options booked" under the running step (on screen at once, for other viewers every 5 seconds)
+  let said = 0, stepNow = "";
+  const progress = (t) => {
+    const msg = `${stepNow}… ${t}`;
+    if (S.run && S.run.run_id === id) { S.run.message = msg; const el = $("#liveBottom .now b"); if (el) el.textContent = msg; }
+    if (Date.now() - said > 5000) { said = Date.now(); save({ message: msg }).then(() => {}, () => {}); }
+  };
   const steps = []; const facts = {};
   const step = async (name, fn) => {
-    const idx = steps.length, s0 = Date.now();
+    const idx = steps.length, s0 = Date.now(); stepNow = name;
     if (!real) patchLogout(S.frame.contentWindow);
     await save({ current_step_index: idx, current_step_name: name, message: name + "…" });
     refreshRun();
@@ -618,9 +637,9 @@ async function runOne(c, batch, q, appVersion) {
     await d.load(); fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
-      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name });
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress });
     } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
-      portalLive, caseName: c.name,
+      portalLive, caseName: c.name, progress,
       upload: async (name, b64, type) => {
         const path = `reports/${id}/${Date.now()}_${String(name).replace(/[^\w.-]+/g, "_")}`;
         const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
@@ -716,13 +735,12 @@ window.qSuite = async (list) => {
     if (t.portal && t.portal !== S.portal) { setPortal(t.portal); await wsleep(1500); }
     const want = t.mode === "real" ? "real" : "sim";
     if (S.phoneMode !== want) { setPhoneMode(want); await wsleep(2500); }
-    if (t.retailer != null) { setDefaultRetailer(t.retailer); renderCards(); renderRunbar(); }
     const steps = t.key ? null : normalizeSteps(t.steps || []);
     const c = t.key ? S.cases.find((x) => x.key === t.key) : { key: "draft", name: "Suite: " + t.name, description: "", steps, step_names: stepNames(steps) };
     st.now = `${t.mode} · ${t.portal} · ${c ? c.name : t.key}`;
     if (!c) { st.results.push(`${st.now}: no such test`); st.done++; continue; }
     const before = S.local.runId;
-    try { await runTests([c]); } catch (e) { st.results.push(`${st.now}: ${e.message}`); }
+    try { await runTests([c], t.retailer != null ? { retailer: t.retailer } : {}); } catch (e) { st.results.push(`${st.now}: ${e.message}`); }
     const id = S.local.runId !== before ? S.local.runId : null;
     const { data } = id ? await sb.from("test_runs").select("status,message,duration_seconds").eq("run_id", id).single() : { data: null };
     st.results.push(`${st.now}: ${data ? `${data.status} ${data.duration_seconds}s ${data.status === "failed" ? data.message : ""}` : "did not start: " + (S.error || "")}`);
