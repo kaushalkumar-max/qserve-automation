@@ -658,18 +658,22 @@ export function idDriver(frame, old) {
   const closeSheet = async () => { if (read().route.kind === "sheet") { await goBack(); await soon((s) => s.route.kind !== "sheet", 1500); } };
   async function searchBrand(want) {
     const B = await openBrand(want), box = (s) => s.inputs((n) => /search/i.test(n.label))[0] || null;
-    const code = (await openTileAt(0, B.total))?.code; if (!code) throw new StepFailed(`no ${B.name} product to search for`);
-    await closeSheet(); await toGrid();
     if (!box(read())) throw new StepFailed("the brand page has no search box");
-    const before = gridOf(read())?.count || 0;
-    q().setText(box(read()).id, code); await wsleep(900); await rest(2000);
-    const g = gridOf(read()); if (!g) throw new StepFailed(`searching ${code} shows no product`);
-    const found = (await openTileAt(0, g.count))?.code; await closeSheet(); await toGrid();
-    if (!found || !found.toLowerCase().includes(code.toLowerCase())) throw new StepFailed(`searching ${code} opened ${found || "nothing"}`);
-    q().setText(box(read()).id, ""); await soon((s) => (gridOf(s)?.count || 0) >= Math.min(before, 10), 5000);
+    // the box finds what a tile says: the product's name (normal booking) or its option code (Open Portal)
+    const named = (s, li, i) => (s.item(li, i).find((n) => n.kind === "text" && /[A-Za-z]/.test(n.label) && !/^MS?RP\b/i.test(n.label)) || {}).label || "";
+    let t = await tile(3, B.total); if (!t.n) t = await tile(0, B.total);
+    const term = t.n ? named(read(), t.li, t.i).trim() : ""; if (!term) throw new StepFailed(`no ${B.name} product to search for`);
+    const before = gridOf(read())?.count || 0, has = (x) => x.toLowerCase().includes(term.toLowerCase());
+    q().setText(box(read()).id, term);
+    const g = await soon((s) => { const y = gridOf(s); return y && y.first === 0 && has(named(s, y.i, 0)) && (y.count !== before || y.count >= B.total) ? y : null; }, 10000);
+    if (!g) throw new StepFailed(`searching "${term}" shows ${gridOf(read()) ? "other products" : "no product"}`);
+    await rest(1000);
+    const s = read(), y = gridOf(s), names = []; for (let i = Math.max(0, y.first); i <= y.last; i++) { const n = named(s, y.i, i); if (n) names.push(n); }
+    const wrong = names.filter((n) => !has(n)); if (wrong.length) throw new StepFailed(`searching "${term}" also shows ${wrong.slice(0, 3).join(", ")}`);
+    q().setText(box(read()).id, ""); await soon((x) => (gridOf(x)?.count || 0) >= Math.min(before, 10), 8000);
     const after = gridOf(read())?.count || 0; if (after < Math.min(before, 10)) throw new StepFailed("clearing the search did not bring the products back");
     await toTabs();
-    return { term: code, results: g.count, note: `searched ${code}: ${g.count} product(s) shown, the first one is it · cleared: the products are back` };
+    return { term, results: y.count, note: `searched "${term}": ${y.count} product(s), all match · cleared: the products are back` };
   }
   async function filterBrand(want) {
     const B = await openBrand(want), brandOf = [];
