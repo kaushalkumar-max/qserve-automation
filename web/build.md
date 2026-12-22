@@ -20,6 +20,7 @@
   - accessibility layer kept on for the test driver: yes
   - test bridge (qtest: read / press the app's widgets, idle, animation speed): yes
   - background sync held during a dashboard test: yes · status bar safe area: yes
+  - safe area at the app root: 1 runApp (lib/main.dart) · MaterialApp count 2
   - saved orders keep only stored fields (delete / edit of server orders works as on the phone): 7 place(s)
   - app version: 8.10.010+810010 (source code version 8.10.002+810002)
   - web/index.html: timers and frames keep running in a background tab
@@ -31,4 +32,4 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-m0pj79eli-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-foxdeehex-kaushalkumar-max.vercel.app · dashboard /app
