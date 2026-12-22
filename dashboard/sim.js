@@ -267,12 +267,12 @@ export function driver(frame, { appVersion = "" } = {}) {
   async function emptyCart() {
     if ((await cartTotals()).qty === 0) return "cart already empty";
     const W = frame.contentWindow; let removed = 0;
+    // every line is marked deleted the way its trash icon does it; the page is saved and redrawn once, with the last one
+    // (redrawing hundreds of lines after every single one took minutes)
     try {
-      for (const it of (typeof W.activeCart === "function" ? W.activeCart() : [])) {
-        if (it.Deleted || it.deleted) continue;
-        const code = it.Option ?? it.option ?? it.code ?? it.OptionCode;
-        if (code) { W.removeFromCart(code); removed++; }
-      }
+      const live = (typeof W.activeCart === "function" ? W.activeCart() : []).filter((c) => !c.deleted && !c.Deleted), last = live[live.length - 1];
+      for (const it of live) if (it !== last && it.option != null) { it.deleted = true; it.dirty = true; removed++; }
+      if (last) { W.removeFromCart(last.option ?? last.Option ?? last.code); removed++; }
     } catch { /* fall back to the Remove buttons */ }
     await sleep(800);
     for (let i = 0; i < 20; i++) {

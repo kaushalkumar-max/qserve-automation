@@ -35,7 +35,7 @@ const portalHost = () => portalUrl().replace(/^https?:\/\//, "");
 const S = {
   cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
-  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "sim", shotView: null, shotCache: new Map(), useBuildVersion: false,
+  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "sim", appVersion: "8.10.010", shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [], portal: getPortal(),
   bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: true, err: "", keepDraft: false },
 };
@@ -165,7 +165,7 @@ function renderRunner() {
   const el = $("#runnerPill"); if (!el) return;
   const busy = S.local.running;
   el.innerHTML = `<span class="dot ${busy ? "on" : S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
-    : S.phoneMode === "real" ? `Real app 8.10 · ${S.portal.toUpperCase()} portal · tests run in this browser` : S.simReady ? `Simulator ready · ${S.portal.toUpperCase()} portal · runs in this browser` : "Loading simulator…"}`;
+    : S.phoneMode !== "real" && !S.simReady ? "Loading simulator…" : `QServe ${S.appVersion} · ${S.phoneMode === "real" ? "Real app" : "Simulator"} · ${S.portal === "qa" ? "QA" : "Debug"} portal`}`;
 }
 
 function renderCards() {
@@ -257,13 +257,15 @@ function ensureLiveShell() {
   if (!el.dataset.built) {
     el.dataset.built = "1";
     el.innerHTML = `<div id="liveTop"></div>
-      <div class="phone-mode" id="phoneMode">
-        <button class="on" data-mode="sim" title="The simulator (my rebuild of the app screens)">Simulator</button>
-        <button data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps">Real app <span id="realVer"></span></button>
-      </div>
-      <div class="phone-mode portal-mode" id="portalMode" title="Which QArt portal the tests use: retailers, products, orders and the admin checks all come from it">
-        <button data-portal="debug" class="${S.portal === "debug" ? "on" : ""}">Debug portal</button>
-        <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA portal</button>
+      <div class="modes">
+        <div class="phone-mode" id="phoneMode">
+          <button class="${S.phoneMode === "real" ? "" : "on"}" data-mode="sim" title="The QArt app simulator page - fast">Simulator</button>
+          <button class="${S.phoneMode === "real" ? "on" : ""}" data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps">Real app</button>
+        </div>
+        <div class="phone-mode portal-mode" id="portalMode" title="Which QArt portal the tests use: retailers, products, orders and the admin checks all come from it">
+          <button data-portal="debug" class="${S.portal === "debug" ? "on" : ""}">Debug</button>
+          <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA</button>
+        </div>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <i class="pbtn pb1"></i><i class="pbtn pb2"></i><i class="pbtn pb3"></i><i class="pbtn pb4"></i>
@@ -288,7 +290,7 @@ function ensureLiveShell() {
     tick(); setInterval(tick, 20000);
     // Simulator / real app switch (a test run always loads the simulator again: sim.js load())
     fetch("/app/qserve-build.json", { cache: "no-store" }).then((r) => r.ok ? r.json() : null).then((b) => {
-      if (b && $("#realVer")) { $("#realVer").textContent = String(b.app || "").split("+")[0]; $("#realVer").title = `${b.branch} @ ${b.commit} · built ${b.built}`; }
+      const v = b && String(b.app || "").split("+")[0]; if (v) { S.appVersion = v; $('#phoneMode [data-mode="real"]').title += ` · ${b.branch} @ ${b.commit} · built ${b.built}`; renderRunner(); renderLive(); }
     }).catch(() => {});
     $("#portalMode").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-portal]"); if (!b) return;
@@ -398,7 +400,7 @@ function renderLive() {
   }
   if (!r) {
     $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live phone</div><span class="badge b-idle">ready</span></div>
-      <div style="font-weight:600;margin-bottom:10px">QArt App Simulator · ${esc(portalHost())}</div>`;
+      <div class="live-t">QServe ${esc(S.appVersion)} <span>${S.phoneMode === "real" ? "Real app" : "Simulator"} · ${esc(portalHost())}</span></div>`;
     $("#liveBottom").innerHTML = `<div class="now">Pick a test case and press Run - the test plays on this phone.</div>`;
     return;
   }
@@ -415,7 +417,7 @@ function renderLive() {
       ${!running && !S.local.running ? `<button class="linkbtn" data-act="idle">Back to live</button>` : ""}
       <span class="badge b-${esc(r.status)}">${esc(r.status)}</span></div>
     ${batch.length > 1 ? `<div class="batch">${batch.map((x, i) => `<button class="${x.run_id === r.run_id ? "sel" : ""}" data-run="${x.run_id}">${i + 1}. ${esc(x.test_case_key)} · ${esc(x.status)}</button>`).join("")}</div>` : ""}
-    <div style="font-weight:600;margin-bottom:10px">${esc(title)}</div>`;
+    <div class="live-t">${esc(title)}</div>`;
   $("#liveBottom").innerHTML = `
     <div class="now">${running ? `<b>${esc(r.message || "")}</b>` : esc(r.message || "")}</div>
     <div class="bar ${!running ? (r.passed ? "done" : "bad") : ""}"><i style="width:${running ? pct : 100}%"></i></div>

@@ -191,3 +191,18 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 /* the phone always fits the window height (the live panel is sticky) */
 .phone { --pw: min(300px, calc((100vh - 250px) / 2.11)); width: var(--pw); height: calc(var(--pw) * 2.11); }
 @media (max-width: 1400px) { .phone { --pw: min(280px, calc((100vh - 250px) / 2.11)); } }
+
+/* status bar: every part scales with the phone, so nothing touches the island on a small screen */
+.phone .sb-i { gap: calc(var(--pw) * .014); }
+.phone .sb-i svg { width: calc(var(--pw) * .05); height: auto; }
+.phone .batt { width: calc(var(--pw) * .068); height: calc(var(--pw) * .034); border-width: max(.8px, calc(var(--pw) * .004)); border-radius: calc(var(--pw) * .0115); box-sizing: border-box; padding: max(.6px, calc(var(--pw) * .0032)); }
+.phone .batt::after { right: calc(var(--pw) * -.0118); top: 28%; width: calc(var(--pw) * .0052); height: 44%; }
+.phone .batt i { border-radius: calc(var(--pw) * .005); }
+/* the two switches share one line, which leaves the phone more height */
+.modes { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; margin: 0 0 14px; }
+.modes .phone-mode { width: auto; max-width: none; margin: 0; }
+.modes .phone-mode button { padding: 6px 4px; font-size: 12.5px; white-space: nowrap; }
+.live-t { font-weight: 600; margin-bottom: 12px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.live-t span { font-weight: 400; color: var(--muted); }
+.phone { --pw: min(300px, calc((100vh - 222px) / 2.11)); }
+@media (max-width: 1400px) { .phone { --pw: min(285px, calc((100vh - 222px) / 2.11)); } }
