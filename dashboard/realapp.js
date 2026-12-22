@@ -26,6 +26,7 @@ export function realDriver(frame) {
   // ---- the web test build's bridge (lib/qtest_bridge.dart + window.qtest): when present, taps run the widget's own
   // handler, typing goes straight into the box's controller, values are read from the app, and short waits end as
   // soon as the app is idle. Without it (older builds) everything falls back to the accessibility layer.
+  const T = () => { try { return Math.max(0, +(Win().parent.__qTop) || 0); } catch { return 0; } };   // status bar (safe area) height
   const QB = () => { try { const q = Win()?.qtest; return q && q.ready() ? q : null; } catch { return null; } };
   let bridgeSpeed = false;
   const inside = (n, x, y) => x >= n.x - 1 && x <= n.x + n.w + 1 && y >= n.y - 1 && y <= n.y + n.h + 1;
@@ -100,14 +101,14 @@ export function realDriver(frame) {
   async function reveal(e) {
     if (!e || !e.isConnected) return e;
     const vh = H(), r0 = box(e);
-    if (r0.top >= 40 && r0.bottom <= vh - 10) return e;
+    if (r0.top >= 40 + T() && r0.bottom <= vh - 10) return e;
     for (let p = e.parentElement; p && p.tagName; p = p.parentElement) {
       if (p.scrollHeight > p.clientHeight + 4) {
         const pr = p.getBoundingClientRect();
         p.scrollTop += (r0.top + r0.height / 2) - (Math.max(pr.top, 0) + Math.min(pr.height, vh) / 2);
         p.dispatchEvent(new (Win().Event)("scroll"));
         await sleep(350);
-        const r1 = box(e); if (r1.top >= 40 && r1.bottom <= vh - 10) return e;
+        const r1 = box(e); if (r1.top >= 40 + T() && r1.bottom <= vh - 10) return e;
       }
     }
     // fallback: drag the screen with a finger
@@ -145,9 +146,9 @@ export function realDriver(frame) {
   const back = async () => {
     try {
       const dis = find("Dismiss"); if (dis) { dis.click(); await sleep(900); return true; }
-      const b = tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 24 && q.top <= 24 && q.right >= 16 && q.bottom >= 16 && q.width <= 80; })
+      const b = tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 24 && q.top <= 24 + T() && q.right >= 16 && q.bottom >= 16 + T() && q.width <= 80; })
         .sort((x, y) => box(x).width * box(x).height - box(y).width * box(y).height)[0];
-      if (b) b.click(); else tapAt(20, 20);
+      if (b) b.click(); else tapAt(20, 28 + T());
     } catch { return false; }
     await sleep(1200); return true;
   };
@@ -170,7 +171,7 @@ export function realDriver(frame) {
         if (!after || String(after.value) === String(value)) return;
       }
     }
-    { const r = box(input); if (r.top < 40 || r.bottom > H() - 10) await reveal(input); }
+    { const r = box(input); if (r.top < 40 + T() || r.bottom > H() - 10) await reveal(input); }
     // Flutter either edits in the focused accessibility input itself, or opens its own hidden editing box
     // (the app needs ~1.5 s after focus to connect its keyboard; a value set earlier is dropped when focus moves on)
     // A real tap gesture on the app surface focuses the field the way a finger does (a DOM focus alone is not enough).
@@ -385,7 +386,7 @@ export function realDriver(frame) {
   const tileLabel = (e) => [...e.querySelectorAll("flt-semantics")].find((c) => / \d+(\.\d+)?$/.test(label(c)) && !/^Add to cart$/i.test(label(c)));
   // (a product's own page - "N Options (Tap to book)" - is not the grid, even though its picture has a price too)
   const productTiles = () => (find(/Options \(Tap to book\)/) || sheetOpen()) ? [] : tappables().filter((e) => (!label(e) || /M(?:S)?RP:?\s*[\d.]+$/i.test(label(e)) || /^[\w-]+$/.test(label(e))) && (tileLabel(e) || /M(?:S)?RP:?\s*[\d.]+$/i.test(label(e))))
-    .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 && box(e).top < H() - 40)
+    .filter((e) => box(e).height > 80 && box(e).width > 80 && box(e).top >= 60 + T() && box(e).top < H() - 40)
     .sort((a, b) => box(a).top - box(b).top || box(a).left - box(b).left);
   const tileName = (e) => label(tileLabel(e) || e);  // 8.09 "NAME 75" · 8.10 "CODE MRP: 75"
   // a tile's identity for "already opened": names repeat (8.09 shows "NAME PRICE", and many products share a name), so
@@ -589,7 +590,7 @@ export function realDriver(frame) {
   }
 
   // the top-left back arrow of a pushed page, if there is one
-  const backButton = () => tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 20 && q.right >= 20 && q.top <= 20 && q.bottom >= 20; })
+  const backButton = () => tappables().filter((e) => { const q = box(e); return q.width > 0 && q.left <= 20 && q.right >= 20 && q.top <= 20 + T() && q.bottom >= 20 + T(); })
     .sort((x, y) => box(x).width * box(x).height - box(y).width * box(y).height)[0] || null;
   // back to the product grid from a booking card or a product's own page - each step confirmed
   // a confirmation the app shows when a sheet with typed values is closed ("Do you still want to continue?" Yes/No):
@@ -628,7 +629,7 @@ export function realDriver(frame) {
     return null;
   }
   /* ---------- cart: delete options (Detailed Brand Report: trash button per row, checked by the "N Option" count) ---------- */
-  const backArrow = () => tappables().filter((e) => { const q = box(e); return q.top <= 8 && q.left <= 8 && q.width <= 64; })[0] || null;
+  const backArrow = () => tappables().filter((e) => { const q = box(e); return q.top <= 8 + T() && q.bottom > T() && q.left <= 8 && q.width <= 64; })[0] || null;
   async function goBackOnce() { const b = backArrow(); if (b) { tapEl(b); await sleep(1200); return true; } return false; }
   // categories in the cart: their name cell + the tappable "options" cell on the same row
   function cartCategoryCells(brand) {
@@ -740,7 +741,7 @@ export function realDriver(frame) {
     const re = kind === "Size at Fit" ? /^Size.*Fit/i : /^Size.*Categ/i;
     await openReport(re);
     // the first size row of the first group (or the size asked for)
-    const sizeRows = () => nodes().filter((e) => e.matches("[flt-tappable]") && label(e) && !/^\d+$/.test(label(e)) && box(e).left < Win().innerWidth * 0.4 && box(e).top > 120);
+    const sizeRows = () => nodes().filter((e) => e.matches("[flt-tappable]") && label(e) && !/^\d+$/.test(label(e)) && box(e).left < Win().innerWidth * 0.4 && box(e).top > 120 + T());
     const row = (size ? sizeRows().find((e) => label(e).trim().toLowerCase() === String(size).trim().toLowerCase()) : null) || sizeRows().sort((a, b) => box(a).top - box(b).top)[0];
     if (!row) throw new StepFailed(`${kind}: no size rows on the report (empty cart?)`);
     const theSize = label(row).trim();
@@ -832,8 +833,8 @@ export function realDriver(frame) {
   }
   async function openDrawer() {
     for (let k = 0; k < 3 && !has("Navigation menu"); k++) {
-      const b = tappables().filter((e) => box(e).top < 120 && box(e).left < 80 && box(e).width > 0 && box(e).width < 70)[0];
-      if (b) b.click(); else tapAt(28, 80);
+      const b = tappables().filter((e) => box(e).top < 120 + T() && box(e).bottom > T() && box(e).left < 80 && box(e).width > 0 && box(e).width < 70)[0];
+      if (b) b.click(); else tapAt(28, 80 + T());
       await sleep(1000);
     }
     if (!has("Navigation menu")) throw new StepFailed("the menu did not open");
