@@ -434,7 +434,7 @@ if os.path.exists(idx):
         report.append("web/index.html: timers and frames keep running in a background tab")
     # every dashboard tab is its own phone: the app's saved settings and logins stay in that tab
     if "__qOwnStore" not in h:
-        h = re.sub(r"<head>", lambda m: "<head>\n<script>\n  // QServe web test build: this tab's phone keeps its own storage (two tabs never mix)\n"
+        h = re.sub(r"<head>", lambda m: "<head>\n<script>\n  // own storage per tab: this tab's phone keeps its own saved settings (two tabs never mix)\n"
             "  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return window.sessionStorage; } }); window.__qOwnStore = true; } catch (e) {}\n</script>", h, count=1)
         report.append("web/index.html: each dashboard tab keeps its own app storage")
     js = """<script>
@@ -596,10 +596,13 @@ if os.path.exists(idx):
   })();
 </script>
 """
-    if "QServe web test build" not in h:
+    if "window.qtest = {" not in h:
         parts = js.split("</script>\n")
         h = h.replace("</head>", parts[1] + "</script>\n" + parts[0] + "</script>\n" + parts[2] + "</script>\n" + "</head>", 1)
         open(idx, "w").write(h)
-    report.append("web/index.html: debug API calls routed to same-origin /api")
+    h2 = open(idx).read()
+    report.append("web/index.html: debug API calls routed to same-origin /api: " + ("yes" if "function pfx()" in h2 else "MISSING") + " · test bridge page part: " + ("yes" if "window.qtest = {" in h2 else "MISSING"))
+    if "function pfx()" not in h2 or "window.qtest = {" not in h2:
+        print("\n".join(report)); sys.exit("web/index.html: the page scripts are missing - not publishing this build")
 
 print("\n".join(report))
