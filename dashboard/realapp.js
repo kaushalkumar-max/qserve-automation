@@ -1204,7 +1204,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     let made = ""; if (!who.code) made = (await standIn("no login retailer is set for this portal")) + " · ";
     const shown = await d.login(who.code, who.pw);
     const t = await d.cartTotals();
-    st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0;
+    st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0; st.deleted = 0; st.edited = 0;
     st.op = !!d.find("CONFIRM ORDER");
     return { who: shown, retailer: who.code, cart: t.qty, ...(added || made ? { warning: true } : {}),
       note: made + (added ? "⚠ the test has no Log in step here - logged in first · " : "") + `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
@@ -1226,9 +1226,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "rtb_portal": await step(name, () => rtbPortal()); break;
       case "check_cart": await step(name, async () => {
         // not a blind compare: re-read once, then test the explanations a person would think of
-        let t = await d.cartTotals();
-        if (t.qty !== st.expected) { await d.sleep(3000); t = await d.cartTotals(); }
-        if (t.qty === st.expected) return { qty: t.qty, options: t.options, amount: t.amount, note: `cart ${t.qty} pcs = ${st.loginCart || 0} at login + ${st.bookedPcs || 0} booked (read from ${t.how})` };
+        let t = await d.cartTotals({ expect: st.expected });
+        for (let i = 0; i < 2 && t.qty !== st.expected; i++) { await d.sleep(2000); await d.tab(0).catch(() => {}); t = await d.cartTotals({ expect: st.expected }); }
+        if (t.qty === st.expected) return { qty: t.qty, options: t.options, amount: t.amount, note: `cart ${t.qty} pcs in ${t.options} option(s) = ${st.loginCart || 0} at login + ${st.bookedPcs || 0} booked${st.deleted ? ` - ${st.deleted} deleted` : ""}${st.edited ? ` ${st.edited > 0 ? "+" : "-"} ${Math.abs(st.edited)} by the size edit` : ""}` };
         const booked = st.bookedPcs || 0, server = st.opBefore;
         const ideas = [
           [server != null && t.qty === server + booked, `the cart holds the open order's ${server} pcs + ${booked} booked = ${t.qty} - the login reading (${st.loginCart}) was taken before the earlier orders had loaded`],
@@ -1259,7 +1259,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "logout": {
         const t0 = { v: null };
         await step(name, async () => {
-          const t = await d.cartTotals(); t0.v = t;
+          const t = await d.cartTotals(byId() ? { expect: st.expected } : {}); t0.v = t;
           const r = await d.confirmOrder(say);
           st.lastQty = t.qty; st.submitted = { code: who.code, qty: t.qty, op: st.op };
           const w = r.notes || [];
@@ -1278,13 +1278,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
           await d.sleep(800); t = await d.cartTotals();
         }
         if (t.qty > 0) throw new StepFailed(`the cart still shows ${t.qty} pcs in ${t.options} option(s) after deleting ${removed}`);
-        st.expected = 0; st.options = 0; st.loginCart = 0; st.bookedPcs = 0;
+        st.expected = 0; st.options = 0; st.loginCart = 0; st.bookedPcs = 0; st.deleted = 0; st.edited = 0;
         return { removed, pcs, note: removed ? `emptied the cart: removed ${removed} option(s), ${pcs} pcs · cart now 0` : "cart already empty" };
       }); break;
       case "remove": await step(name, async () => {
         const want = +b.count || 0;
         const r = await d.removeOptions(want, b.brand || "Any", say);
-        st.expected -= r.pcs; st.options -= r.removed;
+        st.expected -= r.pcs; st.options -= r.removed; st.deleted = (st.deleted || 0) + r.pcs;
         // fewer in the cart than asked for: all of them are gone, which is said; options still listed would be a failure
         if (!r.removed || (want && r.removed < want)) {
           const left = (await d.cartTotals()).brands || [], w = String(b.brand || "Any").toLowerCase();
@@ -1295,6 +1295,16 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         return { removed: r.removed, pcs: r.pcs, note: `removed ${r.removed} option(s), ${r.pcs} pcs (cart → trash per option)${r.options.length ? " · " + r.options.slice(0, 5).join(", ") + (r.options.length > 5 ? "…" : "") : ""}` };
       }); break;
       case "app_report": await step(name, async () => {
+        if (byId()) {
+          // the report must open and its pieces must add up to the cart (reports without a Qty column: rows only)
+          const label = await d.openReport(d.reportName(b.name));
+          let g = await d.reportGroups(), sum = g.every((x) => x.qty != null) ? g.reduce((a, x) => a + x.qty, 0) : null;
+          if (sum != null && sum !== st.expected) { await d.sleep(2000); g = await d.reportGroups(); sum = g.reduce((a, x) => a + (x.qty || 0), 0); }
+          const rows = g.reduce((a, x) => a + x.rows.length, 0); await d.toTabs();
+          if (!rows && st.expected > 0 && /brand|categ|fit|color|mrp|gender/i.test(label)) throw new StepFailed(`${label} opened empty, the cart has ${st.expected} pcs`);
+          const off = sum != null && rows && sum !== st.expected && !/target|qps|must|core|recommend|bestsell|adshoot|mood/i.test(label);
+          return { report: label, rows, qty: sum, ...(off ? { warning: true } : {}), note: `${label}: ${g.length} group(s), ${rows} row(s)` + (sum != null && rows ? (off ? ` · ⚠ its Qty adds up to ${sum} pcs, the cart has ${st.expected}` : sum === st.expected ? ` · Qty ${sum} pcs = cart` : ` · Qty ${sum} pcs`) : "") };
+        }
         const re = /fit/i.test(b.name || "") ? /^Size.*Fit/i : /categ/i.test(b.name || "") ? /^Size.*Categ/i : new RegExp("^" + String(b.name || "Brand").replace(/[^\w ]/g, ".") , "i");
         await d.openReport(re);
         const rows = d.nodes().filter((e) => e.matches("[flt-tappable]") && d.label(e)).length;
@@ -1302,7 +1312,14 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         return { report: b.name, rows, note: `${b.name || "report"} opened · ${rows} row(s)` };
       }); break;
       case "app_edit_size": await step(name, async () => {
-        const r = await d.sizeEdit(b.report || "Size at Category", b.size || "", +b.options || 0, b.value == null ? 1 : +b.value);
+        const r = await d.sizeEdit(b.report || "Size at Category", b.size || "", +b.options || 0, b.value == null ? 1 : +b.value, say);
+        if (r.newQty != null) {
+          // the app's own report before and after; with 1 set (Open Portal) every ticked option must hold exactly the new value
+          const moved = r.newQty - r.oldQty; st.expected += moved; st.edited = (st.edited || 0) + moved;
+          if (st.op && r.newQty !== r.ticked * r.value) throw new StepFailed(`${r.kind}: size ${r.size} set to ${r.value} on ${r.ticked} option(s), but the report shows ${r.newQty} pcs for them, not ${r.ticked * r.value}`);
+          if (r.value > 0 && r.newQty < r.ticked * r.value) throw new StepFailed(`${r.kind}: size ${r.size} set to ${r.value} on ${r.ticked} option(s), but the report shows only ${r.newQty} pcs for them`);
+          return { ...r, delta: moved, note: `${r.kind} · ${r.group}: size ${r.size} set to ${r.value} on ${r.ticked} option(s) · ${r.oldQty} → ${r.newQty} pcs on the report` };
+        }
         // each ticked option now holds the new value in that size (1 set per offer month after the venue)
         const delta = r.ticked * r.value - r.oldQty;
         st.expected += delta;

@@ -241,21 +241,26 @@ export function idDriver(frame, old) {
     }
     return out;
   }
-  async function cartTotals() {
+  // The cart's totals. The page can show its old numbers for a moment after it opens, so a reading counts only when it
+  // stays the same for a while; the number the test expects (expect) is accepted at once and waited for a few seconds.
+  async function cartTotals({ expect = null } = {}) {
     if (!byId()) return old.cartTotals();
     await goTab(4);
     // totals on screen, or a cart that stays without any while the app has nothing left to load = empty
     // (the "Your Cart is Empty" picture has no text)
-    const need = Date.now() - justIn < 20000 ? 3000 : 1300; let quiet = Date.now(); const t0 = Date.now(); let s = read();
+    const need = expect === 0 ? 900 : Date.now() - justIn < 20000 ? 3000 : 1500, t0 = Date.now();
+    let s = read(), last = headQty(s), same = Date.now(), n = 0;
     for (;;) {
-      s = read(); if (headQty(s) != null) break;
-      if (!idle() || s.busy()) quiet = Date.now();
-      if (Date.now() - quiet > need || Date.now() - t0 > 30000) break;
-      if (s.nav().length !== 5) { await goTab(4); }
-      await wsleep(80);
+      await wsleep(70); s = read();
+      if (s.nav().length !== 5) { await goTab(4); same = Date.now(); n = 0; continue; }
+      const v = headQty(s), rest0 = idle() && !s.busy();
+      if (v !== last || !rest0) { if (v !== last) n = 0; last = v; same = Date.now(); } else n++;
+      const quiet = Date.now() - same, all = Date.now() - t0;
+      if (v != null && expect != null && v === expect && n >= 2) break;
+      if (v == null ? quiet > need : quiet > 800 && n >= 6 && (expect == null || v === expect || all > 6000)) break;
+      if (all > 40000) break;
     }
-    if (headQty(s) == null) return { qty: 0, amount: 0, options: 0, empty: true, how: "the cart is empty" };
-    await rest(600); s = read();
+    if (headQty(s) == null) return { qty: 0, amount: 0, options: 0, empty: true, brands: [], how: "the cart is empty" };
     const br = await cartBrands(); s = read();
     const qty = headQty(s) ?? br.reduce((a, b) => a + b.qty, 0), sum = br.reduce((a, b) => a + b.qty, 0);
     return { qty, amount: headAmt(s) ?? br.reduce((a, b) => a + b.amount, 0), options: br.reduce((a, b) => a + b.options, 0), brands: br.map((b) => ({ name: b.name, options: b.options, qty: b.qty })),
@@ -661,7 +666,7 @@ export function idDriver(frame, old) {
       let sh = sheetOf(read()); const code = sh.code;
       if (!sh.grades.length) throw new StepFailed("no grade buttons - this is not an RTB retailer");
       if (mem.rtb[code]) return { code, skip: "already handled in this test" };
-      if (sh.badge > 0 || sh.booked) return { code, skip: "in the cart", inCart: true };
+      if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true };
       const g = sh.grades[n % sh.grades.length].label;
       q().press(sh.grades.find((x) => x.label === g).id); await rest(500);
       await setMonths(sets); await rest(300);
@@ -674,6 +679,133 @@ export function idDriver(frame, old) {
     }, progress);
   }
 
+  // fill the Rating to Qty Conversion table of `count` categories of a brand: row = size, column = grade, then Save
+  async function rtbConfigure(brandWord, count, valueOf) {
+    if (!byId()) return old.rtbConfigure(brandWord, count, valueOf);
+    const HEAD = /^Brand: (.+?) \| Category: (.+)$/, page = (s) => s.has(/^\* ?Fill the size ratio/i);
+    if (!page(read())) {
+      await goTab(0);
+      await act((s) => s.nodes.filter((n) => n.kind === "button" && n.y < 150 && n.x < 45 && n.w < 70 && !/[A-Za-z0-9]/.test(n.label)).sort((a, b) => a.y - b.y)[0], (s) => s.has(/^(General Reports|Refresh)$/), "the menu", { wait: 2000 });
+      await rest(500);
+      if (!read().btn(/^Rating to Qty Conversion$/)) throw new StepFailed('the menu has no "Rating to Qty Conversion" (only RTB retailers have it)');
+      await act((s) => s.btn(/^Rating to Qty Conversion$/), page, "Rating to Qty Conversion", { wait: 4000 });
+    }
+    await rest(1500);
+    const L = () => read().lists.find((l) => !l.grid && l.count > 2);
+    const heads = [];
+    for (let i = 0; i < (L()?.count || 0); i++) {
+      if (!read().item(L().i, i).length) { q().showItem(L().i, i); await rest(300); }
+      const h = read().item(L().i, i).find((n) => n.kind === "button" && HEAD.test(n.label)); if (h) { const m = h.label.match(HEAD); heads.push({ i, brand: m[1].trim(), category: m[2].trim() }); }
+    }
+    const names = [...new Set(heads.map((h) => h.brand))];
+    let brand = brandMatch(names, brandWord);
+    if (!brand && /^collection$/i.test(brandWord)) brand = names.filter((x) => !/^(mens?|womens?)\b/i.test(x)).map((x) => [x, heads.filter((h) => h.brand === x).length]).sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (!brand) throw new StepFailed(`no ${brandWord} categories on the page (brands: ${names.join(", ")})`);
+    const mine = heads.filter((h) => h.brand === brand), done = {};
+    for (const [ci, h] of mine.slice(0, count).entries()) {
+      const li = L().i, tab = (s) => s.tables((n) => n.list === li && n.item === h.i).find((t) => t.rows.some((r) => r.inputs)) || null;
+      const head = (s) => { const n = s.item(li, h.i).find((x) => x.kind === "button" && HEAD.test(x.label)); if (!n) q().showItem(li, h.i); return n || null; };
+      if (!tab(read())) await act(head, (s) => !!tab(s), h.category, { wait: 2500 });
+      await rest(500);
+      const table = {};
+      for (let k = 0; k < 4; k++) {
+        const t = tab(read()); let wrong = 0;
+        t.rows.forEach((r, ri) => { if (!ri || !r.inputs) return; const size = r.cells[0];
+          r.inputs.forEach((n, c) => { const g = t.head[c]; if (!n || !n.enabled || !/^[A-J]$/.test(g || "")) return; const v = valueOf(g, c - 1, ci); (table[g] ||= {})[size] = v; if (String(n.value) !== String(v)) { q().setText(n.id, String(v)); wrong++; } }); });
+        if (!wrong) break; await rest(400);
+      }
+      if (!Object.keys(table).length) throw new StepFailed(`${h.category}: the table has no boxes to fill`);
+      const okMsg = (s) => /saved successfully/i.test(`${s.toast} ${s.route.kind === "dialog" ? s.texts().join(" ") : ""}`);
+      await act((s) => s.item(li, h.i).find((n) => n.kind === "button" && /^Save$/.test(n.label)) || null, okMsg, `Save (${h.category})`, { wait: 5000 });
+      await soon((s) => s.route.kind !== "dialog", 3500) || (q().back(), await rest(600));
+      done[`${brand}|${h.category}`] = table;
+    }
+    return { brand, done, cats: mine.map((h) => h.category) };
+  }
+
+  // ---------- Reports ----------
+  const reportName = (name) => { const w = String(name || "").toLowerCase();
+    return /fit/.test(w) && /size/.test(w) ? /^Size.*\bFit\b/i : /categ/.test(w) && /size/.test(w) ? /^Size.*\bCateg/i : new RegExp("^" + String(name || "Brand").trim().replace(/\s+/g, "\\s*").replace(/[^\w\\*]/g, "."), "i"); };
+  async function openReport(re) {
+    if (!byId()) return old.openReport(re);
+    await goTab(3); await rest(800);
+    const L = () => read().lists.find((l) => !l.grid && l.count > 2);
+    const all = []; let hit = null;
+    for (let i = 0; i < (L()?.count || 0); i++) {
+      if (!read().item(L().i, i).length && i > (L().last ?? 0)) { q().showItem(L().i, i); await rest(300); }
+      const b = read().item(L().i, i).find((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)); if (!b) continue;
+      all.push(b.label); if (re.test(b.label)) { hit = { i, label: b.label }; break; }
+    }
+    if (!hit) throw new StepFailed(`the Reports tab has no such report (it has: ${all.join(", ")})`);
+    await act((s) => { const n = s.item(L()?.i, hit.i).find((x) => x.kind === "button" && re.test(x.label)); if (!n && L()) q().showItem(L().i, hit.i); return n || null; },
+      (s) => !s.nodes.some((n) => n.kind === "button" && n.list != null && n.item === hit.i && n.label === hit.label) && !(s.nav().length === 5 && SHOWS[3](s)), hit.label, { wait: 4000 });
+    await rest(2500); await soon((s) => s.tables().length > 0 || s.has(/no data|no record|nothing/i), 4000);
+    return hit.label;
+  }
+  // every group of the open report with its rows (folded groups are opened, groups below the screen brought up)
+  async function reportGroups() {
+    const out = []; let s = read();
+    const L = s.lists.filter((l) => !l.grid && l.count > 0).sort((a, b) => b.count - a.count)[0];
+    const add = (t, name, item) => { const cQ = t.head.findIndex((h) => /^(Total )?(Qty|Quantity)$/i.test(h)), cO = t.head.findIndex((h) => /^(Options?|PC9)$/i.test(h));
+      const rows = t.rows.map((r, k) => ({ k, name: r.cells[0] || "", options: cO >= 0 ? num(r.cells[cO]) : null, qty: cQ >= 0 ? num(r.cells[cQ]) : null })).filter((r) => r.k > 0 && r.name && !/^Total\s*:?$/i.test(r.name));
+      out.push({ name, item, head: t.head, rows, qty: cQ >= 0 ? rows.reduce((a, r) => a + r.qty, 0) : null }); };
+    if (!L || !s.nodes.some((n) => n.list === L.i)) { for (const t of s.tables()) add(t, "", null); return out; }
+    for (let i = 0; i < L.count; i++) {
+      s = read(); let it = s.item(L.i, i); if (!it.length) { q().showItem(L.i, i); await rest(300); s = read(); it = s.item(L.i, i); }
+      if (!it.length) continue;
+      if (!it.some((n) => n.table != null)) { const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue; q().press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 1500); s = read(); it = s.item(L.i, i); }
+      const name = (it.find((n) => n.kind === "text" && n.table == null && /[A-Za-z0-9]/.test(n.label)) || {}).label || "";
+      for (const t of s.tables((n) => n.list === L.i && n.item === i)) add(t, name, i);
+    }
+    return out;
+  }
+  // Size Wise report: open a size, tick options, Edit Size, new value, Save Changes. The report's own numbers before and after
+  // say how many pieces the edit moved.
+  async function sizeEdit(kind, size, options, value, progress) {
+    if (!byId()) return old.sizeEdit(kind, size, options, value);
+    const re = reportName(kind), want = String(size || "").trim().toLowerCase();
+    await openReport(re);
+    const groups = await reportGroups();
+    const g = groups.find((x) => x.rows.some((r) => (want ? r.name.trim().toLowerCase() === want : true) && r.qty > 0)) || groups.find((x) => x.rows.length);
+    if (!g) throw new StepFailed(`${kind}: no size on the report (empty cart?)`);
+    const row = g.rows.find((r) => (want ? r.name.trim().toLowerCase() === want : r.qty > 0)) || g.rows[0], theSize = row.name.trim();
+    const listNo = () => read().lists.filter((l) => !l.grid && l.count > 0).sort((a, b) => b.count - a.count)[0]?.i;
+    const cell = (s) => { const li = listNo(); if (g.item != null && !s.item(li, g.item).length) { q().showItem(li, g.item); return null; }
+      const t = s.tables((n) => g.item == null || (n.list === li && n.item === g.item)).find((x) => x.rows.some((r) => r.cells[0] === row.name)); return t?.rows.find((r) => r.cells[0] === row.name)?.btns[0] || null; };
+    await act(cell, (s) => !!s.text(/^Edit Size/), `size ${theSize}`, { wait: 3500 });
+    await rest(1000);
+    const grid = (s) => s.tables().find((t) => t.rows.some((r) => r.check)) || null;
+    const T = grid(read()); if (!T) throw new StepFailed(`${kind} ${theSize}: no options to tick`);
+    const total = num((read().text(/\|\s*\d+\s+\S+$/)?.label || "").match(/(\d+)\s+\S+$/)?.[1]) || row.options || T.rows.length - 1;
+    const n = options && options < total ? options : 0;                  // 0 = every option
+    let oldQty = 0, ticked = 0;
+    if (!n) { await act((s) => grid(s)?.rows[0]?.check || null, (s) => !!grid(s)?.rows[0]?.check?.checked, "tick all options", { wait: 1500 }); oldQty = row.qty || 0; ticked = total; }
+    else for (let pg = 0; pg < 60 && ticked < n; pg++) {
+      const rows = grid(read()).rows.map((r, k) => ({ ...r, k })).filter((r) => r.k > 0 && r.check), cQ = T.head.findIndex((h) => /^Qty$/i.test(h));
+      for (const r of rows) {
+        if (ticked >= n) break;
+        await act((s) => grid(s)?.rows[r.k]?.check || null, (s) => !!grid(s)?.rows[r.k]?.check?.checked, `tick ${r.cells[1] || r.k}`, { wait: 1500 });
+        ticked++; oldQty += cQ >= 0 ? num(r.cells[cQ]) : 0;
+      }
+      if (ticked < n) { const nx = read().icon("next"); if (!nx) break; q().press(nx.id); await rest(700); }
+    }
+    const form = (s) => (s.route.kind === "sheet" || s.route.kind === "dialog") && s.btn(/Save Changes/i) ? s : null;
+    await act((s) => s.btn(/^Edit Size/), (s) => !!form(s), "Edit Size", { wait: 3000 });
+    const asked = num((read().text(/for \d+ options?/i)?.label || "").match(/for (\d+)/i)?.[1]); if (asked) ticked = asked;
+    const len = String(value).length, box = (s) => s.inputs()[0] || null;
+    if (box(read())?.max != null && box(read()).max < len) { const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { q().press(b.id); await soon((s) => (box(s)?.max ?? 9) >= len, 2000); } }
+    for (let k = 0; k < 4 && String(box(read())?.value) !== String(value); k++) { q().setText(box(read()).id, String(value)); await rest(300); }
+    if (String(box(read())?.value) !== String(value)) throw new StepFailed(`${kind} ${theSize}: the box did not take ${value}`);
+    await act((s) => (form(s) ? s.btn(/Save Changes/i) : null), (s) => !form(s), "Save Changes", { wait: 5000 });
+    await rest(2000); const d = read().dialog(); if (d && !PROGRESS.test(d.text)) await dismiss();
+    // the same row of the report again: what the size holds now
+    await toTabs(); await openReport(re);
+    const after = (await reportGroups()).filter((x) => x.name === g.name).flatMap((x) => x.rows).find((r) => r.name.trim() === theSize);
+    const newQty = (after?.qty || 0) - ((row.qty || 0) - oldQty);      // the ticked options' pieces now
+    await toTabs();
+    return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
+  }
+
   return { ...old, byId, read, until, soon, rest, act, dismiss, q, load, login, goTab, toTabs, cartTotals, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
-    walk, bookMany, rateMany, rtbMany, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+    walk, bookMany, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }
