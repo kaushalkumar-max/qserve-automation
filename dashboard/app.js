@@ -364,7 +364,7 @@ function fitSim() {
   let st = doc.getElementById("qfit");
   if (!st) { st = doc.createElement("style"); st.id = "qfit"; doc.head.appendChild(st); }
   const css = `#phone{padding:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;width:auto!important;height:auto!important;border:0!important}
-    #notch{display:none!important} #screen{width:${W}px!important;height:${H}px!important;border-radius:0!important}`;
+    #notch,.notch{display:none!important} #screen{width:${W}px!important;height:${H}px!important;border-radius:0!important}`;
   if (st.textContent !== css) st.textContent = css;
   f.style.width = ""; f.style.height = "";
   f.style.transform = "none"; f.style.left = "0px"; f.style.top = "0px";

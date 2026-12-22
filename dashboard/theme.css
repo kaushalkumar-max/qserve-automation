@@ -192,3 +192,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .phone .simguard { position: absolute; top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); }
 .phone .ph, .phone .ph-alt { border-radius: calc(var(--pw) * .152); z-index: 6; }
 .phone .tag-live, .phone .tag-step { top: calc(var(--pw) * .15); }
+/* the phone always fits the window height (the live panel is sticky) */
+.phone { --pw: min(300px, calc((100vh - 250px) / 2.11)); }
+@media (max-width: 1400px) { .phone { --pw: min(280px, calc((100vh - 250px) / 2.11)); } }
+.phone { width: var(--pw); height: calc(var(--pw) * 2.11); }
