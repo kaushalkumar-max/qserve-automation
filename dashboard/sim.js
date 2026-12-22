@@ -19,6 +19,16 @@ async function api(path, opts = {}) {
 }
 const units = (i) => (i.SizeWiseRatios || []).reduce((a, s) => a + (+s.Ratio || 0), 0)
   * (i.OfferMonthWiseSets || []).reduce((a, m) => a + (+m.Sets || 0), 0);
+// Post-venue orders in Live Orders: the portal multiplies each option's pieces by the pieces in its offer months (the
+// app saves the month's pieces in the "Sets" field), so an option of 3 pcs is counted as 3 x 3 = 9. Said in words here.
+export async function liveOrdersNote(code, password, live, server) {
+  if (live == null || server == null || live === server) return "";
+  let lines = []; try { lines = (await snapshot(code, password)).lines || []; } catch { /* no detail */ }
+  const sq = lines.reduce((a, l) => a + l.units * l.units, 0);
+  return lines.length && sq === live
+    ? ` · ⚠ PORTAL BUG: Live Orders shows ${live} pcs, not ${server} - it multiplies each option's pieces by its month total (e.g. ${lines[0].units} pcs counted as ${lines[0].units}×${lines[0].units} = ${lines[0].units ** 2}). The app and the server order are right`
+    : ` · ⚠ Live Orders shows ${live} pcs, the server order has ${server}`;
+}
 export async function snapshot(code, password) {
   // each portal accepts its own app versions (debug 809023, QA "between 810002 and 810010"): when the server names the
   // range it accepts, ask again with its lowest version
@@ -1679,10 +1689,11 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
           if (bad.length) throw new StepFailed(`submitted quantities differ for ${bad.length} option(s): ${bad.slice(0, 3).join("; ")}`);
           rowsNote = `${sub.rows.length} row(s) in the submit answer match`;
         }
-        return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: booked.length, pcs_booked: pcs,
+        const lo = await liveOrdersNote(who.code, who.pw, live, r.current_qty);
+        return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: booked.length, pcs_booked: pcs, ...(lo ? { warning: true } : {}),
           venue_qty: r.venue_qty, current_qty: r.current_qty, live_orders: live, rows_submitted: sub.rows.length,
           note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs = venue ${venue} + ${pcs - venue} post venue (${booked.length} option(s))`
-            + (live != null ? ` · Live Orders ${live} pcs` : "") + ` · ${rowsNote}` };
+            + (lo || (live != null ? ` · Live Orders ${live} pcs` : "")) + ` · ${rowsNote}` };
       }); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
