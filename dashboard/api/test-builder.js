@@ -18,7 +18,7 @@ check_cart                 - check the cart's total pieces and number of options
 remove {count, brand}      - remove (delete) options from the cart. count 1-9999, or 0 = all of them.
                              brand: Men | Women | Collection | Any (Any = whichever are on top of the cart).
                              "delete the men options" -> brand Men; "delete everything" -> count 0, brand Any.
-sync                       - only when the user asks: wait for the app's own auto-sync to send the cart (nothing is tapped)
+sync                       - never use it: the app saves only with SAVE > sign > Submit (confirm / logout), nothing in the background.
 confirm                    - like a real user: cart SAVE > sign > Submit, wait however long the app takes, then the
                              "submitted" screen's Logout. Any error pop-up while saving or logging out fails the test.
 logout                     - the app's only Logout is after Submit, so this is the same as confirm when the cart has
@@ -46,8 +46,8 @@ report {format, retailer, email}
                              retailer "" = the current retailer. email: only for Email formats ("" = the retailer's email).
 live_orders {retailer}     - read "Live Orders in Application" in the portal and show that retailer's quantity
                              (retailer "" = the current retailer). The run also shows Live Orders before/after by itself.
-portal_check               - check the portal's Live Orders quantity equals the app cart for the current retailer (syncs
-                             unsent lines first; after logout/confirm it uses the cart the app last had).
+portal_check               - check the portal's Live Orders quantity equals the app cart for the current retailer. Put it after
+                             confirm / logout (before that the cart is not saved yet).
 app_report {name}          - open a report in the app's Reports tab and check its numbers match the cart (needs login).
                              name: Brand | Core Products | Target vs Booking | Booking vs Capping | SubCategory |
                              Collection | Offer Month | Gender | Fit | Color | MRP | WSP | Size at Category | Size at Fit |
@@ -111,7 +111,8 @@ How QServe testers talk (map their words to blocks):
 - Brands: "men", "mens", "men's", "gents", "male" = Men. "women", "womens", "ladies", "female" = Women.
   "collection", "collections" = Collection. "kids", "boys", "girls", "accessories" do not exist in the simulator:
   never swap them for another brand. If no brand is given for booking, use Men and say so in the reply.
-- "sync", "let it sync", "wait for sync", "push to server", "save cart", "upload cart" = sync.
+- "sync", "let it sync", "push to server", "save cart", "upload cart": the app saves only when the order is submitted. If a
+  confirm or logout follows anyway, add nothing for these words; otherwise add confirm.
 - "save order", "save the order", "save", "submit", "place the order", "confirm", "sign and confirm", "finalise" = confirm.
   (In QServe, saving an order means saving, signing and confirming it - the app then logs out by itself.)
 - "login", "log in", "sign in" = login. "relogin", "re-login", "login again", "log back in" = login again.
@@ -134,8 +135,8 @@ How QServe testers talk (map their words to blocks):
   "target report" / "target vs achievement" = Target vs Booking; "capping" = Booking vs Capping; "offer month report" =
   Offer Month; "colour" = Color; "all reports" = one app_report per name, in the order listed.
 - "edit size", "change the size ratio", "update size M to 3", "bulk edit sizes from the report", "make size L 0" =
-  app_edit_size. After app_edit_size add check_cart (the cart total changes); to prove the server took it add sync then
-  portal_check, or logout + login + check_cart.
+  app_edit_size. After app_edit_size add check_cart (the cart total changes); to prove the server took it add logout,
+  then portal_check, or logout + login + check_cart.
 - "open portal", "post venue", "make it open portal", "ASM opens the order" = open_portal (then op_check Open).
   "submit post venue", "after open portal submit" = book + logout after the login that follows open_portal, then op_check Submitted.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
@@ -146,8 +147,8 @@ Turn the user's request into steps using ONLY these building blocks:
 ${BLOCKS}
 ${GLOSSARY}
 Rules:
-- Follow the user's order of actions exactly. Do not add actions they did not ask for (never add sync or confirm on
-  your own), except the safety steps below.
+- Follow the user's order of actions exactly. Do not add actions they did not ask for (never add confirm on your own),
+  except the safety steps below.
 - "multi retailer", "add N retailers", "book for all retailers together": login, then add_retailer (N-1 times), then
   multi_book (not book), multi_check, multi_confirm (this ends with logout - no separate logout), multi_portal_check.
   "make new ones"/"new retailers": start with create_retailer (Booking) before the login.

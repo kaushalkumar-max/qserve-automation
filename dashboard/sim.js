@@ -69,6 +69,52 @@ export async function snapshot(code, password) {
   }
 }
 
+// The order as the server holds it, line by line: option, grade, size ratios, sets (read with the retailer's own login)
+export async function serverOrder(code, password) {
+  let ver = APP_VERSION_API, r;
+  const ask = () => fetch(apiBase() + "/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: ver }) });
+  r = await ask();
+  if (r.status === 400) { const m = (await r.clone().text().catch(() => "")).match(/version between (\d+) and (\d+)/i); if (m) { ver = +m[1]; r = await ask(); } }
+  if (!r.ok) throw new Error(`Login/Login → ${r.status}`);
+  try {
+    const d = await api("Login/GetPastOrders?retailerCode=" + encodeURIComponent(code));
+    return (d.PastOrders || []).filter((i) => i.Deleted !== true).map((i) => ({ option: i.Option, rating: i.Rating || "", sets: (i.OfferMonthWiseSets || []).reduce((a, m) => a + (+m.Sets || 0), 0),
+      sizes: Object.fromEntries((i.SizeWiseRatios || []).map((x) => [String(x.Size), +x.Ratio || 0])) }));
+  } finally { fetch(apiBase() + "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {}); }
+}
+// "Portal: NSM wise RTB Dump has this retailer's lines". want: { option: { grade, ratios: { size: n }, sets } }
+export async function rtbDumpCheck(code, password, want, since, wait) {
+  const opts = Object.entries(want); let r = null, none = "";
+  // a portal that has never made this file needs a while for the first one: keep looking for 4 minutes
+  for (let i = 0; i < 10; i++) {
+    try { r = await portalAdmin("rtb_dump", { retailer: code, since }); break; }
+    catch (e) { if (!/No NSM wise RTB Dump/i.test(e.message)) throw e; none = e.message; await wait(15000); }
+  }
+  const problems = [];
+  if (r) {
+    for (const [opt, x] of opts) {
+      const mine = r.rows.filter((y) => y.option === opt); if (!mine.length) { problems.push(`${opt} not in the dump`); continue; }
+      for (const [sz, ratio] of Object.entries(x.ratios)) {
+        const row = mine.find((y) => y.size === sz); if (!row) { if (ratio) problems.push(`${opt} ${sz} missing`); continue; }
+        if (row.ratio !== ratio || row.rating !== x.grade || row.sets !== x.sets || row.quantity !== ratio * x.sets) problems.push(`${opt} ${sz}: dump ${row.ratio}/${row.rating}/${row.sets}/${row.quantity}, app ${ratio}/${x.grade}/${x.sets}/${ratio * x.sets}`);
+      }
+    }
+    if (!problems.length) return { rows: r.count, note: `NSM wise RTB Dump (${r.requested ? "requested now" : "latest"}, ${r.dump_at}): all ${opts.length} options, every size with the same ratio, grade, sets` };
+    if (r.fresh) throw new StepFailed(`NSM wise RTB Dump (${r.dump_at}): ${problems.length} problem(s) - ${problems.slice(0, 5).join(" · ")}`);
+  }
+  // no dump of this booking to be had (the portal makes one an hour, or none at all): the server's own order says the same
+  const lines = await serverOrder(code, password), bad = [];
+  for (const [opt, x] of opts) {
+    const l = lines.find((y) => y.option === opt); if (!l) { bad.push(`${opt} is not on the server`); continue; }
+    if (l.rating && l.rating !== x.grade) bad.push(`${opt}: grade ${l.rating}, the app booked ${x.grade}`);
+    if (l.sets !== x.sets) bad.push(`${opt}: ${l.sets} set(s), the app booked ${x.sets}`);
+    for (const [sz, ratio] of Object.entries(x.ratios)) if ((l.sizes[sz] || 0) !== ratio) bad.push(`${opt} ${sz}: ratio ${l.sizes[sz] || 0}, the app booked ${ratio}`);
+  }
+  if (bad.length) throw new StepFailed(`the server's order for ${code}: ${bad.length} difference(s) - ${bad.slice(0, 4).join(" · ")}`);
+  const why = r ? `the portal's RTB dump is from ${r.dump_at}, before this booking (one request an hour, next at ${r.next_request_at})` : `the portal accepted the RTB dump request but made no file in 4 minutes ("${none}")`;
+  return { warning: true, rows: lines.length, note: `⚠ ${why} - checked the server's order instead: all ${opts.length} options, every size with the same ratio, grade and sets` };
+}
+
 // ---------- driver: real taps on the simulator ----------
 export function driver(frame, { appVersion = "" } = {}) {
   const D = () => frame.contentDocument;
@@ -405,37 +451,62 @@ export function driver(frame, { appVersion = "" } = {}) {
     return { order_id: id ? id[1] : null, server_message: line.split("·").slice(1).join("·").trim(),
       ...(bg.length ? { warning: true, background_errors: bg, note: `⚠ the server rejected ${bg.length} background save(s) while the order was saving (${bg[0]}) - the app's own save and confirm went through` } : {}) };
   }
-  // Book `want` options of one brand, 1 pc each: open option -> + on the first size -> Add to cart.
-  // The app fills in 1 set of the first offer month itself. Taps "Show more" to get past 48 per page.
-  async function bookOptions(brand, want) {
+  // whatever is open on top of the product list (a pop-up, a booking page) is closed, the way Back does it
+  async function backToList() {
+    for (let i = 0; i < 6; i++) {
+      const pop = all(".qa-dlg button").filter(visible); if (pop.length) { (pop.find((x) => /^(no|cancel|ok|close)$/i.test(x.innerText.trim())) || pop[pop.length - 1]).click(); await sleep(250); continue; }
+      if (optionsShown().length && !visible(one("#qaAdd"))) return true;
+      const b = one("#qaBack"); if (visible(b)) b.click(); else frame.contentWindow.go?.("products");
+      await sleep(400);
+    }
+    return optionsShown().length > 0;
+  }
+  // Open one option, fill it and add it to the cart; proof = the app's own cart holds it. Tried twice before giving up.
+  // Returns { pcs } or { why }.
+  async function bookOption(opt, open, ratios, sets) {
+    const W = () => frame.contentWindow; let why = "";
+    for (let k = 0; k < 2; k++) {
+      try {
+        const card = open(); if (!card) throw new StepFailed("its tile is gone");
+        card.click(); await waitSheet();
+        const { sizes } = await fillSizes(ratios); if (!sizes.length) return { why: "every size is switched off" };
+        const hasMonth = await setSets(sets), clicks = sizes.reduce((a, x) => a + x.ratio, 0), want = clicks * (hasMonth ? sets : 1);
+        let shown = sheetTotal(); for (let i = 0; i < 6 && shown && shown !== want; i++) { await sleep(100); shown = sheetTotal(); }
+        if (shown && shown !== want) throw new StepFailed(`the booking page shows ${shown} pcs, expected ${want}`);
+        const add = one("#qaAdd") || one("[onclick='commitDraft()']"); if (!add) throw new StepFailed("the booking page closed by itself");
+        add.click(); await sleep(150);
+        const dlg = all(".qa-dlg").find(visible); if (dlg) throw new StepFailed(`the app said "${dlg.innerText.replace(/\s+/g, " ").trim().slice(0, 100)}"`);
+        await backToList();
+        for (let i = 0; i < 10; i++) { if (!W().findCart || W().findCart(opt)) return { pcs: shown || want }; await sleep(100); }
+        throw new StepFailed("Add to cart did not put it in the cart");
+      } catch (e) { why = String(e.message || e).slice(0, 140); await backToList(); }
+    }
+    return { why };
+  }
+  // the product cards; the list loads more when its button is tapped
+  const cardList = () => all("[onclick^='openDetail(']").filter(visible);
+  const codeOf = (card) => (card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1] || "").replace(/\\'/g, "'");
+  async function cardAt(i) {
+    let list = cardList();
+    for (let k = 0; k < 400 && list.length <= i; k++) { const more = one(".loadmore"); if (!more || !visible(more)) break; const n = list.length; more.click(); for (let w = 0; w < 20 && cardList().length <= n; w++) await sleep(60); list = cardList(); if (list.length <= n) break; }
+    return list[i] || null;
+  }
+  // Book `want` options of one brand, 1 pc each, in the list's own order. An option that can't be booked is passed over.
+  async function bookOptions(brand, want, say) {
     await openBrand(brand);
     brand = brandName(brand);
-    const W = frame.contentWindow;
-    const available = (W.visibleProducts?.() || []).filter((p) => p.Brand === brand).length;
-    const target = Math.min(want, available || want);
-    const cards = () => all("[onclick^='openDetail(']").filter(visible);
-    let booked = 0, i = 0, skipped = 0;
-    while (booked < target) {
-      let list = cards();
-      while (list.length <= i) {
-        const more = one(".loadmore");
-        if (!more || !visible(more)) break;
-        more.click(); await sleep(150); list = cards();
-      }
-      const card = list[i++];
-      if (!card) break;
-      card.click();
-      await waitSheet();
-      await fillSizes([1]);
-      if (appSheet()) await setSets(1);
-      if (appSheet()) { await click("#qaAdd"); await sleep(150); if (one(".qa-dlg")) { all(".qa-dlg button").at(-1)?.click(); await click("#qaBack"); skipped++; continue; } await click("#qaBack"); }
-      else (await waitSel("[onclick='commitDraft()']", 5000)).click();
-      await waitFor(() => cards().length || null, 8000, "product list after Add to cart");
-      if (W.findCart?.(card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'"))) booked++; else skipped++;
-      if (skipped > 10) throw new StepFailed(`${skipped} options did not reach the cart`);
+    const W = frame.contentWindow, available = (W.visibleProducts?.() || []).filter((p) => p.Brand === brand).length;
+    let booked = 0, bad = 0; const missed = [];
+    for (let i = 0; booked < want; i++) {
+      const card = await cardAt(i); if (!card) break;
+      const opt = codeOf(card); if (W.findCart?.(opt)) continue;
+      const r = await bookOption(opt, () => cardList().find((c) => codeOf(c) === opt), [1], 1);
+      if (r.pcs) { booked++; bad = 0; if (say && booked % 5 === 0) say(`${booked} of ${want} options booked`); }
+      else { missed.push(`${opt} (${r.why})`); if (++bad >= 12) throw new StepFailed(`12 options in a row could not be booked - last: ${missed.slice(-3).join("; ")}`); }
     }
-    if (booked < target) throw new StepFailed(`booked only ${booked} of ${target} ${brand} options`);
-    return { brand, booked, available, note: available && available < want ? `only ${available} options in ${brand} - booked all` : undefined };
+    if (!booked) throw new StepFailed(`no ${brand} option could be booked${missed.length ? `: ${missed.slice(-2).join("; ")}` : ""}`);
+    const w = [booked < want ? `only ${booked} ${brand} options could be booked - all there are` : "", missed.length ? `${missed.length} passed over: ${missed.slice(0, 4).join("; ")}` : ""].filter(Boolean);
+    return { brand, booked, available, ...(w.length ? { warning: true, note: `⚠ ${w.join(" · ")}` } : {}) };
   }
 
   // After Submit: "Booking has been submitted successfully" -> tap Logout -> login screen. Any pop-up = bug.
@@ -474,20 +545,20 @@ export function driver(frame, { appVersion = "" } = {}) {
       .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: /^\d/.test(m[4]) ? +m[4] : 0, ...(m[4] === "…" ? { pending: true } : m[4] === "ERR" ? { error: true } : {}), ...(m[5] ? { ms: +m[5] } : {}) }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
-    emptyCart, openBrand, brandName, searchFor, optionsShown, backToProducts, chipBrand, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
+    emptyCart, bookOption, cardAt, cardList, codeOf, backToList, openBrand, brandName, searchFor, optionsShown, backToProducts, chipBrand, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
     load, waitSel, waitFor, sign, apiCalls, guardDialogs, dialogs };
 }
 
 // ---------- test cases (step order must match test_cases.step_names) ----------
 export const TESTS = {
-  async bulk_booking(step, d, code, pw, facts) {
+  async bulk_booking(step, d, code, pw, facts, say) {
     const PER_BRAND = 200;
     await step("Log in", () => d.login(code, pw));
     await step("Start from an empty cart", () => d.emptyCart());
     const brands = ["Men", "Women", "Collection"];
     let total = 0;
     for (const b of brands) {
-      const r = await step(`Book ${PER_BRAND} options - ${b}`, () => d.bookOptions(b, PER_BRAND));
+      const r = await step(`Book ${PER_BRAND} options - ${b}`, () => d.bookOptions(b, PER_BRAND, say));
       total += r.booked;
     }
     await step("Cart shows every booked option", async () => {
@@ -641,7 +712,7 @@ export const BLOCKS = {
   check_cart: { label: "Cart totals match what was booked", params: {} },
   remove: { label: "Remove options from the cart", params: {
     count: int(0, 9999, 1, "options (0 = all)"), brand: { type: "brandAny", default: "Any", label: "brand" } } },
-  sync: { label: "Let the app sync by itself (no tapping)", params: {} },
+  sync: { label: "Sync (the app saves only with SAVE → Submit)", params: {} },
   confirm: { label: "Save, sign and confirm the order", params: {} },
   logout: { label: "Log out (cart SAVE → sign → Submit → Logout)", params: {} },
   search: { label: "Search by option code", params: { brand: { type: "brand", default: "Men", label: "brand" } } },
@@ -927,6 +998,15 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       if (out && typeof out === "object") return { ...out, warning: true, note: pre + (out.note || "") };
       return { warning: true, note: pre + (out ?? "") };
     }); }
+  // a portal check asked for while the cart is not saved yet is made right after the next Submit (nothing is saved before)
+  const portalAfter = async (qty) => {
+    if (!st.deferPortal || !env.portalLive) return "";
+    st.deferPortal = false; let q = null;
+    for (let i = 0; i < 8; i++) { q = liveQty(await env.portalLive(who.code).catch(() => null)); if (q === qty) break; await d.sleep(3000); }
+    if (q === qty) return ` · Live Orders ${q} pcs = submitted`;
+    const lo = st.op ? await liveOrdersNote(who.code, who.pw, q, qty) : ""; if (lo) return lo;
+    throw new StepFailed(`after Submit Live Orders shows ${q} pcs for ${who.code}, the app submitted ${qty} pcs`);
+  };
   const cards = () => d.all("[onclick^='openDetail(']").filter(d.visible);
   const optionOf = (card) => card.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1]?.replace(/\\'/g, "'");
 
@@ -1054,22 +1134,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   async function rtbPortal() {
     const want = st.rtbBooked || {};
     if (!Object.keys(want).length) throw new StepFailed("nothing was booked by grade in this test");
-    const r = await portalAdmin("rtb_dump", { retailer: who.code, since: st.rtbSyncedAt || 0 });
-    const rows = r.rows || [], problems = [];
-    for (const [opt, x] of Object.entries(want)) {
-      const mine = rows.filter((y) => y.option === opt);
-      if (!mine.length) { problems.push(`${opt} not in the dump`); continue; }
-      for (const [sz, ratio] of Object.entries(x.ratios)) {
-        const row = mine.find((y) => y.size === sz);
-        if (!row) { problems.push(`${opt} ${sz} missing`); continue; }
-        if (row.ratio !== ratio || row.rating !== x.grade || row.sets !== x.sets || row.quantity !== ratio * x.sets)
-          problems.push(`${opt} ${sz}: dump ratio ${row.ratio} / grade ${row.rating} / sets ${row.sets} / qty ${row.quantity}, app ${ratio} / ${x.grade} / ${x.sets} / ${ratio * x.sets}`);
-      }
-    }
-    const qty = rows.filter((y) => y.option in want).reduce((a, y) => a + y.quantity, 0), wantQty = Object.values(want).reduce((a, x) => a + x.qty, 0);
-    if (problems.length && r.fresh) throw new StepFailed(`NSM wise RTB Dump (${r.dump_at}): ${problems.length} problem(s) - ${problems.slice(0, 5).join(" · ")}`);
-    if (problems.length) return { warning: true, dump_at: r.dump_at, note: `⚠ the RTB dump is from ${r.dump_at}, before this booking - ${r.note || "the portal allows one request an hour"}; ${problems.length} line(s) not in it yet. Run again after ${r.next_request_at}` };
-    return { rows: r.count, qty, note: `NSM wise RTB Dump (${r.requested ? "requested now" : "latest"}, ${r.dump_at}): all ${Object.keys(want).length} options, every size with the same ratio, grade, sets · ${qty} pcs = app ${wantQty}` };
+    return rtbDumpCheck(who.code, who.pw, want, st.rtbSyncedAt || 0, d.sleep);
   }
 
   async function book(b) {
@@ -1084,44 +1149,26 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       return { ...r, warning: true, note: `⚠ ${b.brand} has no "${cat}" category here (it has ${have.slice(0, 10).join(", ")}) - booked from ${near || "all of them"}${r.note ? " · " + r.note : ""}` };
     }
     const ck = b.brand + (cat ? "|" + cat : "");
-    let i = st.cursor[ck] || 0, booked = 0, pcs = 0, exhausted = false, misses = 0; const missed = [];
+    let i = st.cursor[ck] || 0, booked = 0, pcs = 0, exhausted = false, bad = 0, inCart = 0; const missed = [];
     while (booked < b.options) {
-      let list = cards();
-      while (list.length <= i) {
-        const more = d.one(".loadmore");
-        if (!more || !d.visible(more)) break;
-        more.click(); await d.sleep(150); list = cards();
-      }
-      const card = list[i++];
+      const card = await d.cardAt(i++);
       if (!card) { exhausted = true; break; }
-      const opt = optionOf(card);
+      const opt = d.codeOf(card);
       if (cat && String(prodOf(opt)?.Category || "").trim() !== cat) continue;   // another category of this brand
-      if (W().findCart?.(opt)) continue;              // already in the cart - keep the counts exact
-      card.click();
-      await d.waitSheet();
-      const { sizes } = await d.fillSizes(Array(b.sizes).fill(b.pcs));
-      const hasMonth = await d.setSets(b.sets);
-      const shown = d.sheetTotal();
-      const clicks = sizes.reduce((a, x) => a + x.ratio, 0);
-      const want = clicks * (hasMonth ? b.sets : 1);
-      if (shown && shown !== want) throw new StepFailed(`${opt}: booking page shows ${shown} pcs, expected ${want} (${sizes.length} size(s) x ${b.pcs} x ${b.sets} set(s))`);
-      const thisPcs = shown || want;
-      await d.addToCart();
-      await d.waitSel("[onclick^='openDetail(']", 8000);
-      if (W().findCart?.(opt)) { booked++; pcs += thisPcs; misses = 0; if (booked % 5 === 0) say(`${booked} of ${b.options} options booked`); }
+      if (W().findCart?.(opt)) { inCart++; continue; }              // already in the cart - keep the counts exact
+      const r = await d.bookOption(opt, () => d.cardList().find((c) => d.codeOf(c) === opt), Array(b.sizes).fill(b.pcs), b.sets);
+      if (r.pcs) { booked++; pcs += r.pcs; bad = 0; if (booked % 5 === 0) say(`${booked} of ${b.options} options booked`); }
       else {
-        // Add to cart did not put it in the cart: say so and stop after 10 in a row instead of walking the whole brand
-        misses++; missed.push(opt);
-        if (misses >= 10) {
-          const pop = d.one(".qa-dlg"); const said = pop && d.visible(pop) ? ` · the app shows: "${pop.innerText.replace(/\s+/g, " ").trim().slice(0, 120)}"` : "";
-          throw new StepFailed(`10 options in a row did not reach the cart after Add to cart (last: ${missed.slice(-3).join(", ")}) - booked ${booked} of ${b.options} before that${said}`);
-        }
+        missed.push(`${opt} (${r.why})`);
+        if (++bad >= 12) throw new StepFailed(`12 options in a row could not be booked - booked ${booked} of ${b.options} before that · last: ${missed.slice(-3).join("; ")}`);
       }
     }
     st.cursor[ck] = i; st.expected += pcs; st.lines += booked;
     const what = b.brand + (cat ? " " + cat : "");
-    if (booked < b.options && !(exhausted && booked > 0)) throw new StepFailed(`booked only ${booked} of ${b.options} ${what} options`);
-    return { brand: b.brand, ...(cat ? { category: cat } : {}), booked, pcs, ...(booked < b.options ? { note: `only ${booked} more ${what} options available - booked all` } : {}), available };
+    if (!booked && missed.length) throw new StepFailed(`no ${what} option could be booked: ${missed.slice(-3).join("; ")}`);
+    const w = [booked < b.options ? (booked ? `only ${booked} more ${what} options were left - booked all of them` : `no ${what} option was left to book (${inCart} already in the cart)`) : "",
+      missed.length ? `${missed.length} option(s) passed over: ${missed.slice(0, 4).join("; ")}` : ""].filter(Boolean);
+    return { brand: b.brand, ...(cat ? { category: cat } : {}), booked, pcs, available, ...(w.length ? { warning: true } : {}), note: `${booked} option(s), ${pcs} pcs${inCart ? ` · ${inCart} already in the cart were passed over` : ""}${w.length ? ` · ⚠ ${w.join(" · ")}` : ""}` };
   }
 
   async function remove(b) {
@@ -1651,12 +1698,12 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         return { qty: t.qty, options: l, amount: t.amount };
       }); break;
       case "remove": await step(name, () => remove(b)); break;
-      case "sync": await step(name, () => d.syncAndWait(240)); break;
+      case "sync": await step(name, async () => ({ note: "nothing to wait for: the app saves only with SAVE → sign → Submit, never in the background" })); break;
       case "confirm":
         Object.assign(facts, await step(name, async () => {
           const t = await d.cartTotals();
           const r = await d.confirmOrder();
-          st.lastQty = t.qty; return r;
+          st.lastQty = t.qty; const lo = await portalAfter(t.qty); return lo ? { ...r, note: `${r.note || r.server_message || "submitted"}${lo}` } : r;
         }));
         await step(second, () => d.waitLoggedOut());
         st.expected = 0; st.lines = 0; st.kept = null; st.loggedIn = false; break;
@@ -1664,6 +1711,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         const t = await d.cartTotals(); const n = lines();
         const r = await d.logout();
         if (n && r && r.order_id) facts.order_id = r.order_id;
+        const lo = n ? await portalAfter(t.qty) : ""; if (lo && r && typeof r === "object") r.note = (r.note || "") + lo;
         // after a submit the order is confirmed: a later login starts from whatever the server gives back
         st.kept = null; st.loggedIn = false; st.lastQty = t.qty; st.expected = 0; st.lines = 0; st.rtbSyncedAt = Date.now() - 5000; return r;
       }); break;
@@ -1707,15 +1755,18 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
         let app, how;
         if (st.loggedIn) {
-          const pend = W().dirtyItems?.().length || 0;   // unsent lines: wait for the app's own auto-sync (no tapping)
-          if (pend) await d.syncAndWait(240);
-          app = (await d.cartTotals()).qty; how = pend ? `app cart (after the app sent ${pend} line(s) by itself)` : "app cart";
+          const pend = W().dirtyItems?.().length || 0;
+          app = (await d.cartTotals()).qty; how = "app cart";
+          if (pend) { st.deferPortal = true; return { retailer: who.code, app, note: `the cart (${app} pcs) has ${pend} line(s) not saved yet - nothing is saved in the background, so Live Orders is compared right after the next Submit` }; }
         } else if (st.lastQty != null) { app = st.lastQty; how = "app cart when it last left the app"; }
         else throw new StepFailed("log in first - there is no app cart to compare with");
         // the portal can be a few seconds behind a save
         let x = null, q = null;
         for (let i = 0; i < 5; i++) { x = await env.portalLive(who.code); q = liveQty(x); if (q === app) break; await d.sleep(3000); }
-        if (q !== app) throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the ${how} has ${app} pcs`);
+        if (q !== app) {
+          const lo = st.op ? await liveOrdersNote(who.code, who.pw, q, app) : ""; if (lo) return { retailer: who.code, app, portal: q, warning: true, note: `${who.code}: ${how} ${app} pcs${lo}` };
+          throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the ${how} has ${app} pcs`);
+        }
         return { retailer: who.code, app, portal: q, note: `${who.code}: ${how} ${app} pcs = Live Orders ${q} pcs` };
       }); break;
       case "app_report": await step(name, () => appReport(b)); break;

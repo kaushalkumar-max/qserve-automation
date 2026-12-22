@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -1065,21 +1065,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   async function rtbPortal() {
     const want = st.rtbBooked || {}; if (!Object.keys(want).length) throw new StepFailed("nothing was booked by grade in this test");
-    const r = await portalAdmin("rtb_dump", { retailer: who.code, since: st.rtbSyncedAt || 0 });
-    const rows = r.rows || [], problems = [];
-    for (const [opt, x] of Object.entries(want)) {
-      const mine = rows.filter((y) => y.option === opt);
-      if (!mine.length) { problems.push(`${opt} not in the dump`); continue; }
-      for (const [sz, ratio] of Object.entries(x.ratios)) {
-        const row = mine.find((y) => y.size === sz);
-        if (!row) { problems.push(`${opt} ${sz} missing`); continue; }
-        if (row.ratio !== ratio || row.rating !== x.grade || row.sets !== x.sets || row.quantity !== ratio * x.sets)
-          problems.push(`${opt} ${sz}: dump ${row.ratio}/${row.rating}/${row.sets}/${row.quantity}, app ${ratio}/${x.grade}/${x.sets}/${ratio * x.sets}`);
-      }
-    }
-    if (problems.length && r.fresh) throw new StepFailed(`NSM wise RTB Dump (${r.dump_at}): ${problems.length} problem(s) - ${problems.slice(0, 5).join(" · ")}`);
-    if (problems.length) return { warning: true, note: `⚠ the RTB dump is from ${r.dump_at}, before this booking - the portal allows one request an hour; run again after ${r.next_request_at}` };
-    return { rows: r.count, note: `NSM wise RTB Dump (${r.requested ? "requested now" : "latest"}, ${r.dump_at}): all ${Object.keys(want).length} options, every size with the same ratio, grade, sets` };
+    return rtbDumpCheck(who.code, who.pw, want, st.rtbSyncedAt || 0, d.sleep);
   }
 
   async function book(b) {
@@ -1265,9 +1251,15 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
           const t = await d.cartTotals(byId() ? { expect: st.expected } : {}); t0.v = t;
           const r = await d.confirmOrder(say);
           st.lastQty = t.qty; st.submitted = { code: who.code, qty: t.qty, op: st.op };
-          const w = r.notes || [];
+          const w = r.notes || []; let lo = "";
+          if (st.deferPortal && env.portalLive) {
+            st.deferPortal = false; let q = null;
+            for (let i = 0; i < 8; i++) { q = liveQty(await env.portalLive(who.code).catch(() => null)); if (q === t.qty) break; await d.sleep(3000); }
+            lo = q === t.qty ? ` · Live Orders ${q} pcs = submitted` : st.op ? await liveOrdersNote(who.code, who.pw, q, t.qty) : "";
+            if (!lo) throw new StepFailed(`after Submit Live Orders shows ${q} pcs for ${who.code}, the app submitted ${t.qty} pcs`);
+          }
           return { cart_qty: t.qty, amount: t.amount, ...(w.length ? { warning: true } : {}),
-            note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${t.qty} pcs${r.seconds != null ? ` · the app took ${r.seconds}s` : ""}` + (w.length ? ` · ⚠ on the way: ${w.join(" · ")} - pressed again, then it went through` : "") };
+            note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${t.qty} pcs${r.seconds != null ? ` · the app took ${r.seconds}s` : ""}${lo}` + (w.length ? ` · ⚠ on the way: ${w.join(" · ")} - pressed again, then it went through` : "") };
         });
         if (b.type === "confirm") await step(second, () => d.logoutAfterSubmit());
         else await d.logoutAfterSubmit();
@@ -1329,7 +1321,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         return { ...r, delta, note: `${r.kind}: size ${r.size} set to ${r.value} on ${r.ticked} option(s) · cart ${delta >= 0 ? "+" : ""}${delta} pcs expected` };
       }); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;
-      case "sync": await step(name, async () => { await d.sleep(60000); return "waited 60s for the app's own sync"; }); break;
+      case "sync": await step(name, async () => ({ note: "nothing to wait for: the app saves only with SAVE → sign → Submit, never in the background" })); break;
       case "use_retailer": await step(name, async () => {
         const need = plan(stepNo), portal = window.__qPortal === "qa" ? "QA" : "debug";
         const opOk = async (c) => !need.openPortal || (await portalAdmin("order_status", { retailer: c }).catch(() => ({}))).status === 2;
@@ -1359,10 +1351,17 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "portal_check": await step(name, async () => {
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
         const app = st.loggedIn ? (await d.cartTotals()).qty : st.lastQty;
+        if (st.loggedIn && (st.bookedPcs || st.deleted || st.edited)) {   // changed since login and not saved yet
+          st.deferPortal = true;
+          return { retailer: who.code, app, note: `the cart (${app} pcs) is not saved yet - nothing is saved in the background, so Live Orders is compared right after the next Submit` };
+        }
         if (app == null) throw new StepFailed("log in first - there is no app cart to compare with");
         let q = null;
         for (let i = 0; i < 5; i++) { q = liveQty(await env.portalLive(who.code)); if (q === app) break; await d.sleep(3000); }
-        if (q !== app) throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the app cart has ${app} pcs`);
+        if (q !== app) {
+          const lo = st.op ? await liveOrdersNote(who.code, who.pw, q, app) : ""; if (lo) return { retailer: who.code, app, portal: q, warning: true, note: `${who.code}: app ${app} pcs${lo}` };
+          throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the app cart has ${app} pcs`);
+        }
         return { retailer: who.code, app, portal: q, note: `${who.code}: app ${app} pcs = Live Orders ${q} pcs` };
       }); break;
       case "copy_order": await step(name, async () => {

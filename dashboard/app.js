@@ -657,7 +657,7 @@ async function runOne(c, batch, q, appVersion) {
         return path;
       },
     });
-    else await TESTS[c.key](step, d, q.retailer_code, q.password, facts);
+    else await TESTS[c.key](step, d, q.retailer_code, q.password, facts, progress);
   } catch (e) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
@@ -775,7 +775,7 @@ function openLightbox(src, cap) {
 
 // ---------------- AI test builder section (the wide panel under the three cards) ----------------
 const EXAMPLES = [
-  "Book 10 Men options in all sizes, sync, log out, log in again and check the server kept them",
+  "Book 10 Men options in all sizes, log out, log in again and check the server kept them",
   "Add 5 Women and 5 Collection options, delete the Women ones, then save the order",
   "Search and filter every brand, then log out",
 ];
@@ -789,7 +789,7 @@ function renderStudio() {
       <div class="card-h"><span class="st-ico">${SPARK}</span><h3>AI test builder</h3><span class="tag ai">Gemini</span></div>
       <div class="st-t">Describe a test in plain words - it becomes steps you can run.</div>
       <div class="st-ask">
-        <textarea id="studioAsk" rows="2" placeholder="e.g. Book 10 options in all sizes, let it sync, save the order, log in again, delete the Men options and save"></textarea>
+        <textarea id="studioAsk" rows="2" placeholder="e.g. Book 10 options in all sizes, save the order, log in again, delete the Men options and save"></textarea>
         <button class="btn" data-act="studio-go">${SPARK} Create</button>
       </div>
       <div class="st-ex"><span class="muted">Try:</span>${EXAMPLES.map((x, i) => `<button class="chip" data-act="studio-ex" data-i="${i}">${esc(x)}</button>`).join("")}</div>

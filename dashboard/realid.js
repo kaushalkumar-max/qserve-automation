@@ -140,19 +140,21 @@ export function idDriver(frame, old) {
     const boxes = (s) => { const l = s.inputs().sort((a, b) => a.y - b.y); return { code: l.find((n) => /code/i.test(n.label)) || l[0], pass: l.find((n) => /password/i.test(n.label)) || l[1] }; };
     await until((s) => { const b = boxes(s); return b.code && b.pass; }, 30000, "the login form");
     await rest(3000);
+    // both boxes must hold what was typed, twice in a row: the form can be redrawn while the app starts up
     const fill = async () => {
-      for (let i = 0; i < 5; i++) {
-        const b = boxes(read()); if (!b.code || !b.pass) { await wsleep(300); continue; }
-        if (b.code.value === String(code) && b.pass.value === String(pw)) return true;
-        q().setText(b.code.id, String(code)); q().setText(b.pass.id, String(pw));
-        await wsleep(150);
+      let held = 0;
+      for (const end = Date.now() + 25000; Date.now() < end;) {
+        const b = boxes(read());
+        if (!b.code || !b.pass) { held = 0; await wsleep(250); continue; }
+        if (b.code.value === String(code) && b.pass.value === String(pw)) { if (++held >= 2) return true; await wsleep(120); continue; }
+        held = 0; q().setText(b.code.id, String(code)); q().setText(b.pass.id, String(pw)); await wsleep(200);
       }
-      const b = boxes(read()); return !!b.code && b.code.value === String(code) && b.pass?.value === String(pw);
+      return false;
     };
     const home = (s) => s.nav().length === 5;
     let said = "", refused = 0;
     for (let t = 0; t < 6; t++) {
-      if (!(await fill())) throw new StepFailed("the retailer code or password did not stay in the login form");
+      if (!(await fill())) { if (t >= 2) throw new StepFailed(`the retailer code or password did not stay in the login form (screen: ${read().brief()})`); await load(); continue; }
       const n = read().btn(/^log ?in$/i); if (!n) { if (home(read())) break; await wsleep(500); continue; }
       q().press(n.id);
       let quiet = Date.now(); const t0 = Date.now(); said = "";
@@ -570,10 +572,16 @@ export function idDriver(frame, old) {
     };
     let B = await open(brand); const key = B.name, spot = key + (cat ? "|" + cat : ""); mem.pos ||= {}; mem.done ||= new Set();
     const out = [], skipped = [], problems = []; let i = mem.pos[spot] || 0, bad = 0, end = false, lost = 0;
+    const tileCode = (label) => (String(label).match(/^(\S*\d\S*-\S+)\s+M(?:S)?RP\b/i) || [])[1] || "";
+    const t0 = await tile(i, B.total);
+    if (t0.n && tileCode(t0.label) && !mem.cart) {
+      mem.cart = new Set((await cartOptionQtys()).map((o) => o.code)); await toTabs(); await open(key);
+    }
     while (out.length < count) {
       const t = await tile(i, B.total);
       if (t.lost) { if (++lost > 6) throw new StepFailed(`the ${key} products did not come back (screen: ${read().brief()})`); await toTabs(); await open(key); continue; }
       if (t.end) { end = true; break; }
+      const known = tileCode(t.label); if (known && (mem.cart?.has(known) || mem.done.has(known))) { skipped.push({ code: known, skip: "in the cart", inCart: true }); i++; mem.pos[spot] = i; continue; }
       let r;
       try {
         q().press(tileBtn(read(), t.li, i)?.id ?? t.n.id);
