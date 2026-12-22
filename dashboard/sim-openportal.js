@@ -187,7 +187,6 @@
   var prevConfirm = window.doConfirm;
   window.doConfirm = async function () {
     if (!S.op) return prevConfirm.apply(this, arguments);
-    if (!activeCart().length) { toast("Cart is empty", true); return; }
     if (!S.online) { toast("No Internet Connection", true); return; }
     setBusy(true);
     var t0 = performance.now();

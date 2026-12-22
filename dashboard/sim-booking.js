@@ -561,7 +561,6 @@
     drawer: function (on) { B.drawer = !!on; render(); },
     save: async function () {
       B.drawer = false;
-      if (!activeCart().length) { dialog("", "Cart is empty", [["OK", null]]); return; }
       B.loading = "Saving..."; render();
       await saveAndSign(); B.loading = null; render();
     },
@@ -697,6 +696,31 @@
     saveCartLocal();
     if (booked) logInfo("Cart: " + p.Option + " saved (" + qty + " pcs) - syncs on the next cycle");
   }
+
+  /* ---------------- an emptied cart ---------------- */
+  // The app lets an emptied cart be saved, signed and submitted (0 pcs) - that is how the server hears that the options
+  // were deleted. The simulator page stopped there with "Cart is empty".
+  var prevSaveSign = window.saveAndSign, prevDoConfirm = window.doConfirm;
+  window.saveAndSign = async function () {
+    if (activeCart().length) return prevSaveSign.apply(this, arguments);
+    if (dirtyItems().length && !(await syncCart("SAVE"))) { toast("Save failed - fix connection, lines stay queued locally", true); return; }
+    go("sign");
+  };
+  window.doConfirm = async function () {
+    if (S.op || activeCart().length) return prevDoConfirm.apply(this, arguments);
+    if (!S.online) { toast("No Internet Connection", true); return; }
+    setBusy(true);
+    try {
+      if (dirtyItems().length && !(await syncCart("FINAL-SAVE"))) { toast("Final save failed - order not confirmed", true); return; }
+      var nm = document.getElementById("confName");
+      var res = await api("POST", "/api/Order/ConfirmOrder", { RetailerCode: S.session.RetailerCode, SessionId: S.session.SessionId, DeviceTime: Date.now(),
+        Name: (nm && nm.value.trim()) || S.session.RetailerCode, Signature: B.sig || null, MustBuySkipReason: null }, "CONFIRM");
+      S.confirmedMsg = (res && res.Response) || "Order confirmed";
+      logInfo("ORDER CONFIRMED - " + S.confirmedMsg + " (empty cart, 0 pcs)");
+      S.screen = "done"; render();
+    } catch (x) { logInfo("CONFIRM FAILED - " + errMsg(x)); toast(errMsg(x) || "Submit failed", true); }
+    finally { setBusy(false); }
+  };
 
   /* ---------------- hook into the simulator ---------------- */
   var prevRender = render;

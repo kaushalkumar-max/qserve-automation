@@ -206,3 +206,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .live-t span { font-weight: 400; color: var(--muted); }
 .phone { --pw: min(300px, calc((100vh - 222px) / 2.11)); }
 @media (max-width: 1400px) { .phone { --pw: min(285px, calc((100vh - 222px) / 2.11)); } }
+/* chat and tags in the logo's colours */
+.msg.user { background: var(--ink); }
+.chat-h { color: var(--brand); }
+.tag { color: var(--muted); border-color: var(--line-h); background: var(--card2); }

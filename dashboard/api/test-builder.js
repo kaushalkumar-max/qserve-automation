@@ -185,7 +185,8 @@ Rules:
 - If the request is too unclear to build, ask ONE short question in "reply" and return the current draft steps unchanged.
 - If the user is changing an existing draft, start from the draft and change only what they asked.
 - name: short, plain (max 60 chars). description: one plain sentence a non-technical person understands.
-- reply: one or two friendly sentences summarising what the test does, how you read any unclear word
+- reply: one or two friendly sentences saying what the test WILL do when it is run ("This test creates a new retailer, logs in
+  and books ..."; never "I have created ..." - nothing has been run yet), how you read any unclear word
   (e.g. "I took 'save order' as confirming the order"), and anything left out.
 - Bulk booking is the most common request ("book 200 options men with a new retailer", "use 50937 and book 100 options"):
   use the number the user gives, one book step per brand, and check_cart after the last book step.

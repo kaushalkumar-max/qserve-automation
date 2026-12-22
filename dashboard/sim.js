@@ -545,13 +545,11 @@ export function driver(frame, { appVersion = "" } = {}) {
     guardDialogs();
     const W = frame.contentWindow;
     const lines = (W.activeCart?.() || []).length;
-    if (lines) {
-      const r = await confirmOrder();
-      const out = await waitLoggedOut();
-      return { ...r, lines, note: `${lines} option(s) in the cart: SAVE → sign → Submit → ${out}` };
-    }
-    await load();
-    return "cart is empty - the app has no Logout before an order is submitted, so the app was closed (login screen)";
+    // the app has no Logout before an order is submitted: an emptied cart is submitted too (0 pcs), which is also how the
+    // server hears that the options were deleted
+    const r = await confirmOrder();
+    const out = await waitLoggedOut();
+    return { ...r, lines, note: `${lines ? `${lines} option(s) in the cart` : "empty cart (0 pcs)"}: SAVE → sign → Submit → ${out}` };
   }
 
   function apiCalls() {
