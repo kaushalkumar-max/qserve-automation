@@ -394,6 +394,26 @@ if n_br and os.path.exists(md):
         open(md, "w").write(s1)
 report.append(f"background sync held during a dashboard test: {'yes' if n_hold else 'NOT FOUND'} · status bar safe area: {'yes' if n_frame else 'NOT ADDED'}")
 
+# 3e. saved orders (web test build only): the phone's database keeps only an order's stored fields, so an order read back
+#     never carries the server's own size/month lists (sizeWiseRatios / offerMonthWiseSets, not stored). The web stand-in
+#     hands back the same object, and the app's update then restored those lists over the user's change: deleting or
+#     editing an option that came from the server did nothing. Drop them once the order is saved, as on the phone.
+n_det = 0
+for _root in ROOTS:
+    _lib = os.path.join(_root, "lib")
+    _files = [os.path.join(d, f) for d, _, fs in os.walk(_lib) for f in fs if f.endswith(".dart")]
+    if not any(re.search(r"List<SizeWiseRatios>\s+sizeWiseRatios\s*;", open(f, errors="ignore").read()) for f in _files): continue
+    for f in _files:
+        s0 = open(f, errors="ignore").read()
+        if "class OrderDatabase" not in s0: continue
+        drop = lambda v: f"{v}.sizeWiseRatios = []; {v}.offerMonthWiseSets = []; // web test build: only stored fields stay, as on the phone"
+        s1 = re.sub(r"(?m)^(?!\s*//)(\s*)((?:getBox|box|_box)\.put\((order|orderItem)\);)", lambda m: f"{m.group(1)}{m.group(2)}{m.group(1)}{drop(m.group(3))}", s0)
+        s1 = re.sub(r"(?m)^(?!\s*//)(\s*)((?:getBox|box|_box)\.putMany\((orders)\);)", lambda m: f"{m.group(1)}{m.group(2)}{m.group(1)}for (final webO in {m.group(3)}) {{ {drop('webO').split(' //')[0]} }} // web test build: as on the phone", s1)
+        if s1 != s0:
+            n_det += s1.count("web test build: only stored fields stay") + s1.count("web test build: as on the phone")
+            open(f, "w").write(s1)
+report.append(f"saved orders keep only stored fields (delete / edit of server orders works as on the phone): {n_det if n_det else 'NOT FOUND'} place(s)")
+
 # 3d. app version shown and sent (APP_VERSION_SHOWN, e.g. 8.10.010+810010): what the app reports at login and in its (i)
 #     dialog. The code is still the branch's own (its version is kept in qserve-build.json as "source").
 shown = os.environ.get("APP_VERSION_SHOWN", "").strip()
