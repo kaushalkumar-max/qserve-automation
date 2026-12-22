@@ -79,8 +79,14 @@ export function idDriver(frame, old) {
     let r = null;
     try { const t = Win().qtestDart.scan2(); r = JSON.parse(t); blind = 0; }
     catch (e) { blind++; blindWhy = String((e && (e.message || e)) || "").split("\n")[0].slice(0, 120); }
-    return new Screen(r || EMPTY, H(), r ? "" : blindWhy);
+    last = new Screen(r || EMPTY, H(), r ? "" : blindWhy);
+    const at = last.route; mark(`${at.kind || (last.nodes.length ? "?" : "EMPTY")}${at.name ? " " + at.name : ""}${at.first ? " (first)" : ""}${last.nav().length === 5 ? " tabs" : ""}`);
+    return last;
   };
+  // the last actions and screens: kept with a failed step, so its cause can be read afterwards
+  let last = null; const hist = (window.__qhist = []), t00 = Date.now();
+  function mark(x) { const p = hist[hist.length - 1]; if (p && p[1] === x) return; hist.push([((Date.now() - t00) / 1000).toFixed(1), x]); if (hist.length > 60) hist.shift(); }
+  function press(id) { const n = last?.nodes.find((x) => x.id === id); mark(`press "${n ? String(n.label || "").slice(0, 30) || n.icon || n.kind : id}"`); q().press(id); }
 
   // Pace. A busy computer (other tabs, a tab in the background) can hold the app up for seconds: that time never counts
   // towards a limit, and after a press the app must have drawn new frames before its screen is judged.
@@ -113,7 +119,7 @@ export function idDriver(frame, old) {
     for (let i = 0; i < tries; i++) {
       const n = await until((s) => (done(s) ? "done" : find(s)), appear, what);
       if (n === "done") return true;
-      q().press(n.id); await drawn(1);
+      press(n.id); await drawn(1);
       const t0 = Date.now(); let calm = 0;
       for (;;) {
         const dt = await pause(45), s = read();
@@ -130,7 +136,7 @@ export function idDriver(frame, old) {
   const shows = (s) => s.nodes.length > 0;
   async function goBack() {
     if (!shows(read())) await soon(shows, 20000);
-    const r = q().back(); await drawn(2); await rest(900);
+    const r = q().back(); mark(`BACK -> ${r}`); await drawn(2); await rest(900);
     if (r === "popped" && !shows(read())) await soon(shows, 20000);
     return r;
   }
@@ -140,7 +146,7 @@ export function idDriver(frame, old) {
     const d = s.dialog(); if (!d) return null;
     if (PROGRESS.test(d.text) && d.text.length < 80) { await wsleep(300); return d.text; }
     const b = d.buttons.find((n) => /^(no|cancel|close|dismiss|later|not now|skip)$/i.test(n.label)) || d.buttons.find((n) => /^(ok|okay|got it|done)$/i.test(n.label));
-    if (b) { q().press(b.id); await rest(900); } else await goBack();
+    if (b) { press(b.id); await rest(900); } else await goBack();
     return d.text;
   }
 
@@ -178,7 +184,7 @@ export function idDriver(frame, old) {
     for (let t = 0; t < 6; t++) {
       if (!(await fill())) { if (t >= 2) throw new StepFailed(`the retailer code or password did not stay in the login form (screen: ${read().brief()})`); await load(); continue; }
       const n = read().btn(/^log ?in$/i); if (!n) { if (home(read())) break; await wsleep(500); continue; }
-      q().press(n.id);
+      press(n.id);
       let quiet = 0; const t0 = Date.now(); said = ""; await drawn(1);
       for (;;) {
         const dt = await pause(120), s = read();
@@ -229,7 +235,7 @@ export function idDriver(frame, old) {
       if (r !== "popped") {
         const s2 = read(); if (s2.nav().length === 5) return s2;
         // no page to close: an in-app back arrow (Open Portal pages) or the page is still being built
-        const a = s2.icon("back", (n) => n.y < 130 && n.x < 60); if (a) { q().press(a.id); await rest(900); } else await wsleep(400);
+        const a = s2.icon("back", (n) => n.y < 130 && n.x < 60); if (a) { press(a.id); await rest(900); } else await wsleep(400);
       }
     }
     throw new StepFailed(`the bottom tabs are not on screen (screen: ${read().brief()})`);
@@ -238,7 +244,7 @@ export function idDriver(frame, old) {
     for (let k = 0; k < 6; k++) {
       const s = await toTabs();
       if (SHOWS[i](s)) { await rest(400); return read(); }
-      q().press(s.nav()[i].id);
+      press(s.nav()[i].id);
       if (await soon((x) => x.nav().length === 5 && SHOWS[i](x), 5000)) { await rest(700); return read(); }
       const d = read(); if (d.dialog()) await dismiss(d);
     }
@@ -259,7 +265,7 @@ export function idDriver(frame, old) {
       if (!it.length) continue;
       if (!it.some((n) => n.table != null)) {
         const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue;
-        q().press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 2500); s = read(); it = s.item(L.i, i);
+        press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 2500); s = read(); it = s.item(L.i, i);
         if (!it.some((n) => n.table != null)) continue;
       }
       const name = (it.find((n) => n.kind === "text" && n.table == null && /[A-Za-z0-9]/.test(n.label)) || {}).label || "";
@@ -364,9 +370,9 @@ export function idDriver(frame, old) {
     for (const b of sh.boxes.filter((x) => x.enabled && +x.value > 0)) q().setText(b.id, "");
     await rest(400);
     const a = sheetOf(read()).adds[0]; if (!a) return false;
-    q().press(a.id);
+    press(a.id);
     const d = await soon((s) => s.dialog(), 3000);
-    if (d) { const y = d.buttons.find((n) => /^yes$/i.test(n.label)); if (y) { q().press(y.id); await rest(2000); } }
+    if (d) { const y = d.buttons.find((n) => /^yes$/i.test(n.label)); if (y) { press(y.id); await rest(2000); } }
     return true;
   }
   // every option in the cart with its quantity
@@ -379,7 +385,7 @@ export function idDriver(frame, old) {
         const s = read(); for (const r of listRows(s)) if (!out.some((o) => o.code === r.code)) out.push({ code: r.code, qty: r.qty, category: c.category });
         const range = s.text(/^\d+[–-]\d+ of \d+$/), m = range && range.label.match(/[–-](\d+) of (\d+)/);
         const nx = s.icon("next"); if (!m || +m[1] >= +m[2] || !nx) break;
-        q().press(nx.id); if (!(await soon((x) => x.text(/^\d+[–-]\d+ of \d+$/)?.label !== range.label, 3000))) break;
+        press(nx.id); if (!(await soon((x) => x.text(/^\d+[–-]\d+ of \d+$/)?.label !== range.label, 3000))) break;
       }
       await toTabs();
     }
@@ -493,7 +499,7 @@ export function idDriver(frame, old) {
         if (page > 1800) {
           const its = optionItems(s), title = s.nodes.filter((n) => n.kind === "text" && n.y < 110).map((n) => n.label.trim());
           const it = its.find((x) => x.code === code) || its.find((x) => title.includes(x.code)) || its.find((x) => !x.qty) || its[0];
-          if (it && tried < 4) { tried++; q().press(it.btn.id); await drawn(1); page = 0; }
+          if (it && tried < 4) { tried++; press(it.btn.id); await drawn(1); page = 0; }
         }
       } else page = 0;
       if (net() === 0) spent += dt;                                   // a page that is still being fetched is not late
@@ -520,7 +526,7 @@ export function idDriver(frame, old) {
     const n = Math.min(sizes, boxes.length), want = (i) => (i < n ? String(pcs) : "");
     const len = String(pcs).length;
     if (boxes[0].max != null && boxes[0].max < len) {
-      const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { q().press(b.id); await soon((s) => (pick(sheetOf(s) || { boxes: [], sections: [] })[0]?.max ?? 9) >= len, 2000); }
+      const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { press(b.id); await soon((s) => (pick(sheetOf(s) || { boxes: [], sections: [] })[0]?.max ?? 9) >= len, 2000); }
       boxes = pick(sheetOf(read())).filter((x) => x.enabled);
     }
     const right = (b, i) => String(b.value ?? "") === want(i) || (want(i) === "" && +b.value === 0);
@@ -537,18 +543,28 @@ export function idDriver(frame, old) {
     for (let k = 0; k < 80; k++) {
       const m = sheetOf(read())?.months || []; if (!m.length) return false;
       const bad = m.map((x, i) => [x, i === 0 ? sets : 0]).find(([x, w]) => x.value !== w); if (!bad) return true;
-      q().press((bad[0].value < bad[1] ? bad[0].plus : bad[0].minus).id); await rest(250);
+      press((bad[0].value < bad[1] ? bad[0].plus : bad[0].minus).id); await rest(250);
     }
     return true;
   }
   // press Add to cart and see the sheet go. { closed } or what the app said
   async function pressAdd(find) {
-    for (let k = 0; k < 4; k++) {
+    let blank = 0; const t0 = Date.now();
+    for (let k = 0; k < 3; k++) {
       const s = read(); if (!sheetOf(s)) return { closed: true };
       const a = find(sheetOf(s)); if (!a) { await wsleep(200); continue; }
-      q().press(a.id);
-      const r = await soon((x) => (x.dialog() ? { said: x.dialog().text } : !sheetOf(x) ? { closed: true } : null), 3500);
-      if (r) { if (r.said) await dismiss(); return r; }
+      press(a.id); await drawn(1);
+      // The app saves first and then closes this page by itself, however long that takes. Pressed a second time meanwhile it
+      // would close one page too many - in the end Home itself, which leaves an empty screen. So it is pressed again only
+      // after the app sat idle on this page for 8 seconds.
+      for (let calm = 0; calm < 8000;) {
+        const dt = await pause(45), x = read();
+        if (!shows(x)) { if ((blank += dt) > 20000) return { closed: true }; continue; }
+        if (x.busy() && Date.now() - t0 < 600000) { calm = 0; continue; }
+        if (x.dialog()) { const said = x.dialog().text; await dismiss(); return { said }; }
+        if (!sheetOf(x)) { await drawn(1); return { closed: true }; }
+        calm = net() > 0 ? 0 : calm + dt;
+      }
     }
     return { stuck: true };
   }
@@ -617,7 +633,7 @@ export function idDriver(frame, old) {
       const known = tileCode(t.label); if (known && (mem.cart?.has(known) || mem.done.has(known))) { skipped.push({ code: known, skip: "in the cart", inCart: true }); i++; mem.pos[spot] = i; continue; }
       let r;
       try {
-        q().press(tileBtn(read(), t.li, i)?.id ?? t.n.id);
+        press(tileBtn(read(), t.li, i)?.id ?? t.n.id);
         const up = await sheetReady("");
         r = up === "blank" ? { skip: "opens an empty booking sheet (the app hit an error)", app: true } : await fn(t);
       } catch (e) { r = { skip: short(e.message || e, 110) }; }
@@ -636,7 +652,7 @@ export function idDriver(frame, old) {
     const onPage = (s) => !!s.btn(/^Apply Filters?$/i);
     await act((s) => (gridOf(s) ? s.nodes.filter((n) => n.kind === "button" && n.y < 110 && n.x > 300 && !/[A-Za-z0-9]/.test(n.label)).sort((a, b) => b.x - a.x)[0] : null), onPage, "the filter page", { wait: 3000 });
     await rest(800);
-    const f = read().btn(new RegExp("^" + facet + "$", "i")); if (f) { q().press(f.id); await rest(600); }
+    const f = read().btn(new RegExp("^" + facet + "$", "i")); if (f) { press(f.id); await rest(600); }
     const vals = () => { const s = read(); return s.lists.find((l) => !l.grid && s.nodes.some((n) => n.list === l.i && n.checked != null)) || null; };
     const seen = []; let hit = null; const want = String(value).trim().toLowerCase();
     const nameOf = (it) => (it.find((n) => n.kind === "text" && /[A-Za-z]/.test(n.label)) || it.find((n) => n.kind === "text") || {}).label || "";
@@ -654,7 +670,7 @@ export function idDriver(frame, old) {
   }
   // what a product's own page says about it: "Category" -> "Mens-Tops" (label on the left, value on its right)
   const detail = (s, re) => { const l = s.nodes.find((n) => n.kind === "text" && re.test(n.label) && n.x < 150 && n.y > 300); return l ? (s.line(l, 10).filter((n) => n.kind === "text" && n.x > l.x + 40).sort((a, b) => a.x - b.x)[0]?.label || "") : ""; };
-  async function openTileAt(i, total) { const t = await tile(i, total); if (!t.n) return null; q().press(t.n.id); await sheetReady(""); return sheetOf(read()); }
+  async function openTileAt(i, total) { const t = await tile(i, total); if (!t.n) return null; press(t.n.id); await sheetReady(""); return sheetOf(read()); }
   const closeSheet = async () => { if (read().route.kind === "sheet") { await goBack(); await soon((s) => s.route.kind !== "sheet", 1500); } };
   async function searchBrand(want) {
     const B = await openBrand(want), box = (s) => s.inputs((n) => /search/i.test(n.label))[0] || null;
@@ -699,7 +715,7 @@ export function idDriver(frame, old) {
       if (!seen && optionPage(read())) {
         const it = optionItems(read()).find((x) => x.code === r.code);
         if (it) {                                                     // on the page without pieces: it did not land, add it again
-          q().press(it.btn.id); await sheetReady(r.code);
+          press(it.btn.id); await sheetReady(r.code);
           const again = await bookSheet(sizes, pcs, sets, null); if (again.skip && !again.inCart) return again;
           return { ...r, note: "added twice - the first Add to cart did not land" };
         }
@@ -743,9 +759,9 @@ export function idDriver(frame, old) {
       await act((s) => pad(s)?.submit, (s) => { if (submitted(s)) return true; const d = s.dialog(); if (d && !(PROGRESS.test(d.text) && d.text.length < 80)) { said = d.text; return true; } return false; }, "Submit", { tries: 5, wait: 10000 });
       if (submitted(read())) return { how, seconds: Math.round((Date.now() - t0) / 1000), notes };
       const d = read().dialog();
-      if (d && /must ?buy/i.test(d.text)) { const b = d.buttons.find((n) => /bypass/i.test(n.label)); if (b) { q().press(b.id); if (await soon((s) => submitted(s) || (s.dialog() && !PROGRESS.test(s.dialog().text)), 1800000)) { if (submitted(read())) return { how, seconds: Math.round((Date.now() - t0) / 1000), notes: [...notes, "MustBuy: bypassed"] }; } continue; } }
+      if (d && /must ?buy/i.test(d.text)) { const b = d.buttons.find((n) => /bypass/i.test(n.label)); if (b) { press(b.id); if (await soon((s) => submitted(s) || (s.dialog() && !PROGRESS.test(s.dialog().text)), 1800000)) { if (submitted(read())) return { how, seconds: Math.round((Date.now() - t0) / 1000), notes: [...notes, "MustBuy: bypassed"] }; } continue; } }
       await dismiss();
-      if (/no signature/i.test(said)) { const p = pad(read()); if (p) { q().press(p.clear.id); await rest(300); } continue; }
+      if (/no signature/i.test(said)) { const p = pad(read()); if (p) { press(p.clear.id); await rest(300); } continue; }
       // the app's own error (a server error, unsynced lines): it says to try again, so press Submit again like a person
       notes.push(`Submit ${turn + 1}: the app said "${short(said, 140)}"`);
       if (turn >= 4) break;
@@ -783,7 +799,7 @@ export function idDriver(frame, old) {
       if (mem.rtb[code]) return { code, skip: "already handled in this test" };
       if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true };
       const g = sh.grades[n % sh.grades.length].label;
-      q().press(sh.grades.find((x) => x.label === g).id); await rest(500);
+      press(sh.grades.find((x) => x.label === g).id); await rest(500);
       await setMonths(sets); await rest(300);
       sh = sheetOf(read()); const total = sh?.total || 0;
       const match = Object.entries(conf).find(([, t]) => t[g] && Object.values(t[g]).reduce((a, v) => a + v, 0) * sets === total);
@@ -839,8 +855,15 @@ export function idDriver(frame, old) {
   }
 
   // ---------- Reports ----------
-  const reportName = (name) => { const w = String(name || "").toLowerCase();
-    return /fit/.test(w) && /size/.test(w) ? /^Size.*\bFit\b/i : /categ/.test(w) && /size/.test(w) ? /^Size.*\bCateg/i : new RegExp("^" + String(name || "Brand").trim().replace(/\s+/g, "\\s*").replace(/[^\w\\*]/g, "."), "i"); };
+  // a report by the name of the building block -> what this client's app calls it (its settings can rename the field)
+  const FIELD = { brand: "Brand", subcategory: "SubCategory", collection: "Collection", offermonth: "OfferMonth", gender: "Gender", fit: "Fit", color: "Color", mrp: "MRP", fabric: "Fabric", adshoot: "AdShoot", mood: "Mood" };
+  const reportName = (name) => {
+    const w = String(name || "Brand").toLowerCase(), rx = (x) => String(x).trim().replace(/[^\w\s]/g, ".").replace(/\s+/g, "\\s*");
+    if (/fit/.test(w) && /size/.test(w)) return /^Size.*\bFit\b/i;
+    if (/categ/.test(w) && /size/.test(w)) return /^Size.*\bCateg/i;
+    const own = (window.__qHeaders || {})[FIELD[w.replace(/[^a-z]/g, "")]];
+    return new RegExp("^(" + [own, name || "Brand"].filter(Boolean).map(rx).join("|") + ")", "i");
+  };
   async function openReport(re) {
     if (!byId()) return old.openReport(re);
     await goTab(3); await rest(800);
@@ -851,7 +874,7 @@ export function idDriver(frame, old) {
       const b = read().item(L().i, i).find((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)); if (!b) continue;
       all.push(b.label); if (re.test(b.label)) { hit = { i, label: b.label }; break; }
     }
-    if (!hit) throw new StepFailed(`the Reports tab has no such report (it has: ${all.join(", ")})`);
+    if (!hit) { const e = new StepFailed(`the Reports tab has no such report (it has: ${all.join(", ")})`); e.shown = all; throw e; }
     await act((s) => { const n = s.item(L()?.i, hit.i).find((x) => x.kind === "button" && re.test(x.label)); if (!n && L()) q().showItem(L().i, hit.i); return n || null; },
       (s) => !s.nodes.some((n) => n.kind === "button" && n.list != null && n.item === hit.i && n.label === hit.label) && !(s.nav().length === 5 && SHOWS[3](s)), hit.label, { wait: 4000 });
     await rest(2500); await soon((s) => s.tables().length > 0 || s.has(/no data|no record|nothing/i), 4000);
@@ -868,7 +891,7 @@ export function idDriver(frame, old) {
     for (let i = 0; i < L.count; i++) {
       s = read(); let it = s.item(L.i, i); if (!it.length) { q().showItem(L.i, i); await rest(300); s = read(); it = s.item(L.i, i); }
       if (!it.length) continue;
-      if (!it.some((n) => n.table != null)) { const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue; q().press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 1500); s = read(); it = s.item(L.i, i); }
+      if (!it.some((n) => n.table != null)) { const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue; press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 1500); s = read(); it = s.item(L.i, i); }
       const name = (it.find((n) => n.kind === "text" && n.table == null && /[A-Za-z0-9]/.test(n.label)) || {}).label || "";
       for (const t of s.tables((n) => n.list === L.i && n.item === i)) add(t, name, i);
     }
@@ -902,13 +925,13 @@ export function idDriver(frame, old) {
         await act((s) => grid(s)?.rows[r.k]?.check || null, (s) => !!grid(s)?.rows[r.k]?.check?.checked, `tick ${r.cells[1] || r.k}`, { wait: 1500 });
         ticked++; oldQty += cQ >= 0 ? num(r.cells[cQ]) : 0;
       }
-      if (ticked < n) { const nx = read().icon("next"); if (!nx) break; q().press(nx.id); await rest(700); }
+      if (ticked < n) { const nx = read().icon("next"); if (!nx) break; press(nx.id); await rest(700); }
     }
     const form = (s) => (s.route.kind === "sheet" || s.route.kind === "dialog") && s.btn(/Save Changes/i) ? s : null;
     await act((s) => s.btn(/^Edit Size/), (s) => !!form(s), "Edit Size", { wait: 3000 });
     const asked = num((read().text(/for \d+ options?/i)?.label || "").match(/for (\d+)/i)?.[1]); if (asked) ticked = asked;
     const len = String(value).length, box = (s) => s.inputs()[0] || null;
-    if (box(read())?.max != null && box(read()).max < len) { const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { q().press(b.id); await soon((s) => (box(s)?.max ?? 9) >= len, 2000); } }
+    if (box(read())?.max != null && box(read()).max < len) { const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { press(b.id); await soon((s) => (box(s)?.max ?? 9) >= len, 2000); } }
     for (let k = 0; k < 4 && String(box(read())?.value) !== String(value); k++) { q().setText(box(read()).id, String(value)); await rest(300); }
     if (String(box(read())?.value) !== String(value)) throw new StepFailed(`${kind} ${theSize}: the box did not take ${value}`);
     await act((s) => (form(s) ? s.btn(/Save Changes/i) : null), (s) => !form(s), "Save Changes", { wait: 5000 });

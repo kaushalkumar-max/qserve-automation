@@ -29,6 +29,8 @@ export async function liveOrdersNote(code, password, live, server) {
     ? ` · ⚠ PORTAL BUG: Live Orders shows ${live} pcs, not ${server} - it multiplies each option's pieces by its month total (e.g. ${lines[0].units} pcs counted as ${lines[0].units}×${lines[0].units} = ${lines[0].units ** 2}). The app and the server order are right`
     : ` · ⚠ Live Orders shows ${live} pcs, the server order has ${server}`;
 }
+// the client's own names for fields and reports (QA calls Brand "Mens/Womens", MRP "MSRP" ...), from the login answer
+function keepConfig(j) { const h = j && j.Config && j.Config.CustomHeaders; if (h) window.__qHeaders = h; }
 export async function snapshot(code, password) {
   // each portal accepts its own app versions (debug 809023, QA "between 810002 and 810010"): when the server names the
   // range it accepts, ask again with its lowest version
@@ -49,7 +51,7 @@ export async function snapshot(code, password) {
     const r2 = await fetch(apiBase() + "/api/Login/Login_2", { method: "POST", headers: { "Content-Type": "application/json" }, body });
     if (!r2.ok) throw new Error(`order is locked (Open Portal) and Login_2 → ${r2.status}`);
     try {
-      const j = await r2.json();
+      const j = await r2.json(); keepConfig(j);
       const rows = (j.PastOrders || []).filter((o) => o && o.Option);
       const pcs = (o) => Object.values(o.SizeWiseQuantities || {}).reduce((a, v) => a + (+v || 0), 0);
       const by = {};
@@ -60,6 +62,7 @@ export async function snapshot(code, password) {
       fetch(apiBase() + "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {});
     }
   }
+  keepConfig(await r.clone().json().catch(() => null));
   try {
     const d = await api("Login/GetPastOrders?retailerCode=" + encodeURIComponent(code));
     const items = (d.PastOrders || []).filter((i) => i.Deleted !== true);
@@ -1231,7 +1234,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     if (!q) throw new StepFailed("the Reports tab did not load in the simulator");
     const names = q.list();
     const shownAs = q.open(id);
-    if (!shownAs) throw new StepFailed(`"${b.name}" is not in this retailer's Reports list (client settings hide it). Reports shown: ${names.join(", ") || "none"}`);
+    if (!shownAs) return { report: b.name, warning: true, note: `⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${b.name}" report (the client settings hide it) - nothing to check here. It shows: ${names.join(", ") || "none"}` };
     await d.sleep(600);
     const Sx = W().eval("S"), prod = (o) => Sx.prodByOption[o] || null;
     const cart = (W().activeCart?.() || []).map((c) => {

@@ -655,7 +655,7 @@ async function runOne(c, batch, q, appVersion) {
     refreshRun();
     const rec = { index: idx, name };
     try { const out = await fn(); rec.status = "pass"; rec.passed = true; if (out != null && typeof out !== "function") rec.detail = out; }
-    catch (e) { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); }
+    catch (e) { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); }
     rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
     steps.push(rec);
     await save({ steps });
