@@ -33,6 +33,10 @@ export async function liveOrdersNote(code, password, live, server) {
     ? ` · ⚠ PORTAL BUG: Live Orders shows ${live} pcs, not ${server} - it multiplies each option's pieces by its month total (e.g. ${lines[0].units} pcs counted as ${lines[0].units}×${lines[0].units} = ${lines[0].units ** 2}). The app and the server order are right`
     : ` · ⚠ Live Orders shows ${live} pcs, the server order has ${server}`;
 }
+// after an Order Module upload "Live Orders in Application" keeps the pieces from before it, while Retailer Status and the
+// server's order hold the new ones (seen on QA): said, not failed
+export const omLiveNote = (st, code, live, server) => (st.omQty && st.omQty.code === code && live != null && live !== server
+  ? ` · ⚠ Live Orders shows ${live} pcs, not ${server}: it does not follow an Order Module upload (Retailer Status and the server's order do)` : "");
 // the client's own names for fields and reports (QA calls Brand "Mens/Womens", MRP "MSRP" ...), from the login answer
 function keepConfig(j) {
   const c = (j && j.Config) || {}; if (c.CustomHeaders) window.__qHeaders = c.CustomHeaders;
@@ -1927,7 +1931,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         let live = null;
         if (env.portalLive) {
           for (let i = 0; i < 5; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === pcs) break; await d.sleep(3000); }
-          if (live !== pcs) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, but the whole order is ${pcs} pcs (venue ${venue} + ${pcs - venue} post venue)`);
+          if (live !== pcs && !omLiveNote(st, who.code, live, pcs)) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, but the whole order is ${pcs} pcs (venue ${venue} + ${pcs - venue} post venue)`);
         }
         // 2. if the submit answer lists lines (one row per option × size × offer month), each booked option must match
         let rowsNote = "the submit answer listed no lines";
@@ -1938,7 +1942,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
           if (bad.length) throw new StepFailed(`submitted quantities differ for ${bad.length} option(s): ${bad.slice(0, 3).join("; ")}`);
           rowsNote = `${sub.rows.length} row(s) in the submit answer match`;
         }
-        const lo = await liveOrdersNote(who.code, who.pw, live, r.current_qty);
+        const lo = omLiveNote(st, who.code, live, r.current_qty) || await liveOrdersNote(who.code, who.pw, live, r.current_qty);
         return { retailer: who.code, order_id: r.order_id, status: r.status_name, options_booked: booked.length, pcs_booked: pcs, ...(lo ? { warning: true } : {}),
           venue_qty: r.venue_qty, current_qty: r.current_qty, live_orders: live, rows_submitted: sub.rows.length,
           note: `${who.code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs = venue ${venue} + ${pcs - venue} post venue (${booked.length} option(s))`

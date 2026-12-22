@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, rtbDumpCheck } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -1449,9 +1449,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         let live = null;
         if (env.portalLive) {
           for (let i = 0; i < 3; i++) { live = liveQty(await env.portalLive(who.code).catch(() => null)); if (live === r.current_qty || live === wantQty) break; await d.sleep(3000); }
-          if (live != null && live < wantQty) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, less than the ${how}`);
+          if (live != null && live < wantQty && !omLiveNote(st, who.code, live, r.current_qty)) throw new StepFailed(`Live Orders shows ${live} pcs for ${who.code}, less than the ${how}`);
         }
-        const lo = await liveOrdersNote(who.code, who.pw, live, r.current_qty);
+        const lo = omLiveNote(st, who.code, live, r.current_qty) || await liveOrdersNote(who.code, who.pw, live, r.current_qty);
         return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live, ...(warn || lo ? { warning: true } : {}),
           note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs · ${how}` + warn + (lo || (live != null ? ` · Live Orders ${live} pcs` : "")) };
       }); break;
