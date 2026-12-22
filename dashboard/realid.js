@@ -569,7 +569,9 @@ export function idDriver(frame, old) {
     return { stuck: true };
   }
   // book the option whose sheet is open. Returns { code, pcs, sizes } or { skip: why }
-  async function bookSheet(sizes, pcs, sets, done) {
+  async function bookSheet(sizes, pcs, sets, done, mem) {
+    // what was typed, and that the app took the Add: whatever the screens do afterwards, this option counts as booked
+    const typed = (code, pcs) => { if (mem) (mem.typed ||= {})[code] = pcs; }, added = (r) => { if (mem) mem.added = r; return r; };
     let sh = sheetOf(read()); const code = sh.code;
     if (done && done.has(code)) return { code, skip: "already handled in this test" };
     if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true, qty: sh.badge };
@@ -586,6 +588,7 @@ export function idDriver(frame, old) {
       n = await fillBoxes(sec, sizes, each); want = n * each;
       const ok = await soon((s) => sheetOf(s)?.sections[0]?.total === want, 3000); sh = sheetOf(read());
       if (!ok) return { code, skip: `the sheet's Total shows ${sh?.sections[0]?.total}, not ${want}` };
+      typed(code, want);
       const r = await pressAdd((x) => x.sections[0]?.add); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to Cart did nothing" };
     } else {
       const cnt = Math.min(sizes, sh.boxes.filter((b) => b.enabled).length) || 1;
@@ -594,9 +597,10 @@ export function idDriver(frame, old) {
       const hasMonth = await setMonths(st); want = n * pcs * (hasMonth ? st : 1);
       const ok = await soon((s) => sheetOf(s)?.total === want, 3000); sh = sheetOf(read());
       if (!ok) return { code, skip: `the sheet's Total shows ${sh?.total}, not ${want}` };
+      typed(code, want);
       const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
     }
-    return { code, pcs: want, sizes: n, note };
+    return added({ code, pcs: want, sizes: n, note });
   }
   // back to the brand's grid from wherever the last option left the app
   async function toGrid() {
@@ -631,12 +635,12 @@ export function idDriver(frame, old) {
       if (t.lost) { if (++lost > 6) throw new StepFailed(`the ${key} products did not come back (screen: ${read().brief()})`); await toTabs(); await open(key); continue; }
       if (t.end) { end = true; break; }
       const known = tileCode(t.label); if (known && (mem.cart?.has(known) || mem.done.has(known))) { skipped.push({ code: known, skip: "in the cart", inCart: true }); i++; mem.pos[spot] = i; continue; }
-      let r;
+      let r; mem.added = null;
       try {
         press(tileBtn(read(), t.li, i)?.id ?? t.n.id);
         const up = await sheetReady("");
         r = up === "blank" ? { skip: "opens an empty booking sheet (the app hit an error)", app: true } : await fn(t);
-      } catch (e) { r = { skip: short(e.message || e, 110) }; }
+      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { skip: short(e.message || e, 110) }; }
       i++; mem.pos[spot] = i; lost = 0;
       if (r.code) mem.done.add(r.code);
       if (r.skip) {
@@ -708,21 +712,35 @@ export function idDriver(frame, old) {
 
   // Book `count` options of a brand; after each one the product's page must show its pieces (as a person would look)
   async function bookMany({ brand, category, options, sizes, pcs, sets }, mem, progress) {
-    return walk(brand, options, mem, async () => {
-      const r = await bookSheet(sizes, pcs, sets, mem.done);
+    const one = async () => {
+      const r = await bookSheet(sizes, pcs, sets, mem.done, mem);
       if (r.skip) return r;
-      const seen = await soon((s) => { if (gridOf(s)) return { grid: true }; const it = optionItems(s).find((x) => x.code === r.code); return it && it.qty > 0 ? it : null; }, 2500);
-      if (!seen && optionPage(read())) {
-        const it = optionItems(read()).find((x) => x.code === r.code);
-        if (it) {                                                     // on the page without pieces: it did not land, add it again
-          press(it.btn.id); await sheetReady(r.code);
-          const again = await bookSheet(sizes, pcs, sets, null); if (again.skip && !again.inCart) return again;
-          return { ...r, note: "added twice - the first Add to cart did not land" };
-        }
-      }
-      if (seen && !seen.grid && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
+      const seen = await soon((s) => { if (gridOf(s)) return { grid: true }; const it = optionItems(s).find((x) => x.code === r.code); return it && it.qty > 0 ? it : null; }, 4000);
+      if (!seen) return { ...r, unsure: "the app did not show its pieces" };
+      if (!seen.grid && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
       return r;
-    }, progress, "booked", category);
+    };
+    const R = await walk(brand, options, mem, one, progress, "booked", category);
+    // An option whose pieces the app did not show after "Add to cart": the cart's own list says whether it is in. One that
+    // is not in is replaced by the next option of the brand.
+    for (let round = 0; round < 5; round++) {
+      const open = R.out.filter((x) => x.unsure); if (!open.length) break;
+      if (progress) progress(`looking in the cart for ${short(open.map((x) => x.code).join(", "), 90)}`);
+      const rows = await cartOptionQtys(), missing = [];
+      for (const x of open) {
+        const c = rows.find((o) => o.code === x.code);
+        if (!c) { missing.push(x); continue; }
+        if (c.qty != null && c.qty !== x.pcs) x.odd = c.qty;
+        x.late = x.unsure; delete x.unsure;
+      }
+      R.out = R.out.filter((x) => !missing.includes(x));
+      for (const x of missing) { R.problems.push({ code: x.code, skip: "was not in the cart after Add to cart" }); if (mem.typed) delete mem.typed[x.code]; }
+      if (!missing.length) break;
+      const M = await walk(brand, missing.length, mem, one, progress, "booked", category);
+      R.out.push(...M.out); R.skipped.push(...M.skipped); R.problems.push(...M.problems); R.end = M.end;
+      if (!M.out.length) break;
+    }
+    return R;
   }
 
   // ---------- SAVE - sign - Submit - Logout ----------

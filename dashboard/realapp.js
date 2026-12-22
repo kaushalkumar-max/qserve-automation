@@ -991,6 +991,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const r = await d.bookMany({ brand: b.brand, category: b.category, options: b.options, sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, st.walk, say);
     try { globalThis.__lastBook = r; } catch { /* */ }
     const got = r.out.length, pcs = r.out.reduce((a, x) => a + (x.odd ?? x.pcs), 0);
+    r.out.forEach((x) => (st.walk.counted ||= new Set()).add(x.code));
     st.expected += pcs; st.options += got; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.bookedOpts = (st.bookedOpts || 0) + got;
     if (!got && r.problems.length) throw new StepFailed(`no ${r.brand} option could be booked: ${r.problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`);
     const w = walkNotes(r, b.options, "booked");
@@ -1218,6 +1219,17 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         let t = await d.cartTotals({ expect: st.expected });
         for (let i = 0; i < 2 && t.qty !== st.expected; i++) { await d.sleep(2000); await d.tab(0).catch(() => {}); t = await d.cartTotals({ expect: st.expected }); }
         if (t.qty === st.expected) return { qty: t.qty, options: t.options, amount: t.amount, note: `cart ${t.qty} pcs in ${t.options} option(s) = ${st.loginCart || 0} at login + ${st.bookedPcs || 0} booked${st.deleted ? ` - ${st.deleted} deleted` : ""}${st.edited ? ` ${st.edited > 0 ? "+" : "-"} ${Math.abs(st.edited)} by the size edit` : ""}` };
+        // an option the app was slow to add was passed over as "not booked": the cart's own list names it, with the pieces typed
+        const typed = st.walk?.typed || {};
+        if (byId() && t.qty > st.expected && Object.keys(typed).length) {
+          const rows = await d.cartOptionQtys().catch(() => []);
+          const late = rows.filter((r) => typed[r.code] != null && !st.walk.counted?.has(r.code) && r.qty === typed[r.code]), more = late.reduce((a, r) => a + r.qty, 0);
+          if (late.length && st.expected + more === t.qty) {
+            late.forEach((r) => (st.walk.counted ||= new Set()).add(r.code));
+            st.expected = t.qty; st.options += late.length; st.bookedPcs = (st.bookedPcs || 0) + more; st.bookedOpts = (st.bookedOpts || 0) + late.length;
+            return { qty: t.qty, options: t.options, amount: t.amount, warning: true, note: `⚠ cart ${t.qty} pcs in ${t.options} option(s) = everything that was typed: ${late.map((r) => r.code).join(", ")} (${more} pcs) had been added too, the app only showed it late` };
+          }
+        }
         const booked = st.bookedPcs || 0, server = st.opBefore;
         const ideas = [
           [server != null && t.qty === server + booked, `the cart holds the open order's ${server} pcs + ${booked} booked = ${t.qty} - the login reading (${st.loginCart}) was taken before the earlier orders had loaded`],
@@ -1273,12 +1285,14 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
           await d.sleep(800); t = await d.cartTotals();
         }
         if (t.qty > 0) throw new StepFailed(`the cart still shows ${t.qty} pcs in ${t.options} option(s) after deleting ${removed}`);
+        st.walk.typed = {}; st.walk.counted = new Set();
         st.expected = 0; st.options = 0; st.loginCart = 0; st.bookedPcs = 0; st.deleted = 0; st.edited = 0;
         return { removed, pcs, note: removed ? `emptied the cart: removed ${removed} option(s), ${pcs} pcs · cart now 0` : "cart already empty" };
       }); break;
       case "remove": await step(name, async () => {
         const want = +b.count || 0;
         const r = await d.removeOptions(want, b.brand || "Any", say);
+        for (const c of r.options || []) { if (st.walk.typed) delete st.walk.typed[c]; st.walk.counted?.delete(c); }
         st.expected -= r.pcs; st.options -= r.removed; st.deleted = (st.deleted || 0) + r.pcs;
         // fewer in the cart than asked for: all of them are gone, which is said; options still listed would be a failure
         if (!r.removed || (want && r.removed < want)) {
