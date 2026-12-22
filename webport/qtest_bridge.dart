@@ -520,11 +520,12 @@ JSAny? _fromParent(String name) {
   }
 }
 
-/// true while a dashboard test runs: the app then saves only when SAVE / Submit is pressed, never in the background.
+/// true in the dashboard's phone: the app then saves only when SAVE / Submit is pressed, never by itself in the background.
+/// (Opened on its own, outside the dashboard, it saves as on a phone.)
 bool qtestHold() {
-  final JSAny? v = _fromParent('__qTesting');
+  final JSAny? v = _fromParent('__qPortal');
   try {
-    return v != null && v.dartify() == true;
+    return v != null && v.dartify() is String;
   } catch (_) {
     return false;
   }

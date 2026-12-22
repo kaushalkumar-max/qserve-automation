@@ -431,6 +431,46 @@ for f in dart_files():
 n_ma = sum(len([1 for m in re.finditer(r"(?m)^(?!\s*//)[^\n]*\bMaterialApp(?:\.router)?\(", open(f, errors="ignore").read())]) for f in dart_files())
 report.append(f"safe area at the app root: {n_run} runApp ({', '.join(where) or 'NOT FOUND'}) · MaterialApp count {n_ma}")
 
+# 3c4. no background saving in the dashboard's phone, whichever part of the app is running (the Open Portal library has its
+#      own 5-minute save): every repeating timer of a minute or more, and every one that syncs, does nothing there.
+n_tm, tm_files, tm_other = 0, [], 0
+for f in dart_files():
+    s0 = open(f, errors="ignore").read()
+    if "Timer.periodic(" not in s0 or f.endswith("qtest_bridge.dart"): continue
+    out, pos, hit = "", 0, 0
+    for m in re.finditer(r"(?m)^(?P<pre>[^\n]*?)\bTimer\.periodic\(", s0):
+        if "//" in m.group("pre") or m.start() < pos: continue
+        a = m.end() - 1; b = _close(s0, a)
+        if b < 0: continue
+        args = s0[a + 1:b]
+        # split at the first comma that is not inside brackets
+        d = 0; cut = -1
+        for k, ch in enumerate(args):
+            if ch in "([{": d += 1
+            elif ch in ")]}": d -= 1
+            elif ch == "," and d == 0: cut = k; break
+        if cut < 0: continue
+        dur, cb = args[:cut], args[cut + 1:].strip()
+        if cb.endswith(","): cb = cb[:-1].rstrip()
+        secs = re.search(r"seconds:\s*(\d+)", dur)
+        if not (re.search(r"minutes|hours", dur) or (secs and int(secs.group(1)) >= 60) or re.search(r"sync", re.sub(r"\basync\b|\bawait\b", "", dur + cb), re.I)):
+            tm_other += 1; continue
+        out += s0[pos:a + 1] + dur + ", (qTimer) { if (qtest_hold.qtestHold()) { return; } (" + cb + ")(qTimer); }"
+        pos = b; hit += 1
+    if not hit: continue
+    s1 = out + s0[pos:]
+    s1 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_apppkg}/qtest_bridge.dart' as qtest_hold;\n", s1, count=1)
+    open(f, "w").write(s1); n_tm += hit; tm_files.append(os.path.relpath(f, app))
+n_sa = 0
+for f in dart_files():
+    if os.path.abspath(f) == os.path.abspath(os.path.join(app, "lib", "main.dart")): continue   # done in 3c
+    s0 = open(f, errors="ignore").read()
+    s1, k = re.subn(r"(\n\s*(?:static\s+)?Future<void>\s+_syncAllRetailers\(\)\s*async\s*\{\s*\n)", r"\1    if (qtest_hold2.qtestHold()) { return; } // web test build: no background saving\n", s0)
+    if k:
+        s1 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_apppkg}/qtest_bridge.dart' as qtest_hold2;\n", s1, count=1)
+        open(f, "w").write(s1); n_sa += k; tm_files.append(os.path.relpath(f, app))
+report.append(f"background saves off in the dashboard's phone: {n_tm} repeating timer(s), {n_sa} sync function(s) ({', '.join(tm_files) or 'none found'}) · {tm_other} short timer(s) left alone")
+
 # 3e. saved orders (web test build only): the phone's database keeps only an order's stored fields, so an order read back
 #     never carries the server's own size/month lists (sizeWiseRatios / offerMonthWiseSets, not stored). The web stand-in
 #     hands back the same object, and the app's update then restored those lists over the user's change: deleting or

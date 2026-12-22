@@ -23,9 +23,9 @@
   if (typeof window.syncCart === "function" && !window.syncCart.__keepLate) {
     var prevSync = window.syncCart;
     window.syncCart = async function (tag) {
-      // during a dashboard test: no background saves - the order goes to the server only through the on-screen
+      // in the dashboard's phone: no background saves - the order goes to the server only through the on-screen
       // SAVE -> sign -> Submit, so what the test sees is the server's answer to that save
-      try { if (/^AUTO-SYNC/.test(String(tag || "")) && window.parent && window.parent.__qTesting) { logInfo("background save skipped - a test is running (the order is saved by SAVE / Submit on screen)"); return true; } } catch (e) { }
+      try { if (/^AUTO-SYNC/.test(String(tag || "")) && window.parent && window.parent !== window && window.parent.__qPortal) { if (!window.__qNoBg) { window.__qNoBg = true; logInfo("no background saving in the dashboard: the order is saved by SAVE / Submit on screen"); } return true; } } catch (e) { }
       var before = S.cart.slice(), delAtStart = new Set(before.filter(function (c) { return c.deleted && c.dirty; }));
       var r = await prevSync.apply(this, arguments);
       var lost = before.filter(function (c) { return c.deleted && !delAtStart.has(c) && S.cart.indexOf(c) < 0; });
