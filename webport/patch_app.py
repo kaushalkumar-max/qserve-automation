@@ -394,6 +394,43 @@ if n_br and os.path.exists(md):
         open(md, "w").write(s1)
 report.append(f"background sync held during a dashboard test: {'yes' if n_hold else 'NOT FOUND'} · status bar safe area: {'yes' if n_frame else 'NOT ADDED'}")
 
+# 3c3. the safe area at the root of every app the build starts (the Open Portal library runs its own MaterialApp)
+def _close(t, i):
+    """index of the ')' that closes the '(' at t[i] (strings and comments skipped)"""
+    d, j, q = 0, i, None
+    while j < len(t):
+        c = t[j]
+        if q:
+            if c == "\\": j += 2; continue
+            if t.startswith(q, j): j += len(q); q = None; continue
+        elif t.startswith("//", j): j = t.find("\n", j); j = len(t) if j < 0 else j; continue
+        elif t.startswith("/*", j): j = t.find("*/", j) + 2; continue
+        elif t.startswith('"""', j) or t.startswith("\'\'\'", j): q = t[j:j + 3]; j += 3; continue
+        elif c in "\"'": q = c
+        elif c == "(": d += 1
+        elif c == ")":
+            d -= 1
+            if d == 0: return j
+        j += 1
+    return -1
+n_run, where = 0, []
+_apppkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
+for f in dart_files():
+    s0 = open(f, errors="ignore").read()
+    if "runApp(" not in s0 or f.endswith("qtest_bridge.dart"): continue
+    out, pos, hit = "", 0, 0
+    for m in re.finditer(r"(?m)^(?P<pre>[^\n]*?)\brunApp\(", s0):
+        if "//" in m.group("pre") or "void " in m.group("pre") or m.start() < pos: continue
+        a = m.end() - 1; b = _close(s0, a)
+        if b < 0: continue
+        out += s0[pos:a + 1] + "qtest_root.qtestRoot(" + s0[a + 1:b] + ")" ; pos = b; hit += 1
+    if not hit: continue
+    s1 = out + s0[pos:]
+    s1 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_apppkg}/qtest_bridge.dart' as qtest_root;\n", s1, count=1)
+    open(f, "w").write(s1); n_run += hit; where.append(os.path.relpath(f, app))
+n_ma = sum(len([1 for m in re.finditer(r"(?m)^(?!\s*//)[^\n]*\bMaterialApp(?:\.router)?\(", open(f, errors="ignore").read())]) for f in dart_files())
+report.append(f"safe area at the app root: {n_run} runApp ({', '.join(where) or 'NOT FOUND'}) · MaterialApp count {n_ma}")
+
 # 3e. saved orders (web test build only): the phone's database keeps only an order's stored fields, so an order read back
 #     never carries the server's own size/month lists (sizeWiseRatios / offerMonthWiseSets, not stored). The web stand-in
 #     hands back the same object, and the app's update then restored those lists over the user's change: deleting or

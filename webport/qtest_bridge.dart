@@ -227,9 +227,11 @@ List<Map<String, Object?>> _scanNodes() {
       });
       return;
     }
-    if (w is Table) n = n.copy(table: _qTables++, row: -1, col: -1);
-    if (n.table >= 0 && e is RenderObjectElement) {
-      final Object? pd = e.renderObject.parentData;
+    if (w is Table) {
+      n = n.copy(table: _qTables++, row: -1, col: -1);
+    } else if (n.table >= 0 && n.row < 0) {
+      // the cell's own widget (often a tappable one) already sits on the cell's render object
+      final Object? pd = e.renderObject?.parentData;
       if (pd is TableCellParentData && pd.y != null && pd.x != null) n = n.copy(row: pd.y, col: pd.x);
     }
     VoidCallback? tap;
@@ -537,6 +539,9 @@ double _inset(String name) {
     return 0;
   }
 }
+
+/// Around everything the app shows, whichever part of it is running (QServe or its Open Portal library).
+Widget qtestRoot(Widget app) => Builder(builder: (BuildContext c) => qtestFrame(c, app));
 
 /// The phone frame's status bar, given to the app the way a real phone does it: as the screen's safe area. App bars
 /// then draw their colour behind the status bar and start their content below it.
