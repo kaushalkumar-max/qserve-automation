@@ -102,6 +102,15 @@ op_check {expect}          - Portal: the order status. expect "Open" = Open for 
                              is in an Open Portal session); "Submitted" = the server's order has every piece the app submitted
                              (put it after the logout that submits). The order stays open after a submit: the same retailer
                              can log in, book and submit again.
+order_module {format, change, qty, add, zero, sizes}
+                           - Portal, QA ONLY: Retailer Status > Order Module. Downloads the retailer's order as Excel, types quantities
+                             into it, uploads it again and checks that Retailer Status and the server's order hold the new quantity
+                             (takes 1-3 minutes). format: Row wise | Column wise. change: how many options of the order get the new
+                             quantity (default 3; for a Rating retailer = rated options that get a quantity against their rating),
+                             qty: pieces per size to type (0-999, default 5), add: options that are not in the order yet to
+                             give a quantity (default 2), zero: options of the order to set to 0 (default 0), sizes: sizes to fill on
+                             new or rated options (default 1). Needs an Open Portal order and the app logged out:
+                             ... logout > open_portal > order_module. Then login > op_check Open to see the new quantity in the app.
 An Open Portal test starts with create_retailer > login > book (2 options are enough) > logout > open_portal > login, unless
 the user names a retailer that is Open Portal already (then use_retailer > login).
 
@@ -136,6 +145,9 @@ How QServe testers talk (map their words to blocks):
 - "check", "verify", "validate", "make sure the cart/total/quantity is right" = check_cart.
 - "search" = search {brand}. "filter" = filter {brand}. "wait 2 minutes" = wait {seconds: 120}.
 - "create/make/add a (new) retailer", "rating type retailer", "booking retailer", "RTB retailer" = create_retailer with that rtype.
+- "order module", "download the order excel / row wise / column wise file, change quantity and upload it", "enter quantity in excel" =
+  order_module (say in the reply that it runs on the QA portal). Booking: create_retailer > login > book > logout > open_portal > order_module >
+  login > op_check Open > logout. Rating: create_retailer Rating > login > rate > logout > open_portal > order_module > rating_portal.
 - "rate 50 options", "give ratings", "rating retailer" = create_retailer Rating > login > rate > logout > rating_portal.
 - "RTB retailer book 25 options", "book by grade", "rating to qty conversion" = create_retailer RTB > login > rtb_config >
   rtb_book > check_cart > logout > rtb_portal.

@@ -186,7 +186,7 @@ function renderCards() {
           const list = modeCases(), wop = list.filter((c) => !isOpCase(c)), op = list.filter(isOpCase);
           return (wop.length ? `<optgroup label="Without Open Portal">${wop.map(opt).join("")}</optgroup>` : "")
             + (op.length ? `<optgroup label="Open Portal">${op.map(opt).join("")}</optgroup>` : "")
-            + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All ${S.phoneMode === "real" ? "real-app" : "simulator"} test cases (${list.length})</option>`;
+            + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All ${S.phoneMode === "real" ? "real-app" : "simulator"} test cases (${allCases().length})</option>`;
         })()}
         <option value="__new">${S.bld.keepDraft ? "✎ Continue the draft test case…" : "＋ Create a new test case…"}</option>
       </select>
@@ -194,7 +194,7 @@ function renderCards() {
         const sel = S.cases.filter((c) => S.selected.has(c.key));
         if (sel.length > 1) return `<div class="pick-d">Runs all ${sel.length} cases one after another.</div>`;
         const c = sel[0]; if (!c) return "";
-        return `<div class="pick-d">${c.custom ? `<span class="tag">custom</span> ` : ""}${esc(c.description || "")}</div>
+        return `<div class="pick-d">${c.custom ? `<span class="tag">custom</span> ` : ""}${isQaCase(c) ? `<span class="tag">QA portal only</span> ` : ""}${esc(c.description || "")}</div>
           ${c.custom ? `<div class="pick-act"><button class="linkbtn" data-act="edit-case">Edit</button><button class="linkbtn danger" data-act="del-case">Delete</button></div>` : ""}
           <div class="pick-steps">${(c.step_names || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>`;
       })()}
@@ -204,8 +204,8 @@ function renderCards() {
   const pick = $("#casePick");
   if (pick) pick.addEventListener("change", () => {
     if (pick.value === "__new") { renderCards(); return openBuilder(null); }
-    S.selected = new Set(pick.value === "__all" ? modeCases().map((c) => c.key) : [pick.value]);
-    renderCards(); renderRunbar();
+    S.selected = new Set(pick.value === "__all" ? allCases().map((c) => c.key) : [pick.value]);
+    if (!fitPortal()) { renderCards(); renderRunbar(); }
   });
   const rcIn = $("#retCode");
   if (rcIn) rcIn.addEventListener("change", () => { setDefaultRetailer(rcIn.value); renderRunbar(); toast(`Login retailer for ${S.portal.toUpperCase()}: ${rcIn.value.trim() || "none"}`); });
@@ -312,6 +312,13 @@ const isRealCase = (c) => /^t_real_/.test(c.key) || c.platform === "real app";
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
 const modeCases = () => S.cases.filter((c) => isRealCase(c) === (S.phoneMode === "real"));
+// The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
+const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
+const allCases = () => modeCases().filter((c) => S.portal === "qa" || !isQaCase(c));
+function fitPortal() {
+  if (S.portal === "qa" || S.local.running || !S.cases.some((c) => S.selected.has(c.key) && isQaCase(c))) return false;
+  setPortal("qa"); toast("This test is for the QA portal - switched to QA"); return true;
+}
 function fitSelection() {
   const list = modeCases();
   if (![...S.selected].every((k) => list.some((c) => c.key === k)) || !S.selected.size) S.selected = new Set(list[0] ? [list[0].key] : []);
@@ -328,6 +335,7 @@ function markPhoneMode(mode) {
 function setPortal(p) {
   if (!PORTALS[p] || p === S.portal) return;
   S.portal = p;
+  if (p !== "qa") { for (const c of S.cases) if (S.selected.has(c.key) && isQaCase(c)) S.selected.delete(c.key); fitSelection(); }
   try { localStorage.setItem("qportal", p); } catch { /* */ }
   setPortalCookie(p);
   try { sessionStorage.clear(); } catch { /* */ }   // the phone's own storage (per tab)
@@ -586,6 +594,7 @@ async function runTests(override, opts = {}) {
   setPortalCookie(S.portal);
   const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   if (!cases.length) return;
+  if (S.portal !== "qa" && cases.some(isQaCase)) { setPortal("qa"); toast("This test is for the QA portal - switched to QA"); await wsleep(1500); }
   let q;
   S.busy = true; S.error = ""; renderRunbar(); keepPace(true);
   try { q = await loginRetailer(opts.retailer != null ? opts.retailer : defaultRetailer(), cases); }
@@ -771,7 +780,7 @@ document.addEventListener("click", async (e) => {
   if (act === "studio-go") return studioGo($("#studioAsk")?.value);
   if (act === "studio-ex") { const box = $("#studioAsk"); box.value = EXAMPLES[+t.dataset.i]; return box.focus(); }
   if (act === "studio-del") return deleteOwnCase(t);
-  if (act === "studio-pick") { S.selected = new Set([t.dataset.key]); renderCards(); renderRunbar(); return; }
+  if (act === "studio-pick") { S.selected = new Set([t.dataset.key]); if (!fitPortal()) { renderCards(); renderRunbar(); } return; }
   if (act === "studio-run") { const c = S.cases.find((x) => x.key === t.dataset.key); if (!c) return; S.selected = new Set([c.key]); renderCards(); renderRunbar(); return runTests([c]); }
   if (act === "studio-hand") { S.bld.keepDraft = false; return openBuilder(null); }
   if (act === "studio-draft") return openBuilder(null);

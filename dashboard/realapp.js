@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, rtbDumpCheck } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -925,7 +925,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   });
   const qr = { code, pw };
   const who = { code, pw };
-  const switchTo = (r) => { if (r.code !== who.code) { st.walk = {}; st.tried = {}; } who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
+  const switchTo = (r) => { if (r.code !== who.code) { st.walk = {}; st.tried = {}; st.rated = {}; } who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
   const liveQty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
   const st = { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {}, walk: {} };
   const byId = () => !!(d.byId && d.byId());                       // the web build tells every element by ID (realid.js)
@@ -1399,6 +1399,10 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         facts.open_portal = { retailer: r.retailer, order_id: r.order_id, venue_qty: r.venue_qty };
         return { retailer: r.retailer, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty,
           note: `${r.message} · ${r.retailer} order #${r.order_id} · venue ${r.venue_qty} pcs, current ${r.current_qty} pcs` };
+      }); break;
+      case "order_module": await step(name, () => {
+        if (st.loggedIn) throw new StepFailed("log out first - the order must be submitted before it is changed in the portal, and the app reads it again at the next login");
+        return portalOrderModule(b, who, st.rated, say);
       }); break;
       case "op_check": await step(name, async () => {
         // Order status: 0 Open for Venue Booking (new, never logged in) · 1 Confirmed by Retailer at Venue (booked) ·

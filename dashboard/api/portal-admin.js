@@ -690,7 +690,7 @@ async function typeQuantities(buf, format, plan) {
     } else if (left.add > 0 && g.cells.length) { left.add--; how = "new"; todo = first().map((c) => [c, qty]); }
     for (const [c, n] of todo || []) { g.rows[c.i] = put(g.rows[c.i], c.ref, n); edits.push({ option: g.option, delivery: c.delivery, size: c.size, from: c.q, to: n, how, ...(g.rating ? { rating: g.rating } : {}) }); c.q = n; }
     const now = g.cells.reduce((a, c) => a + c.q, 0); after += now; if (now) order[g.option] = now;
-    return g.rows.join("");
+    return plan.only && !now && !todo ? "" : g.rows.join("");
   };
   const sheet = await rewriteSheet(sheetE, (x) => {
     if (x === null) return flush();
@@ -728,17 +728,32 @@ async function orderModule(s, b, portal, say = () => {}) {
   const name = ((res.headers.get("content-disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i) || [])[1] || `(${r.retailer})_Order_All_${format === "row" ? "RowWise" : "ColumnWise"}.xlsx`;
   const got = { retailer: r.retailer, order_id: r.order_id, format, file: name, mb: Math.round(buf.length / 104857.6) / 10, download_s: secs(t0), venue_qty: r.venue_qty, qty_before: r.current_qty };
   say(`downloaded ${got.mb} MB in ${got.download_s}s - typing the quantities`);
+  b.as = format === "row" ? "text" : "number";                       // Quantity (AK) is a Text column: typing in it stores text
   const t1 = Date.now(), f = await typeQuantities(buf, format, b);
   Object.assign(got, { rows: f.rows, excel_before: f.before, excel_after: f.after, edits: f.edits.slice(0, 400), order: f.order, was: f.was, ratings: f.ratings, seen: f.seen, edit_s: secs(t1) });
   if (b.dry) return got;
   if (!f.edits.length) throw new Error(`nothing to type: the file has ${f.seen.booked} booked and ${f.seen.rated} rated option(s)`);
-  say(`typed ${f.edits.length} quantities - uploading the file`);
-  const t2 = Date.now(), fd = new FormData();
-  fd.append("file", new Blob([f.file], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
-  fd.append("asmId", r.asm_id); fd.append("retailerCode", r.retailer);
-  const up = await s.go(P + put, { method: "POST", body: fd }), ans = await up.text();
-  got.upload_s = secs(t2); got.upload_status = up.status; got.answer = text(ans).replace(/^"|"$/g, "").slice(0, 300);
-  if (!up.ok) throw new Error(`the portal refused the uploaded Order Module (${up.status}): ${got.answer.slice(0, 200)}`);
+  const t2 = Date.now(), mb = (x) => Math.round(x.length / 104857.6) / 10;
+  const send = async (file) => {
+    const fd = new FormData();
+    fd.append("file", new Blob([file], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
+    fd.append("asmId", r.asm_id); fd.append("retailerCode", r.retailer);
+    const up = await s.go(P + put, { method: "POST", body: fd }), ans = text(await up.text()).replace(/^"|"$/g, "").slice(0, 300);
+    if (!up.ok) throw new Error(`the portal refused the uploaded Order Module (${up.status}): ${ans.slice(0, 200)}`);
+    return ans;
+  };
+  say(`typed ${f.edits.length} quantities - uploading the file (${mb(f.file)} MB)`);
+  got.uploaded_mb = mb(f.file); got.answer = await send(f.file);
+  // QA takes files up to 15 MB (14.2 MB passed, 14.9 MB did not); a whole row wise file is bigger. Then only the rows of this
+  // order are uploaded, and the refusal is reported.
+  if (/wrong with file|corrupt/i.test(got.answer) && f.file.length > 14e6) {
+    got.refused = { mb: got.uploaded_mb, answer: got.answer };
+    say(`the portal refused the whole file (${got.uploaded_mb} MB) - uploading the rows of this order only`);
+    const few = await typeQuantities(buf, format, { ...b, only: true });
+    got.uploaded_mb = mb(few.file); got.answer = await send(few.file);
+  }
+  got.upload_s = secs(t2);
+  if (!/success/i.test(got.answer)) throw new Error(`the portal did not take the uploaded Order Module (${got.uploaded_mb} MB): "${got.answer.slice(0, 200)}"`);
   say(`uploaded in ${got.upload_s}s - waiting for the new quantity on Retailer Status`);
   return got;
 }
