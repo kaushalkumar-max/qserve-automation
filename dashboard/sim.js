@@ -139,8 +139,9 @@ export function driver(frame, { appVersion = "" } = {}) {
   }
 
   async function waitFor(find, ms, what) {
-    const end = Date.now() + ms;
-    while (Date.now() < end) { const el = find(); if (el) return el; await sleep(250); }
+    // time the computer was busy with other tabs does not count towards the limit
+    for (let left = ms; left > 0;) { const el = find(); if (el) return el; const t = performance.now(); await sleep(200); left -= Math.min(performance.now() - t, 300); }
+    const el = find(); if (el) return el;
     throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s`);
   }
   const waitSel = (sel, ms = 15000) => waitFor(() => { const e = one(sel); return visible(e) ? e : null; }, ms, sel);

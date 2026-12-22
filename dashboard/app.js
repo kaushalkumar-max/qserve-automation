@@ -563,15 +563,32 @@ async function loginRetailer(code, cases) {
   return { ...none, retailer_code: r.code, password: r.password, note: code ? `The login retailer ${code} does not exist on the ${S.portal.toUpperCase()} portal - created ${r.code} for this run` : `No login retailer was set for the ${S.portal.toUpperCase()} portal - created ${r.code} and set it` };
 }
 
+// Windows gives a tab in the background a low priority, which makes a running test several times slower, and Chrome may
+// freeze it to save energy. While a test runs the tab holds a lock and plays a tone far below hearing (-80 dB): it then
+// keeps its normal speed when you look at another tab.
+let hum = null, unlock = null;
+function keepPace(on) {
+  try {
+    if (on && !hum) {
+      const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+      g.gain.value = 0.0001; o.frequency.value = 40; o.connect(g).connect(a.destination); o.start(); a.resume?.().catch(() => {}); hum = a;
+    } else if (!on && hum) { hum.close().catch(() => {}); hum = null; }
+  } catch { hum = null; }
+  try {
+    if (on && !unlock && navigator.locks) navigator.locks.request("qserve-test-" + Math.random(), () => new Promise((r) => { unlock = r; })).catch(() => {});
+    else if (!on && unlock) { unlock(); unlock = null; }
+  } catch { /* older browsers */ }
+}
+
 async function runTests(override, opts = {}) {
   if (S.local.running) return;
   setPortalCookie(S.portal);
   const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   if (!cases.length) return;
   let q;
-  S.busy = true; S.error = ""; renderRunbar();
+  S.busy = true; S.error = ""; renderRunbar(); keepPace(true);
   try { q = await loginRetailer(opts.retailer != null ? opts.retailer : defaultRetailer(), cases); }
-  catch (e) { S.busy = false; S.error = `Login retailer on ${S.portal.toUpperCase()}: ${e.message || e}`; return renderRunbar(); }
+  catch (e) { S.busy = false; keepPace(false); S.error = `Login retailer on ${S.portal.toUpperCase()}: ${e.message || e}`; return renderRunbar(); }
   S.busy = false;
   S.error = ""; S.local.running = true; window.__qTesting = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
@@ -582,7 +599,7 @@ async function runTests(override, opts = {}) {
   } catch (e) {
     S.error = "Run stopped: " + (e?.message || e);
   } finally {
-    S.local.running = false; window.__qTesting = false; window.onbeforeunload = null;
+    S.local.running = false; window.__qTesting = false; window.onbeforeunload = null; keepPace(false);
     await loadRuns(); renderRuns(); renderRunbar(); renderRunner(); await refreshRun(true);
   }
 }
@@ -645,7 +662,8 @@ async function runOne(c, batch, q, appVersion) {
 
   let passed = true, message = "All steps passed";
   try {
-    await d.load(); fitSim();
+    if (!(real && d.ready())) await d.load();   // the last run left the app on a fresh login page: no need to start it again
+    fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
       await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress });

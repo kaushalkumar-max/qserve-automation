@@ -248,7 +248,7 @@ export function realDriver(frame) {
 
   async function load() {
     await new Promise((res, rej) => {
-      const t = setTimeout(() => rej(new StepFailed("the real app did not load")), 60000);
+      const t = setTimeout(() => rej(new StepFailed("the real app did not load")), 120000);
       frame.onload = () => { clearTimeout(t); res(); };
       frame.src = "/app/?t=" + Date.now();
     });

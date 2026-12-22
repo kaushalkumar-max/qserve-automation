@@ -275,6 +275,28 @@ for f in dart_files():
         open(f, "w").write(s1); n_off += n1 + n2
 report.append(f"offline checks off on the web: {n_off}")
 
+# 3i1. The login page's (i) button sits in the very corner of the screen, where a rounded phone screen cuts it: moved in.
+n_i = 0
+for f in dart_files():
+    s0 = open(f, errors="ignore").read()
+    s1, n = re.subn(r"IconButton\(\s*icon:\s*(const\s+)?Icon\(\s*Icons\.info_outline", lambda m: "IconButton(padding: const EdgeInsets.fromLTRB(8, 8, 34, 20), " + m.group(0)[len("IconButton("):].lstrip(), s0)
+    if n and "login" in os.path.basename(f).lower():
+        open(f, "w").write(s1); n_i += n
+report.append(f"login page (i) button moved in from the rounded corner: {n_i}")
+
+# 3i2. The app's network watcher starts as "Offline" and a browser never says "wifi" or "mobile", so Login pressed in the
+#      first 10 seconds answered "No Internet Connection". A phone on wifi is online at once: so is the web build.
+n_on = 0
+for f in dart_files():
+    s0 = open(f, errors="ignore").read()
+    if "NetworkState(" not in s0 and "ConnectivityResult.mobile" not in s0:
+        continue
+    s1, n1 = re.subn(r"super\(\s*(?:const\s+)?NetworkState\(\s*NetworkStatus\.Offline\s*\)\s*\)", "super(NetworkState(identical(0, 0.0) ? NetworkStatus.Online : NetworkStatus.Offline))", s0)
+    s1, n2 = re.subn(r"(\b\w+)\.contains\(ConnectivityResult\.mobile\)", r"(identical(0, 0.0) || \1.contains(ConnectivityResult.mobile))", s1)
+    if n1 + n2:
+        open(f, "w").write(s1); n_on += n1 + n2
+report.append(f"network watcher starts online on the web: {n_on}")
+
 # 3j. dart:io Directory(path) / File(path) throw "_Namespace" in a browser (e.g. logout clearing caches).
 #     In the web build they become path-only stand-ins: exists -> false, create/delete/write -> no-op.
 WEB_IO = ("""// web test build: browser-safe Directory/File

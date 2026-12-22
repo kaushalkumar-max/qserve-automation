@@ -73,7 +73,6 @@ export function idDriver(frame, old) {
   const net = () => { try { return Win().__qnet || 0; } catch { return 0; } };
   const idle = () => { try { return q().idle(); } catch { return true; } };
   const sleep = (ms) => wsleep(ms);
-  const tick = () => wsleep(45);
   const EMPTY = { route: { kind: "", name: "", first: true, settled: false }, lists: [], nodes: [] };
   let blind = 0, blindWhy = "";
   const read = () => {
@@ -83,19 +82,29 @@ export function idDriver(frame, old) {
     return new Screen(r || EMPTY, H(), r ? "" : blindWhy);
   };
 
+  // Pace. A busy computer (other tabs, a tab in the background) can hold the app up for seconds: that time never counts
+  // towards a limit, and after a press the app must have drawn new frames before its screen is judged.
+  const pause = async (ms) => { const t = performance.now(); await wsleep(ms); return Math.min(performance.now() - t, ms + 90); };   // the time that counts
+  const drawn = (n = 1, max = 20000) => new Promise((res) => {
+    let k = 0, over = false; const end = () => { if (!over) { over = true; res(); } }, w = Win();
+    const step = () => { if (++k > n) end(); else if (!over) w.requestAnimationFrame(step); };
+    try { w.requestAnimationFrame(step); } catch { end(); }
+    wsleep(max).then(end);
+  });
   async function until(fn, ms, what) {
-    const end = Date.now() + ms; let s = read();
+    let left = ms, s = read();
     for (;;) {
       const v = fn(s); if (v) return v;
-      if (Date.now() > end) throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s (screen: ${s.brief()})`);
-      await tick(); s = read();
+      if (left <= 0) throw new StepFailed(`${what} did not appear within ${Math.round(ms / 1000)}s (screen: ${s.brief()})`);
+      left -= await pause(45); s = read();
     }
   }
   const soon = (fn, ms) => until(fn, ms, "it").catch(() => null);
   // wait until the app has nothing left to draw or fetch (at most ms)
   async function rest(ms = 1500) {
-    const end = Date.now() + ms; let k = 0;
-    while (Date.now() < end) { await wsleep(35); if (idle()) { if (++k >= 2) return true; } else k = 0; }
+    await drawn(1);
+    let left = ms, k = 0;
+    while (left > 0) { left -= await pause(35); if (idle()) { if (++k >= 2) return true; } else k = 0; }
     return false;
   }
   // Press what find(s) names and see it work: done(s). While the app is busy (a server call, "Saving...") it is left
@@ -104,17 +113,26 @@ export function idDriver(frame, old) {
     for (let i = 0; i < tries; i++) {
       const n = await until((s) => (done(s) ? "done" : find(s)), appear, what);
       if (n === "done") return true;
-      q().press(n.id);
-      const t0 = Date.now(); let quiet = Date.now();
+      q().press(n.id); await drawn(1);
+      const t0 = Date.now(); let calm = 0;
       for (;;) {
-        await tick(); const s = read();
+        const dt = await pause(45), s = read();
         if (done(s)) return true;
-        if (net() > 0 || s.busy()) quiet = Date.now();
-        if (Date.now() - quiet > wait) break;
+        if (net() > 0 || s.busy()) calm = 0; else calm += s.nodes.length ? dt : dt / 5;   // a page without anything on it is still loading
+        if (calm > wait) break;
         if (Date.now() - t0 > longest) throw new StepFailed(`${what}: no answer from the app in ${Math.round(longest / 60000)} minutes (screen: ${s.brief()})`);
       }
     }
     throw new StepFailed(`${what}: pressed ${tries} times, the app did not react (screen: ${read().brief()})`);
+  }
+  // The phone's Back button, once: then the app gets the time it needs to draw what is underneath. It is never pressed on
+  // a screen that is still empty - several presses in a row would close the home page itself.
+  const shows = (s) => s.nodes.length > 0;
+  async function goBack() {
+    if (!shows(read())) await soon(shows, 20000);
+    const r = q().back(); await drawn(2); await rest(900);
+    if (r === "popped" && !shows(read())) await soon(shows, 20000);
+    return r;
   }
   // an unexpected pop-up: answer it the harmless way (No / Cancel / OK) - "Yes" on "Do you still want to continue?" would
   // clear the option and leave for Home. Returns what it said.
@@ -122,8 +140,7 @@ export function idDriver(frame, old) {
     const d = s.dialog(); if (!d) return null;
     if (PROGRESS.test(d.text) && d.text.length < 80) { await wsleep(300); return d.text; }
     const b = d.buttons.find((n) => /^(no|cancel|close|dismiss|later|not now|skip)$/i.test(n.label)) || d.buttons.find((n) => /^(ok|okay|got it|done)$/i.test(n.label));
-    if (b) q().press(b.id); else q().back();
-    await rest(900);
+    if (b) { q().press(b.id); await rest(900); } else await goBack();
     return d.text;
   }
 
@@ -131,9 +148,14 @@ export function idDriver(frame, old) {
   const loginPage = (s) => s.inputs((n) => /password/i.test(n.label)).length > 0 && !!s.btn(/^log ?in$/i);
   const HOME = /^(Quantity Summary|No Summary Data|Scan Multiple QR Code|Value Summary|Total Booking)/i;
   async function load() {
-    await old.load();
+    for (let t = 0; ; t++) {                                          // a slow connection: the app is started again, up to 3 times
+      try { await old.load(); break; } catch (e) { if (t >= 2) throw e; await wsleep(3000); }
+    }
     if (byId()) await until((s) => loginPage(s), 60000, "the app's login form").catch(() => {});
+    frame.__loadedAt = Date.now();
   }
+  // on a login page that was started a few minutes ago at most
+  const ready = () => { try { return byId() && Date.now() - (frame.__loadedAt || 0) < 600000 && loginPage(read()); } catch { return false; } };
   async function login(code, pw) {
     if (!byId()) return old.login(code, pw);
     if (!loginPage(read())) await load();
@@ -143,11 +165,11 @@ export function idDriver(frame, old) {
     // both boxes must hold what was typed, twice in a row: the form can be redrawn while the app starts up
     const fill = async () => {
       let held = 0;
-      for (const end = Date.now() + 25000; Date.now() < end;) {
+      for (let left = 25000; left > 0;) {
         const b = boxes(read());
-        if (!b.code || !b.pass) { held = 0; await wsleep(250); continue; }
-        if (b.code.value === String(code) && b.pass.value === String(pw)) { if (++held >= 2) return true; await wsleep(120); continue; }
-        held = 0; q().setText(b.code.id, String(code)); q().setText(b.pass.id, String(pw)); await wsleep(200);
+        if (!b.code || !b.pass) { held = 0; left -= await pause(250); continue; }
+        if (b.code.value === String(code) && b.pass.value === String(pw)) { if (++held >= 2) return true; await drawn(1); left -= await pause(100); continue; }
+        held = 0; q().setText(b.code.id, String(code)); q().setText(b.pass.id, String(pw)); await drawn(1); left -= await pause(150);
       }
       return false;
     };
@@ -157,14 +179,14 @@ export function idDriver(frame, old) {
       if (!(await fill())) { if (t >= 2) throw new StepFailed(`the retailer code or password did not stay in the login form (screen: ${read().brief()})`); await load(); continue; }
       const n = read().btn(/^log ?in$/i); if (!n) { if (home(read())) break; await wsleep(500); continue; }
       q().press(n.id);
-      let quiet = Date.now(); const t0 = Date.now(); said = "";
+      let quiet = 0; const t0 = Date.now(); said = ""; await drawn(1);
       for (;;) {
-        await wsleep(120); const s = read();
+        const dt = await pause(120), s = read();
         if (home(s)) break;
         const d = s.dialog();
         if (d && !(PROGRESS.test(d.text) && d.text.length < 80)) { said = d.text; break; }
-        if (net() > 0 || s.busy()) quiet = Date.now();
-        if (Date.now() - quiet > 15000) break;                    // idle and still on the form: press again
+        if (net() > 0 || s.busy()) quiet = 0; else quiet += dt;
+        if (quiet > 15000) break;                                  // idle and still on the form: press again
         if (Date.now() - t0 > 600000) throw new StepFailed("login: the app showed no answer in 10 minutes");
       }
       if (home(read())) break;
@@ -193,12 +215,17 @@ export function idDriver(frame, old) {
   ];
   // back to the page with the five tabs, closing whatever is on top the way the phone's Back button does
   async function toTabs() {
-    for (let k = 0; k < 16; k++) {
-      const s = read();
+    let empty = 0;
+    for (let k = 0; k < 20; k++) {
+      let s = read();
       if (s.nav().length === 5) return s;
+      if (!shows(s)) { if (!(await soon(shows, 20000)) && ++empty >= 3) break; continue; }
       if (s.dialog()) { await dismiss(s); continue; }
-      const r = q().back();
-      await rest(900);
+      // the bar can be missing for a moment while the page is redrawn: only a page that stays without it is closed
+      await drawn(2); await rest(400); s = read();
+      if (s.nav().length === 5) return s;
+      if (!shows(s) || s.dialog()) continue;
+      const r = await goBack();
       if (r !== "popped") {
         const s2 = read(); if (s2.nav().length === 5) return s2;
         // no page to close: an in-app back arrow (Open Portal pages) or the page is still being built
@@ -256,14 +283,14 @@ export function idDriver(frame, old) {
     await goTab(4);
     // totals on screen, or a cart that stays without any while the app has nothing left to load = empty
     // (the "Your Cart is Empty" picture has no text)
-    const need = expect === 0 ? 900 : Date.now() - justIn < 20000 ? 3000 : 1500, t0 = Date.now();
-    let s = read(), last = headQty(s), same = Date.now(), n = 0;
+    const need = expect === 0 ? 900 : Date.now() - justIn < 20000 ? 3000 : 1500;
+    let s = read(), last = headQty(s), quiet = 0, all = 0, n = 0;
+    await drawn(1);
     for (;;) {
-      await wsleep(70); s = read();
-      if (s.nav().length !== 5) { await goTab(4); same = Date.now(); n = 0; continue; }
-      const v = headQty(s), rest0 = idle() && !s.busy();
-      if (v !== last || !rest0) { if (v !== last) n = 0; last = v; same = Date.now(); } else n++;
-      const quiet = Date.now() - same, all = Date.now() - t0;
+      const dt = await pause(70); s = read(); all += dt;
+      if (s.nav().length !== 5) { await goTab(4); quiet = 0; n = 0; continue; }
+      const v = headQty(s), rest0 = idle() && !s.busy() && net() === 0;
+      if (v !== last || !rest0) { if (v !== last) n = 0; last = v; quiet = 0; } else { n++; quiet += dt; }
       if (v != null && expect != null && v === expect && n >= 2) break;
       if (v == null ? quiet > need : quiet > 800 && n >= 6 && (expect == null || v === expect || all > 6000)) break;
       if (all > 40000) break;
@@ -455,22 +482,23 @@ export function idDriver(frame, old) {
   const sheetUp = (s) => { const x = sheetOf(s); return !!x && s.route.settled !== false && (x.boxes.length > 0 || x.grades.length > 0); };
   // after a tile was pressed: the sheet opens by itself; when only the product's page shows, press its option
   async function sheetReady(code) {
-    const t0 = Date.now(); let page = 0, blank = 0, tried = 0;
+    let spent = 0, dt = 0, page = 0, blank = 0, tried = 0;
     for (;;) {
       const s = read();
       if (sheetUp(s)) return true;
       const d = s.dialog(); if (d && !PROGRESS.test(d.text)) { const said = await dismiss(s); throw new StepFailed(`the app said: ${short(said, 120)}`); }
-      if (s.route.kind === "sheet" && s.route.settled && idle() && !s.nodes.some((n) => n.kind === "text")) { blank ||= Date.now(); if (Date.now() - blank > 4000) return "blank"; } else blank = 0;
+      if (s.route.kind === "sheet" && s.route.settled && idle() && !s.nodes.some((n) => n.kind === "text")) { blank += dt; if (blank > 4000) return "blank"; } else blank = 0;
       if (optionPage(s) && idle()) {
-        page ||= Date.now();
-        if (Date.now() - page > 1800) {
+        page += dt;
+        if (page > 1800) {
           const its = optionItems(s), title = s.nodes.filter((n) => n.kind === "text" && n.y < 110).map((n) => n.label.trim());
           const it = its.find((x) => x.code === code) || its.find((x) => title.includes(x.code)) || its.find((x) => !x.qty) || its[0];
-          if (it && tried < 4) { tried++; q().press(it.btn.id); page = 0; }
+          if (it && tried < 4) { tried++; q().press(it.btn.id); await drawn(1); page = 0; }
         }
       } else page = 0;
-      if (Date.now() - t0 > 30000) throw new StepFailed(`the booking sheet did not open (screen: ${s.brief()})`);
-      await tick();
+      if (net() === 0) spent += dt;                                   // a page that is still being fetched is not late
+      if (spent > 30000) throw new StepFailed(`the booking sheet did not open (screen: ${s.brief()})`);
+      dt = await pause(45);
     }
   }
   // the options on a product's own page: code, price and the pieces already booked
@@ -554,9 +582,10 @@ export function idDriver(frame, old) {
   async function toGrid() {
     for (let k = 0; k < 10; k++) {
       const s = read(); if (gridOf(s)) return true;
+      if (!shows(s)) { if (!(await soon(shows, 20000))) return false; continue; }
       if (s.dialog()) { await dismiss(s); continue; }
       if (s.nav().length === 5) return false;                         // fell back to the tabs: the brand must be opened again
-      q().back(); await soon((x) => !!gridOf(x) || x.nav().length === 5 || !!x.dialog(), 1200); await rest(250);
+      await goBack(); await soon((x) => !!gridOf(x) || x.nav().length === 5 || !!x.dialog(), 1500);
     }
     return !!gridOf(read());
   }
@@ -612,7 +641,7 @@ export function idDriver(frame, old) {
       const t = nameOf(read().item(vals().i, i)).trim(); if (t) seen.push({ i, t });
     }
     hit = seen.find((x) => x.t.toLowerCase() === want) || seen.find((x) => x.t.toLowerCase().includes(want)) || seen.find((x) => want.includes(x.t.toLowerCase()));
-    if (!hit) { q().back(); await rest(800); return { none: seen.map((x) => x.t) }; }
+    if (!hit) { await goBack(); return { none: seen.map((x) => x.t) }; }
     const box = (s) => { const L = s.lists.find((l) => !l.grid && s.nodes.some((n) => n.list === l.i && n.checked != null)); if (!L) return null; const c = s.item(L.i, hit.i).find((n) => n.checked != null); if (!c) q().showItem(L.i, hit.i); return c || null; };
     if (!box(read())?.checked) await act(box, (s) => !!box(s)?.checked, `the ${hit.t} tick box`, { wait: 1500 });
     await act((s) => s.btn(/^Apply Filters?$/i), (s) => !onPage(s), "Apply Filters", { wait: 4000 });
@@ -622,7 +651,7 @@ export function idDriver(frame, old) {
   // what a product's own page says about it: "Category" -> "Mens-Tops" (label on the left, value on its right)
   const detail = (s, re) => { const l = s.nodes.find((n) => n.kind === "text" && re.test(n.label) && n.x < 150 && n.y > 300); return l ? (s.line(l, 10).filter((n) => n.kind === "text" && n.x > l.x + 40).sort((a, b) => a.x - b.x)[0]?.label || "") : ""; };
   async function openTileAt(i, total) { const t = await tile(i, total); if (!t.n) return null; q().press(t.n.id); await sheetReady(""); return sheetOf(read()); }
-  const closeSheet = async () => { if (read().route.kind === "sheet") { q().back(); await soon((s) => s.route.kind !== "sheet", 1500); await rest(500); } };
+  const closeSheet = async () => { if (read().route.kind === "sheet") { await goBack(); await soon((s) => s.route.kind !== "sheet", 1500); } };
   async function searchBrand(want) {
     const B = await openBrand(want), box = (s) => s.inputs((n) => /search/i.test(n.label))[0] || null;
     const code = (await openTileAt(0, B.total))?.code; if (!code) throw new StepFailed(`no ${B.name} product to search for`);
@@ -795,7 +824,7 @@ export function idDriver(frame, old) {
       if (!Object.keys(table).length) throw new StepFailed(`${h.category}: the table has no boxes to fill`);
       const okMsg = (s) => /saved successfully/i.test(`${s.toast} ${s.route.kind === "dialog" ? s.texts().join(" ") : ""}`);
       await act((s) => s.item(li, h.i).find((n) => n.kind === "button" && /^Save$/.test(n.label)) || null, okMsg, `Save (${h.category})`, { wait: 5000 });
-      await soon((s) => s.route.kind !== "dialog", 3500) || (q().back(), await rest(600));
+      await soon((s) => s.route.kind !== "dialog", 3500) || await goBack();
       done[`${brand}|${h.category}`] = table;
     }
     return { brand, done, cats: mine.map((h) => h.category) };
@@ -884,6 +913,6 @@ export function idDriver(frame, old) {
     return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
   }
 
-  return { ...old, byId, read, until, soon, rest, act, dismiss, q, load, login, goTab, toTabs, cartTotals, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
     walk, searchBrand, filterBrand, filterBy, bookMany, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }
