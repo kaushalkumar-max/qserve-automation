@@ -852,7 +852,7 @@ export function blockSteps(b) {
     case "op_check": return [b.expect === "Submitted" ? "Open Portal: order submitted post venue - status and quantities"
       : "Open Portal: order is Open for Post Venue Booking"];
     case "order_module": {
-      const does = [b.change ? `${pl(b.change, "option")} to ${b.qty} pcs` : "", b.zero ? `${pl(b.zero, "option")} to 0` : "", b.add ? `${pl(b.add, "new option")}` : ""].filter(Boolean).join(", ");
+      const does = [b.change ? `${b.change > 9000 ? "every option" : pl(b.change, "option")} to ${b.qty} pcs` : "", b.zero ? `${pl(b.zero, "option")} to 0` : "", b.add ? `${pl(b.add, "new option")}` : ""].filter(Boolean).join(", ");
       return [`Portal: Order Module ${b.format.toLowerCase()} - download, type ${does || "nothing"}, upload`];
     }
     default: return [BLOCKS[b.type]?.label || b.type];

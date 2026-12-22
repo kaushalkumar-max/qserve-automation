@@ -908,7 +908,7 @@ export function realDriver(frame) {
 
 // the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
 export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
-  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal"]);
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module"]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
