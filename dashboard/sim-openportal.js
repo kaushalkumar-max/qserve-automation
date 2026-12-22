@@ -58,8 +58,7 @@
   window.opEditSize = function (opt, size, n) {
     var q = S.op && S.opq && S.opq[opt]; if (!q) return;
     for (var m in q) q[m][size] = +n || 0;
-    var t = 0; for (var mm in q) for (var k in q[mm]) t += +q[mm][k] || 0;
-    if (!t) { delete S.opq[opt]; (S.opZero = S.opZero || {})[opt] = 1; }
+    // edited down to 0 pcs everywhere: the months and sizes stay known (all 0), so the save can clear them on the server
     rememberQ();
   };
   function exactQty(opt) { var q = S.opq && S.opq[opt]; if (!q) return null; var t = 0; for (var m in q) for (var k in q[m]) t += +q[m][k] || 0; return t; }
@@ -194,7 +193,7 @@
     var t0 = performance.now();
     try {
       // an option edited down to 0 pcs is sent as deleted, as the app does: the server keeps the old pieces of a line of zeros
-      S.cart.forEach(function (c) { c.dirty = true; if (!c.deleted && (S.opZero || {})[c.option] && itemQty(c) === 0) c.deleted = true; });
+      S.cart.forEach(function (c) { c.dirty = true; if (!c.deleted && exactQty(c.option) === 0) c.deleted = true; });
       if (!(await syncCart("FINAL-SAVE"))) { toast("Final save failed - order not submitted", true); logInfo("OP SUBMIT FAILED - final save did not go through"); return; }
       var code = S.session.RetailerCode;
       var booked = {}; activeCart().forEach(function (c) { booked[c.option] = itemQty(c); });

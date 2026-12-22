@@ -786,7 +786,8 @@ window.qSuite = async (list) => {
     const before = S.local.runId;
     try { await runTests([c], t.retailer != null ? { retailer: t.retailer } : {}); } catch (e) { st.results.push(`${st.now}: ${e.message}`); }
     const data = S.local.runId !== before ? S.local.last : null;
-    st.results.push(`${st.now}: ${data ? `${data.status} ${data.duration_seconds}s ${data.status === "failed" ? data.message : ""}` : "did not start: " + (S.error || "")}`);
+    const list0 = (data && data.steps) || [], bad = list0.find((x) => x.status === "fail"), warn = list0.filter((x) => x.detail?.warning).length;
+    st.results.push(`${t.mode} ${t.portal} ${t.key || t.name}: ${data ? `${data.status} ${data.duration_seconds}s${warn ? ` ⚠${warn}` : ""}${bad ? ` ✕ ${bad.name}: ${bad.error}` : data.status === "failed" ? ` ✕ ${data.message}` : ""}` : "did not start: " + (S.error || "")}`);
     st.done++;
   }
   st.now = "finished";
