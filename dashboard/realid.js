@@ -14,8 +14,8 @@ const short = (t, n = 160) => String(t || "").replace(/\s+/g, " ").trim().slice(
 
 // ---------- one reading of the screen ----------
 class Screen {
-  constructor(raw, H) {
-    this.H = H; this.route = raw.route || {}; this.lists = raw.lists || []; this.all = raw.nodes || [];
+  constructor(raw, H, why = "") {
+    this.H = H; this.why = why; this.route = raw.route || {}; this.lists = raw.lists || []; this.all = raw.nodes || [];
     this.nodes = this.all.filter((n) => !n.over);                       // the page itself (toasts are kept apart)
     this.toast = this.all.filter((n) => n.over && n.kind === "text").map((n) => n.label).join(" ");
     // a button of a table cell belongs to the row of the text in it, an icon to the row of its line
@@ -48,7 +48,7 @@ class Screen {
     if (!text || (/\bClear\b/.test(text) && /\bSubmit\b/.test(text))) return null;
     return { text, buttons: this.nodes.filter((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)) };
   }
-  brief() { return short(this.texts().filter((t) => !/^\d{1,2}$/.test(t)).slice(0, 7).join(" / "), 170) || (this.all.length ? "no text" : "app not ready"); }
+  brief() { return short(this.texts().filter((t) => !/^\d{1,2}$/.test(t)).slice(0, 7).join(" / "), 170) || (this.all.length ? "no text" : `app not ready${this.why ? ": " + this.why : ""}`); }
   // the tables on the screen: rows of cells { text, btn, icons }
   tables(keep) {
     const by = new Map();
@@ -75,7 +75,13 @@ export function idDriver(frame, old) {
   const sleep = (ms) => wsleep(ms);
   const tick = () => wsleep(45);
   const EMPTY = { route: { kind: "", name: "", first: true, settled: false }, lists: [], nodes: [] };
-  const read = () => { let r = null; try { r = q().scan2(); } catch { /* the page is loading */ } return new Screen(r || EMPTY, H()); };
+  let blind = 0, blindWhy = "";
+  const read = () => {
+    let r = null;
+    try { const t = Win().qtestDart.scan2(); r = JSON.parse(t); blind = 0; }
+    catch (e) { blind++; blindWhy = String((e && (e.message || e)) || "").split("\n")[0].slice(0, 120); }
+    return new Screen(r || EMPTY, H(), r ? "" : blindWhy);
+  };
 
   async function until(fn, ms, what) {
     const end = Date.now() + ms; let s = read();
@@ -438,7 +444,9 @@ export function idDriver(frame, old) {
     const first = boxes[0]?.y ?? grades[0]?.y ?? marks[0].y;
     const badge = s.nodes.find((n) => n.kind === "text" && /^\(?\d+\)?\d*$/.test(n.label) && n.x < 150 && n.y < first - 60);
     const min = s.text(/Minimum Booking Required/i);
-    const g = s.text(/^Grade\s*:/i); const gv = g && (s.line(g).filter((n) => n.kind === "text" && /^[A-J]$/.test(n.label) && n.x > g.x).sort((a, b) => a.x - b.x)[0]?.label || (g.label.match(/:\s*([A-J])$/) || [])[1] || "");
+    // the grade shown with "Grade:" - beside it or under it, never one of the grade buttons
+    const g = s.text(/^Grade\s*:/i), inBtn = (n) => grades.some((b) => n.x >= b.x - 1 && n.x <= b.x + b.w && n.y >= b.y - 1 && n.y <= b.y + b.h);
+    const gv = g && ((g.label.match(/:\s*([A-J])$/) || [])[1] || s.nodes.filter((n) => n.kind === "text" && /^[A-J]$/.test(n.label) && !inBtn(n) && Math.abs(n.x - g.x) < 90 && n.y > g.y - 14 && n.y < g.y + 60).sort((a, b) => Math.abs(a.y - g.y) + Math.abs(a.x - g.x) - Math.abs(b.y - g.y) - Math.abs(b.x - g.x))[0]?.label || "");
     return { code: sheetCode(s), boxes, months, grades, totals, total: totals[0]?.value ?? null, adds, sections, perMonth, badge: badge ? num(badge.label) : 0,
       booked: marks.some((m) => /^Update/i.test(m.label)), min: min ? num(min.label) : 0, grade: g ? gv : null };
   }
