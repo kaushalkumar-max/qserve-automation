@@ -559,7 +559,11 @@ export function idDriver(frame, old) {
     if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true, qty: sh.badge };
     let n, want, note = "";
     if (sh.perMonth) {
-      // Open Portal: the first month's own boxes, Total and Add to Cart
+      // Open Portal: the first month's own boxes, Total and Add to Cart. The app fills every month with the sizes last typed
+      // for that month, and Add to Cart on one month sends all of them to the server (the cart counts only that month):
+      // the other months are emptied first, as a careful person would do
+      const others = (x) => (x?.sections || []).slice(1).flatMap((m) => (m.booked ? [] : m.boxes.filter((b) => b.enabled && +b.value > 0)));
+      for (let k = 0; k < 5; k++) { const extra = others(sheetOf(read())); if (!extra.length) break; for (const b of extra) q().setText(b.id, ""); await rest(300); }
       const sec = (x) => x?.sections[0]?.boxes || [];
       const cnt = Math.min(sizes, sec(sh).filter((b) => b.enabled).length) || 1;
       let each = pcs; if (sh.min > cnt * pcs) { each = Math.ceil(sh.min / cnt); note = `needs at least ${sh.min} pcs`; }

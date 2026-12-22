@@ -123,8 +123,8 @@ async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
   return data ? settled(data) : data;
 }
-// a run whose tab was closed never finishes: no news for 35 minutes (a step waits 30 at most) = stopped
-const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - new Date(r.updated_at || r.created_at).getTime() > 35 * 60000
+// a run whose tab was closed never finishes: no sign of life for 4 minutes = stopped
+const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - new Date(r.updated_at || r.created_at).getTime() > 4 * 60000
   ? { ...r, status: "stopped", message: "Stopped: the tab running this test was closed" } : r);
 
 // ---------------- main screen ----------------
@@ -619,6 +619,9 @@ async function runOne(c, batch, q, appVersion) {
   S.local.ids.add(id); S.local.runId = id; S.selRunId = id; S.follow = true;
   await loadRuns(); renderRuns(); await refreshRun(true);
   const save = (patch) => sb.from("test_runs").update(patch).eq("run_id", id);
+  // a sign of life every 30 seconds: a run without one is shown as stopped (its tab was closed)
+  let over = false;
+  (async () => { while (!over && S.local.running) { await wsleep(30000); if (!over && S.local.running) save({ updated_at: new Date().toISOString() }).then(() => {}, () => {}); } })();
 
   const notes = q.note ? [q.note] : [];
   // portal first: the API check logs in as the retailer, which the portal then shows as "relogged"
@@ -692,6 +695,7 @@ async function runOne(c, batch, q, appVersion) {
     try { portalAfter = await portalLive(who.code); } catch (e) { notes.push("Real portal (after): " + e.message); }
     try { after = await snapshot(who.code, who.pw); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
   }
+  over = true;
   const calls = d.apiCalls().map((x) => (/\/Logout/i.test(x.path) ? { ...x, method: "POST", fixed: true } : x));
   await save({
     status: passed ? "passed" : "failed", passed, message, finished_at: new Date().toISOString(),
