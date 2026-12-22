@@ -426,7 +426,7 @@ function renderLive() {
       const s = done[i]; const cur = i === curIdx && !s;
       const cls = s ? s.status : cur ? "cur" : "todo";
       const det = s?.detail && typeof s.detail === "object" ? s.detail : null;
-      const note = det?.note ? `<div class="snote">${esc(det.note)}</div>` : "";
+      const note = det?.note ? `<div class="snote${det.warning ? " w" : ""}">${esc(det.note)}</div>` : "";
       const file = det?.file ? `<a class="sfile" href="#" data-file="${esc(det.file)}" data-name="${esc(det.filename || "report")}">⬇ ${esc(det.filename || "Download")}</a>` : "";
       return `<li class="${cls}"><span class="s">${stepIcon(s?.status, cur)}</span><span>${esc(n)}${note}${file}${s?.error ? `<div class="err">${esc(s.error)}</div>` : ""}</span>
         <span class="sec">${s?.seconds != null ? s.seconds + "s" : ""}</span></li>`;

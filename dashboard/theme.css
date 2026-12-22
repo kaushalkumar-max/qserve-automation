@@ -210,3 +210,21 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .msg.user { background: var(--ink); }
 .chat-h { color: var(--brand); }
 .tag { color: var(--muted); border-color: var(--line-h); background: var(--card2); }
+
+/* ---------- steps of a run: icon, text and seconds in their own columns ---------- */
+.steps { max-height: 380px; margin-top: 10px; padding: 0 8px 0 0; }
+.steps li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: 10px; align-items: start; padding: 8px 4px; line-height: 1.45; border-radius: 0; }
+.steps li + li { border-top: 1px solid var(--line2); }
+.steps li .s { width: 18px; line-height: 19px; }
+.steps li .sec { margin: 0; line-height: 19px; white-space: nowrap; }
+.steps .snote { overflow-wrap: anywhere; }
+.steps .snote.w { color: #8a5a00; }
+
+/* ---------- scrollbars: thin and quiet, light on every computer ---------- */
+:root { color-scheme: light; }
+.st-list, .steps, .steps-ed, .chat { scrollbar-width: auto; scrollbar-color: auto; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d9d2d0; border: 3px solid transparent; background-clip: content-box; border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: #bdb4b2; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; width: 0; height: 0; background: transparent; }
