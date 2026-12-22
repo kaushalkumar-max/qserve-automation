@@ -709,6 +709,16 @@ async function runOne(c, batch, q, appVersion) {
   await loadRuns(); renderRuns(); await refreshRun(true);
 }
 
+// The app in the phone takes the keyboard when it starts and whenever a test types in it. The box you are typing in gets
+// it back at once - unless the mouse is on the phone, then you clicked there yourself.
+let typing = null;
+document.addEventListener("focusin", (e) => { const t = e.target; if (t !== S.frame) typing = /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable ? t : null; });
+window.addEventListener("blur", () => setTimeout(() => {
+  if (!S.frame || document.activeElement !== S.frame || !typing || !typing.isConnected) return;
+  if (S.frame.matches(":hover")) { typing = null; return; }
+  const t = typing, a = t.selectionStart, b = t.selectionEnd;
+  t.focus({ preventScroll: true }); try { if (a != null) t.setSelectionRange(a, b); } catch { /* number boxes have no cursor position */ }
+}, 0));
 window.addEventListener("pagehide", () => {
   if (!S.local.running || !S.local.runId) return;
   try {
