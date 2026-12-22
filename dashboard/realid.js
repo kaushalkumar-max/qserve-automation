@@ -715,9 +715,19 @@ export function idDriver(frame, old) {
     const one = async () => {
       const r = await bookSheet(sizes, pcs, sets, mem.done, mem);
       if (r.skip) return r;
-      const seen = await soon((s) => { if (gridOf(s)) return { grid: true }; const it = optionItems(s).find((x) => x.code === r.code); return it && it.qty > 0 ? it : null; }, 4000);
+      const all = (mem.overall ||= {}); let key = "", qty = null;       // each product's own "Overall qty", as last read
+      const seen = await soon((s) => {
+        if (gridOf(s)) return { grid: true };
+        const its = optionItems(s), it = its.find((x) => x.code === r.code), o = s.text(/^Overall qty\s*:?\s*[\d,]+$/i);
+        key = its[0]?.code || ""; qty = o ? num(o.label.replace(/^\D+/, "")) : null;
+        if (it) return it.qty > 0 ? it : null;
+        // a product with many options lists only the first dozen: its "Overall qty" must have grown by these pieces
+        if (!key || qty == null) return null;
+        return (all[key] == null ? qty >= r.pcs : qty === all[key] + r.pcs) ? { overall: qty } : null;
+      }, 4000);
+      if (key && qty != null) all[key] = qty; else if (key && all[key] != null) all[key] += r.pcs;
       if (!seen) return { ...r, unsure: "the app did not show its pieces" };
-      if (!seen.grid && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
+      if (seen.qty != null && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
       return r;
     };
     const R = await walk(brand, options, mem, one, progress, "booked", category);
