@@ -24,11 +24,11 @@
   - app version: 8.10.010+810010 (source code version 8.10.002+810002)
   - web/index.html: timers and frames keep running in a background tab
   - web/index.html: each dashboard tab keeps its own app storage
-  - web/index.html: debug API calls routed to same-origin /api
+  - web/index.html: debug API calls routed to same-origin /api: yes · test bridge page part: yes
   - js_diag: null-check class not found
 - entry point: lib/main_qserve.dart
 - pub get exit: 0
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-5bi50nz50-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-m0pj79eli-kaushalkumar-max.vercel.app · dashboard /app
