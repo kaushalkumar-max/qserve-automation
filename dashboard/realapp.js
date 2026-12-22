@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, rtbDumpCheck } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -1209,7 +1209,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     switch (b.type) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
-      case "rate": await step(name, () => rate(b)); break;
+      case "rate": await step(name, async () => { const r = await rate(b); if (st.omQty) st.omQty.lastRated = true; return r; }); break;
       case "rtb_config": await step(name, () => rtbConfig(b)); break;
       case "rtb_book": await step(name, () => rtbBook(b)); break;
       case "rating_portal": await step(name, () => ratingPortal()); break;
@@ -1402,7 +1402,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "order_module": await step(name, () => {
         if (st.loggedIn) throw new StepFailed("log out first - the order must be submitted before it is changed in the portal, and the app reads it again at the next login");
-        return portalOrderModule(b, who, st.rated, say);
+        return portalOrderModule(b, who, st, say);
       }); break;
       case "op_check": await step(name, async () => {
         // Order status: 0 Open for Venue Booking (new, never logged in) · 1 Confirmed by Retailer at Venue (booked) ·
@@ -1416,7 +1416,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
           let cart = null;
           st.opBefore = r.current_qty;
           if (st.loggedIn) {
-            cart = (await d.cartTotals()).qty;
+            const t = await d.cartTotals(), graded = !t.qty && d.ratingCart ? await d.ratingCart() : null;
+            if (graded) return ratingCartCheck(graded, who.code, r);
+            cart = t.qty;
             st.opCartAtLogin = cart;
             // the real 8.10 app starts post-venue booking with an empty cart (the venue order stays on the server)
             // the phone app loads the earlier order at login. Fewer pcs than the server can be right (options taken out of

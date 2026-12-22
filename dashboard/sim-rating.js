@@ -222,11 +222,13 @@
   function vRatingCart() {
     var gs = grades(), groups = {}, order = [];
     activeCart().forEach(function (c) {
-      var p = S.prodByOption[c.option]; if (!p || !c.rating) return;
+      // opened after the venue, the real app also lists options that only got pieces (Order Module Excel): counted, no grade
+      var p = S.prodByOption[c.option]; if (!p || (!c.rating && !S.op)) return;
       var b = p.Brand || "", cat = p.Category || "";
       if (!groups[b]) { groups[b] = { brand: b, rows: {}, ro: [] }; order.push(b); }
       var g = groups[b]; if (!g.rows[cat]) { g.rows[cat] = { n: 0 }; g.ro.push(cat); }
-      g.rows[cat][c.rating] = (g.rows[cat][c.rating] || 0) + 1; g.rows[cat].n++;
+      if (c.rating) g.rows[cat][c.rating] = (g.rows[cat][c.rating] || 0) + 1;
+      g.rows[cat].n++;
     });
     if (!order.length) return I.cartShell(I.syncStrip() + '<div class="qa-empty"><img src="' + I.A + 'empty_cart.svg" alt="Cart is empty"></div>');
     var tiles = order.map(function (b) {

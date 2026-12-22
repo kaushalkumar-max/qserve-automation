@@ -89,7 +89,8 @@
   function opBody(lines) {
     var products = [];
     // a kept line with no sizes would be saved as 0 pcs (wiping a venue line) - never send one
-    lines = lines.filter(function (o) { return o.Deleted || (S.opq && S.opq[o.Option]) || (o.SizeWiseRatios || []).some(function (r) { return +r.Ratio > 0; }); });
+    // - except a graded one (Rating retailer): the app sends its grade with every size and month 0
+    lines = lines.filter(function (o) { return o.Deleted || o.Rating || (S.opq && S.opq[o.Option]) || (o.SizeWiseRatios || []).some(function (r) { return +r.Ratio > 0; }); });
     lines.forEach(function (o) {
       var ex = S.opq && S.opq[o.Option];
       if (ex) {
@@ -103,6 +104,7 @@
         return;
       }
       var ratios = o.SizeWiseRatios || [], months = (o.OfferMonthWiseSets || []).filter(function (m) { return +m.Sets > 0; });
+      if (!months.length && o.Rating) months = (o.OfferMonthWiseSets || []).slice();
       if (!months.length) months = [{ OfferMonth: "", Sets: 1 }];
       months.forEach(function (m) {
         var q = {}, plants = {};
@@ -138,7 +140,7 @@
       return { Guid: first.Guid || (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
         RetailerCode: first.RetailerCode, Option: opt, SizeWiseRatios: ratios, OfferMonthWiseSets: months,
         ClusterWiseRatings: [], Rating: first.Rating || "", Remark: first.Remark || "", Deleted: false };
-    }).filter(function (o) { return o.SizeWiseRatios.length; });
+    }).filter(function (o) { return o.SizeWiseRatios.length || o.Rating; });   // a Rating retailer's options carry a grade, often no pieces
     return { lines: out, mixed: mixed };
   }
 

@@ -309,6 +309,17 @@ export function idDriver(frame, old) {
     return { qty, amount: headAmt(s) ?? br.reduce((a, b) => a + b.amount, 0), options: br.reduce((a, b) => a + b.options, 0), brands: br.map((b) => ({ name: b.name, options: b.options, qty: b.qty })),
       how: br.length && sum !== qty ? `header ${qty}, tables ${sum}` : "header" };
   }
+  // the cart of a Rating retailer: a column per grade and the number of options last. null = not such a cart
+  async function ratingCart() {
+    await goTab(4); await rest(600);
+    const T = read().tables().filter((t) => t.head.slice(1, -1).some(isGrade)); if (!T.length) return null;
+    let options = 0, rated = 0;
+    for (const t of T) for (const r of t.rows.slice(1)) {
+      if (!r.cells[0] || /^Total\s*:?$/i.test(r.cells[0])) continue;
+      options += num(r.cells[t.head.length - 1]); t.head.forEach((h, i) => { if (i && i < t.head.length - 1 && isGrade(h)) rated += num(r.cells[i]); });
+    }
+    return { options, rated };
+  }
   const brandMatch = (names, want) => {
     const w = String(want || "").trim().toLowerCase(), low = (x) => x.toLowerCase();
     return names.find((x) => low(x) === w) || names.find((x) => low(x).startsWith(w + " ")) || names.find((x) => low(x).startsWith(w)) || null;
@@ -975,6 +986,6 @@ export function idDriver(frame, old) {
     return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
   }
 
-  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
     walk, searchBrand, filterBrand, filterBy, bookMany, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }

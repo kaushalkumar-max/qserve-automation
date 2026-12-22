@@ -902,34 +902,47 @@ async function portalStream(action, body, say) {
   if (!out) throw new StepFailed("the portal step ended without an answer - the portal took longer than 5 minutes");
   return out;
 }
+// A Rating retailer opened after the venue: the app shows its grades, not its pieces. So the app's cart is compared with the
+// portal's rating Excel: the same number of graded options. cart = { options, rated }
+export async function ratingCartCheck(cart, code, r) {
+  const ex = await portalAdmin("rating_excel", { retailer: code }), on = ex.rows.filter((x) => String(x.rating || "").trim()).length;
+  if (cart.rated !== on) throw new StepFailed(`the app's cart has ${cart.rated} rated option(s), the portal's rating Excel ${on} - the ratings did not load into the app`);
+  return { retailer: code, order_id: r.order_id, status: r.status_name, venue_qty: r.venue_qty, current_qty: r.current_qty, rated: on,
+    note: `${code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs · app cart ${cart.options} option(s), ${cart.rated} rated = portal (the app shows a Rating retailer's grades, not its pieces)` };
+}
 // Portal: Retailer Status > Order Module (QA only). Download the order as Excel, type quantities into the cells the sheet leaves
 // open, upload it, refresh: Retailer Status and the server's order must hold exactly what the Excel holds. `rated` = the grades
 // given in the app in this test, which must stand in the Excel's Partner Rating column.
-export async function portalOrderModule(b, who, rated, say) {
+export async function portalOrderModule(b, who, st, say) {
+  const rated = st.rated || {};
   if (window.__qPortal !== "qa") throw new NotHere("⚠ the Order Module is only on the QA portal - nothing to check on debug");
   const code = who.code, warn = []; let s0 = await portalAdmin("order_status", { retailer: code });
   if (s0.status === 1) { say?.(`${code} is not Open Portal yet - the ASM opens it first`); await portalAdmin("open_portal", { retailer: code }); s0 = await portalAdmin("order_status", { retailer: code }); warn.push("the order was not Open Portal yet: opened it first"); }
+  // pieces typed in an Excel before must still be there: rating more options in the app must not touch them
+  if (st.omQty && st.omQty.code === code && st.omQty.lastRated && (s0.current_qty || 0) !== st.omQty.qty) throw new StepFailed(`${code} had ${st.omQty.qty} pcs from the last Order Module, now ${s0.current_qty} - the app's submit changed them`);
   const o = await portalStream("order_module", { retailer: code, format: /col/i.test(b.format) ? "column" : "row", change: b.change, zero: b.zero, add: b.add, sizes: b.sizes, qty: b.qty }, say);
   const wrong = Object.entries(rated || {}).filter(([opt, g]) => o.ratings[opt] !== g).map(([opt, g]) => `${opt}: app ${g}, Excel ${o.ratings[opt] || "none"}`);
   if (wrong.length) throw new StepFailed(`the downloaded Order Module has other ratings than the app for ${wrong.length} option(s): ${wrong.slice(0, 4).join("; ")}`);
   if (o.excel_before !== (s0.current_qty || 0)) warn.push(`the downloaded Excel holds ${o.excel_before} pcs, Retailer Status said ${s0.current_qty}`);
   // the page is refreshed until the new quantity is there
-  let st = null; const want = o.excel_after;
-  for (let i = 0; i < 24; i++) { st = await portalAdmin("order_status", { retailer: code }); if (st.current_qty === want) break; say?.(`Retailer Status shows ${st.current_qty} pcs, the uploaded Excel holds ${want} - looking again`); await sleep(5000); }
-  if (st.current_qty !== want) throw new StepFailed(`uploaded ("${o.answer}"), but Retailer Status still shows ${st.current_qty} pcs for ${code} - the Excel holds ${want} pcs (${o.excel_before} before, ${o.edits.length} quantities typed)`);
-  if (st.venue_qty !== s0.venue_qty) throw new StepFailed(`the venue quantity changed from ${s0.venue_qty} to ${st.venue_qty} pcs - the Order Module must only change the current quantity`);
+  const apart = (s0.current_qty || 0) - o.excel_before;             // pieces of options that are not in the product master any more
+  let now = null; const want = o.excel_after + apart;
+  for (let i = 0; i < 24; i++) { now = await portalAdmin("order_status", { retailer: code }); if (now.current_qty === want) break; say?.(`Retailer Status shows ${now.current_qty} pcs, expected ${want} after the upload - looking again`); await sleep(5000); }
+  if (now.current_qty !== want) throw new StepFailed(`uploaded ("${o.answer}"), but Retailer Status still shows ${now.current_qty} pcs for ${code}, not ${want} (the Excel held ${o.excel_before} pcs, ${o.edits.length} quantities were typed, now it holds ${o.excel_after})`);
+  if (now.venue_qty !== s0.venue_qty) throw new StepFailed(`the venue quantity changed from ${s0.venue_qty} to ${now.venue_qty} pcs - the Order Module must only change the current quantity`);
   // the order itself, option by option, read the way the app reads it
   const sv = await snapshot(code, who.pw).catch(() => null); let lines = "";
   if (sv) {
-    const got = Object.fromEntries(sv.lines.map((l) => [l.option, l.units])), opts = [...new Set([...Object.keys(o.order), ...Object.keys(got)])];
+    const got = Object.fromEntries(sv.lines.map((l) => [l.option, l.units])), opts = [...new Set([...Object.keys(o.order), ...(apart ? [] : Object.keys(got))])];
     const bad = opts.filter((k) => (o.order[k] || 0) !== (got[k] || 0)).map((k) => `${k}: Excel ${o.order[k] || 0}, server ${got[k] || 0}`);
     if (bad.length) throw new StepFailed(`${bad.length} option(s) differ between the uploaded Excel and the server's order: ${bad.slice(0, 4).join("; ")}`);
     lines = ` · server order: all ${Object.keys(o.order).length} option(s) match`;
   }
+  st.omQty = { code, qty: want, lastRated: false };
   if (o.refused) warn.push(`PORTAL BUG: QA refused the whole file (${o.refused.mb} MB) with "${o.refused.answer}" - it takes files up to 15 MB, but its page says "File Uploaded" anyway. Uploaded only this order's rows (${o.uploaded_mb} MB), which it took`);
   const by = (how) => { const l = o.edits.filter((e) => e.how === how), k = new Set(l.map((e) => e.option)).size; return k ? `${k} ${how === "new" ? "new" : how === "to 0" ? "set to 0" : "changed"} (${l.slice(0, 2).map((e) => `${e.option}${e.rating ? ` [${e.rating}]` : ""} ${e.delivery} ${e.size}: ${e.from}→${e.to}`).join(", ")}${l.length > 2 ? "…" : ""})` : ""; };
-  return { retailer: code, order_id: o.order_id, excel: o.file, typed: o.edits.length, qty_before: o.excel_before, qty_after: want, venue_qty: st.venue_qty, ...(warn.length ? { warning: true } : {}),
-    note: `${o.format === "row" ? "Row" : "Column"} wise Excel ${o.mb} MB in ${Math.round(o.download_s)}s · typed ${o.edits.length} quantities: ${[by("changed"), by("to 0"), by("new")].filter(Boolean).join(" · ")} · "${o.answer}" · Retailer Status ${o.excel_before} → ${want} pcs = Excel, venue ${st.venue_qty} unchanged${lines}` + (warn.length ? ` · ⚠ ${warn.join(" · ")}` : "") };
+  return { retailer: code, order_id: o.order_id, excel: o.file, typed: o.edits.length, qty_before: s0.current_qty || 0, qty_after: want, venue_qty: now.venue_qty, ...(warn.length ? { warning: true } : {}),
+    note: `${o.format === "row" ? "Row" : "Column"} wise Excel ${o.mb} MB in ${Math.round(o.download_s)}s · typed ${o.edits.length} quantities: ${[by("changed"), by("to 0"), by("new")].filter(Boolean).join(" · ")} · "${o.answer}" · Retailer Status ${s0.current_qty || 0} → ${want} pcs = Excel, venue ${now.venue_qty} unchanged${lines}` + (warn.length ? ` · ⚠ ${warn.join(" · ")}` : "") };
 }
 // what the retailer used from step i on must be able to do (until the test changes to another one)
 export function retailerPlan(steps) {
@@ -1852,7 +1865,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "app_report": await step(name, () => appReport(b)); break;
       case "qps_check": await step(name, () => qpsCheck(b)); break;
       case "qps_reach": await step(name, () => qpsReach(b)); break;
-      case "rate": await step(name, () => rate(b)); break;
+      case "rate": await step(name, async () => { const r = await rate(b); if (st.omQty) st.omQty.lastRated = true; return r; }); break;
       case "rtb_config": await step(name, () => rtbConfig(b)); break;
       case "rtb_book": await step(name, () => rtbBook(b)); break;
       case "rating_portal": await step(name, () => ratingPortal()); break;
@@ -1877,7 +1890,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "order_module": await step(name, () => {
         if (st.loggedIn) throw new StepFailed("log out first - the order must be submitted before it is changed in the portal, and the app reads it again at the next login");
-        return portalOrderModule(b, who, st.rated, env.progress);
+        return portalOrderModule(b, who, st, env.progress);
       }); break;
       case "op_check": await step(name, async () => {
         const submitted = b.expect === "Submitted";
@@ -1889,6 +1902,10 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
           if (st.loggedIn && !st.op) throw new StepFailed("the order is open for post venue booking but the app logged in the normal way (no Open Portal session)");
           // logged in the Open Portal way: the app's cart must hold the open order with its pieces
           let cart = null;
+          if (st.loggedIn && st.op && +simS().session?.RetailerType === 2) {
+            const c = W().activeCart() || [];
+            return ratingCartCheck({ options: c.length, rated: c.filter((x) => x.rating).length }, who.code, r);
+          }
           if (st.loggedIn && st.op) {
             cart = (await d.cartTotals()).qty;
             if (cart !== r.current_qty) throw new StepFailed(`the app cart shows ${cart} pcs but ${who.code}'s open order has ${r.current_qty} pcs - the confirmed order did not load into the cart`);
