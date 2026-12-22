@@ -324,7 +324,7 @@ function setPortal(p) {
   S.portal = p;
   try { localStorage.setItem("qportal", p); } catch { /* */ }
   setPortalCookie(p);
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith("flutter.")) localStorage.removeItem(k); } catch { /* */ }
+  try { sessionStorage.clear(); } catch { /* */ }   // the phone's own storage (per tab)
   document.querySelectorAll("#portalMode button").forEach((x) => x.classList.toggle("on", x.dataset.portal === p));
   const f = S.frame;
   if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();

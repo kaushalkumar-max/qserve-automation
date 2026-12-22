@@ -432,6 +432,11 @@ if os.path.exists(idx):
     if os.path.exists(_bg) and "__qTimers" not in h:
         h = re.sub(r"<head>", lambda m: "<head>\n<script>\n" + open(_bg).read() + "\n</script>", h, count=1)
         report.append("web/index.html: timers and frames keep running in a background tab")
+    # every dashboard tab is its own phone: the app's saved settings and logins stay in that tab
+    if "__qOwnStore" not in h:
+        h = re.sub(r"<head>", lambda m: "<head>\n<script>\n  // QServe web test build: this tab's phone keeps its own storage (two tabs never mix)\n"
+            "  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return window.sessionStorage; } }); window.__qOwnStore = true; } catch (e) {}\n</script>", h, count=1)
+        report.append("web/index.html: each dashboard tab keeps its own app storage")
     js = """<script>
   // QServe web test build: debug-server API calls go through this site's /api proxy (same origin, no CORS)
   (function () {
@@ -439,7 +444,7 @@ if os.path.exists(idx):
     // which portal: the dashboard tab that holds this app says (window.__qPortal); QA calls go to /qa/api, debug to /api.
     // Per tab, so two dashboard tabs on different portals never mix. Opened alone: debug.
     function pfx() { try { return window.parent && window.parent !== window && window.parent.__qPortal === 'qa' ? '/qa' : ''; } catch (e) { return ''; } }
-    function fix(u) { if (typeof u !== 'string') return u; var v = u.replace(HOSTS, ''); return /^\/api\//.test(v) ? pfx() + v : v; }
+    function fix(u) { if (typeof u !== 'string') return u; var v = u.replace(HOSTS, ''); return /^\\/api\\//.test(v) ? pfx() + v : v; }
     // trace: method, path, query keys only (no values, no bodies), status, time, size
     function short(u) { try { var x = new URL(u, location.href); var k = []; x.searchParams.forEach(function (v, n) { k.push(n); });
       return (x.host === location.host ? '' : x.host) + x.pathname + (k.length ? '?' + k.join(',') : ''); } catch (e) { return String(u).split('?')[0]; } }
@@ -534,6 +539,12 @@ if os.path.exists(idx):
     var Q = window.qtest = {
       ready: function () { return !!window.qtestDart; },
       scan: function () { try { return JSON.parse(window.qtestDart.scan()); } catch (e) { return []; } },
+      // version 2: the screen with its lists, tables and pop-ups - every tile, row and icon has its own place name
+      scan2: function () { try { return window.qtestDart.scan2 ? JSON.parse(window.qtestDart.scan2()) : null; } catch (e) { return null; } },
+      showItem: function (l, i) { try { return JSON.parse(window.qtestDart.showItem(+l, +i)); } catch (e) { return null; } },
+      toEnd: function (l) { try { return JSON.parse(window.qtestDart.toEnd(+l)); } catch (e) { return null; } },
+      back: function () { try { return String(window.qtestDart.back()); } catch (e) { return 'none'; } },
+      net: function () { return window.__qnet || 0; },
       press: function (id) { return !!(window.qtestDart && window.qtestDart.press(id)); },
       setText: function (id, v) { return !!(window.qtestDart && window.qtestDart.setText(id, String(v))); },
       submit: function (id) { return !!(window.qtestDart && window.qtestDart.submit(id)); },

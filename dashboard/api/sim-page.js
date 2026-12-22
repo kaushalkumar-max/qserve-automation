@@ -10,13 +10,16 @@ var f=window.fetch;if(f)window.fetch=function(i,o){if(typeof i==="string")i=fx(i
 var op=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fx(String(u));return op.apply(this,arguments);};
 var sb=navigator.sendBeacon&&navigator.sendBeacon.bind(navigator);if(sb)navigator.sendBeacon=function(u,d){return sb(fx(u),d);};})();</script>`;
 
+// each dashboard tab is its own phone: the simulator's saved carts and settings stay in that tab
+const ownStore = `<script>try{Object.defineProperty(window,"localStorage",{configurable:true,get:function(){return window.sessionStorage;}});}catch(e){}</script>`;
+
 module.exports = async (req, res) => {
   const portal = String(req.query?.portal || "debug").toLowerCase() === "qa" ? "qa" : "debug";
   try {
     const r = await fetch(SRC, { headers: { "Cache-Control": "no-cache" } });
     let html = await r.text();
     // first in <head>: timers that keep running in a background tab, then (QA) the call routing
-    html = html.replace(/<head([^>]*)>/i, (m) => m + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
+    html = html.replace(/<head([^>]*)>/i, (m) => m + ownStore + '<script src="/bg_timers.js"></script>' + (portal === "qa" ? wrapper("/qa") : ""));
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     res.setHeader("Cache-Control", "no-store");
     res.status(r.status).send(html);

@@ -8,6 +8,13 @@
 //   qtestDart.frameIdle()       -> true when no frame or animation is pending
 //   qtestDart.speed(f)          -> animation speed (timeDilation); 1 = normal, 0.05 = 20x faster
 //   qtestDart.scrollBy(dy)      -> scrolls the main list/grid of the screen by dy px (jumpTo, clamped); JSON {moved, pixels, max}
+//   qtestDart.scan2()           -> JSON {v, route:{kind,name,first,settled}, lists:[{i,count,first,last,cols,pixels,max,view,on}], nodes:[...]}
+//                                  every node also says where it lives: list + item (row / tile number of a list or
+//                                  grid, also when it is off screen), table + row + col, checked (tick boxes),
+//                                  max (how many digits a text box takes), over (a toast, not part of the page)
+//   qtestDart.showItem(l, i)    -> brings item i of list l on screen (exact place, no guessing) so that it is built
+//   qtestDart.toEnd(l)          -> scrolls list l to its very end (lists that load more pages do so there)
+//   qtestDart.back()            -> the phone's Back button: closes the top pop-up / sheet / page ('root' = nothing to close)
 //   every scanned node also has cy: its top in the scrolled content (screen top + the list's offset) - the same
 //   tile keeps the same cy wherever the list is scrolled, so tiles with the same name can still be told apart
 // Only the framework is used (no app classes), so it works whatever the app's screens are.
@@ -19,9 +26,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 class _QNode {
-  _QNode(this.kind, String text, this.rect, {this.tap, this.ctl, this.onChanged, this.onSubmitted, this.onDone, this.enabled = true, this.hint = ''})
+  _QNode(this.kind, String text, this.rect, {this.tap, this.ctl, this.onChanged, this.onSubmitted, this.onDone, this.enabled = true, this.hint = '', this.checked, this.max})
       : label = _stripIcons(text),
         icon = _iconOf(text);
   final String kind; // button | input | text
@@ -35,10 +43,43 @@ class _QNode {
   final VoidCallback? onDone;
   final bool enabled;
   final String hint;
+  final bool? checked; // tick boxes and switches
+  final int? max; // digits / letters a text box takes (null = no limit)
+}
+
+/// Where the walk is: the tap area above, the text box's label, the scroll offset, and the list item / table cell.
+class _QCtx {
+  const _QCtx({this.tap, this.field = '', this.sy = 0, this.scroll, this.list = -1, this.item = -1, this.table = -1, this.row = -1, this.col = -1});
+  final Rect? tap;
+  final String field;
+  final double sy;
+  final ScrollableState? scroll;
+  final int list, item, table, row, col;
+  _QCtx copy({Rect? tap, String? field, double? sy, ScrollableState? scroll, int? list, int? item, int? table, int? row, int? col}) => _QCtx(
+        tap: tap ?? this.tap,
+        field: field ?? this.field,
+        sy: sy ?? this.sy,
+        scroll: scroll ?? this.scroll,
+        list: list ?? this.list,
+        item: item ?? this.item,
+        table: table ?? this.table,
+        row: row ?? this.row,
+        col: col ?? this.col,
+      );
+}
+
+/// A list or grid that builds its rows / tiles on demand.
+class _QList {
+  _QList(this.element, this.scroll);
+  final SliverMultiBoxAdaptorElement element;
+  final ScrollableState? scroll;
 }
 
 final List<_QNode> _qNodes = <_QNode>[];
 final List<ScrollableState> _qScrolls = <ScrollableState>[];
+final List<_QList> _qLists = <_QList>[];
+int _qTables = 0;
+ModalRoute<dynamic>? _qRoute; // the page, sheet or pop-up on top
 
 Rect? _rectOf(Element e) {
   final RenderObject? ro = e.renderObject;
@@ -72,6 +113,7 @@ final Map<int, String> _iconNames = <int, String>{
   Icons.home.codePoint: 'home',
   Icons.check.codePoint: 'check',
   Icons.chevron_right.codePoint: 'next',
+  0xf068: 'remove', 0xf067: 'add', 0xf2ed: 'delete', 0xf1f8: 'delete', 0xf060: 'back', 0xf00d: 'close', // Font Awesome
 };
 
 String _iconOf(String s) {
@@ -104,23 +146,31 @@ String _textUnder(Element e, [int max = 160]) {
 bool _isCurrent(Element e) {
   try {
     final ModalRoute<dynamic>? r = ModalRoute.of(e);
+    if (r != null && r.isCurrent) _qRoute = r;
     return r == null || r.isCurrent;
   } catch (_) {
     return true;
   }
 }
 
-String _scan() {
+List<Map<String, Object?>> _scanNodes() {
   _qNodes.clear();
   _qScrolls.clear();
+  _qLists.clear();
+  _qTables = 0;
+  _qRoute = null;
   final Element? root = WidgetsBinding.instance.rootElement;
-  if (root == null) return '[]';
   final List<Map<String, Object?>> out = <Map<String, Object?>>[];
+  if (root == null) return out;
   final Size screen = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize /
       WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
 
-  void add(_QNode n, double sy, {Object? value}) {
+  void add(Element e, _QNode n, _QCtx c, {Object? value}) {
     _qNodes.add(n);
+    bool over = false;
+    try {
+      over = ModalRoute.of(e) == null;
+    } catch (_) {}
     out.add(<String, Object?>{
       'id': _qNodes.length - 1,
       'kind': n.kind,
@@ -131,32 +181,60 @@ String _scan() {
       'y': n.rect.top.round(),
       'w': n.rect.width.round(),
       'h': n.rect.height.round(),
-      'cy': (n.rect.top + sy).round(),
+      'cy': (n.rect.top + c.sy).round(),
       'on': n.rect.overlaps(Offset.zero & screen),
       'enabled': n.enabled,
       if (value != null) 'value': value,
+      if (n.checked != null) 'checked': n.checked,
+      if (n.max != null) 'max': n.max,
+      if (c.list >= 0) 'list': c.list,
+      if (c.item >= 0) 'item': c.item,
+      if (c.table >= 0) 'table': c.table,
+      if (c.row >= 0) 'row': c.row,
+      if (c.col >= 0) 'col': c.col,
+      if (over) 'over': true,
     });
   }
 
   // walk top-down; a tappable inside another tappable of the same size is the same button (InkWell -> GestureDetector)
-  void walk(Element e, Rect? tapRect, String fieldLabel, double sy) {
+  void walk(Element e, _QCtx c) {
     final Widget w = e.widget;
     if (w is Offstage && w.offstage) return;
     if (w is Visibility && !w.visible) return;
-    double nextSy = sy;
-    if (w is Scrollable && e is StatefulElement && axisDirectionToAxis(w.axisDirection) == Axis.vertical) {
+    if (w is Overlay) {
+      // pages fully covered by another page are kept alive but not shown: leave them out
+      e.visitChildren((Element theater) => theater.debugVisitOnstageChildren((Element x) => walk(x, c)));
+      return;
+    }
+    _QCtx n = c;
+    if (w is Scrollable && e is StatefulElement) {
       final State<StatefulWidget> s = e.state;
       if (s is ScrollableState) {
         try {
-          nextSy = s.position.pixels;
-          if (_isCurrent(e)) _qScrolls.add(s);
+          final bool vertical = axisDirectionToAxis(w.axisDirection) == Axis.vertical;
+          n = n.copy(sy: vertical ? s.position.pixels : null, scroll: s);
+          if (vertical && _isCurrent(e)) _qScrolls.add(s);
         } catch (_) {}
       }
     }
-    Rect? nextTap = tapRect;
-    String nextLabel = fieldLabel;
+    if (e is SliverMultiBoxAdaptorElement) {
+      if (!_isCurrent(e)) return;
+      final int li = _qLists.length;
+      _qLists.add(_QList(e, n.scroll));
+      e.visitChildren((Element x) {
+        final Object? at = x.slot;
+        walk(x, n.copy(list: li, item: at is int ? at : -1));
+      });
+      return;
+    }
+    if (w is Table) n = n.copy(table: _qTables++, row: -1, col: -1);
+    if (n.table >= 0 && e is RenderObjectElement) {
+      final Object? pd = e.renderObject.parentData;
+      if (pd is TableCellParentData && pd.y != null && pd.x != null) n = n.copy(row: pd.y, col: pd.x);
+    }
     VoidCallback? tap;
     bool enabled = true;
+    bool? checked;
     if (w is ButtonStyleButton) {
       tap = w.onPressed;
       enabled = w.onPressed != null;
@@ -174,42 +252,182 @@ String _scan() {
       tap = w.onTap;
     } else if (w is Checkbox) {
       final ValueChanged<bool?>? f = w.onChanged;
+      checked = w.value ?? false;
       if (f != null) tap = () => f(!(w.value ?? false));
     } else if (w is Switch) {
       final ValueChanged<bool>? f = w.onChanged;
+      checked = w.value;
       if (f != null) tap = () => f(!w.value);
     }
-    if (tap != null || (w is ButtonStyleButton || w is IconButton)) {
+    if (tap != null || (w is ButtonStyleButton || w is IconButton || w is Checkbox)) {
       final Rect? r = _rectOf(e);
       if (r != null && r.width > 0 && r.height > 0) {
-        final bool same = tapRect != null && (r.topLeft - tapRect.topLeft).distance < 1.5 && (r.width - tapRect.width).abs() < 1.5 && (r.height - tapRect.height).abs() < 1.5;
-        if (!same && _isCurrent(e)) add(_QNode('button', _textUnder(e), r, tap: tap, enabled: enabled && tap != null), sy);
-        nextTap = r;
+        final Rect? tapRect = c.tap;
+        final bool same = checked == null && tapRect != null && (r.topLeft - tapRect.topLeft).distance < 1.5 && (r.width - tapRect.width).abs() < 1.5 && (r.height - tapRect.height).abs() < 1.5;
+        if (!same && _isCurrent(e)) add(e, _QNode('button', _textUnder(e), r, tap: tap, enabled: enabled && tap != null, checked: checked), n);
+        n = n.copy(tap: r);
       }
     }
     if (w is TextField) {
       final InputDecoration? d = w.decoration;
-      nextLabel = (d?.labelText ?? d?.hintText ?? '').toString();
+      n = n.copy(field: (d?.labelText ?? d?.hintText ?? '').toString());
     }
     if (w is EditableText) {
       final Rect? r = _rectOf(e);
       if (r != null && _isCurrent(e)) {
-        add(_QNode('input', fieldLabel, r, ctl: w.controller, onChanged: w.onChanged, onSubmitted: w.onSubmitted,
-            onDone: w.onEditingComplete, enabled: !w.readOnly, hint: fieldLabel), sy, value: w.controller.text);
+        int? max;
+        for (final TextInputFormatter f in w.inputFormatters ?? const <TextInputFormatter>[]) {
+          if (f is LengthLimitingTextInputFormatter && f.maxLength != null && f.maxLength! > 0) max = f.maxLength;
+        }
+        add(e, _QNode('input', c.field, r, ctl: w.controller, onChanged: w.onChanged, onSubmitted: w.onSubmitted,
+            onDone: w.onEditingComplete, enabled: !w.readOnly, hint: c.field, max: max), n, value: w.controller.text);
       }
       return;
     }
     if (w is RichText) {
       final Rect? r = _rectOf(e);
       final String t = w.text.toPlainText().replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (r != null && _stripIcons(t).isNotEmpty && _isCurrent(e)) add(_QNode('text', t, r), sy);
+      if (r != null && _stripIcons(t).isNotEmpty && _isCurrent(e)) add(e, _QNode('text', t, r), n);
       return;
     }
-    e.visitChildren((Element c) => walk(c, nextTap, nextLabel, nextSy));
+    final _QCtx down = n;
+    e.visitChildren((Element x) => walk(x, down));
   }
 
-  walk(root, null, '', 0);
-  return jsonEncode(out);
+  walk(root, const _QCtx());
+  return out;
+}
+
+String _scan() => jsonEncode(_scanNodes());
+
+Map<String, Object?> _listInfo(int i, Size screen) {
+  final _QList l = _qLists[i];
+  final SliverMultiBoxAdaptorWidget w = l.element.widget as SliverMultiBoxAdaptorWidget;
+  int first = -1;
+  int last = -1;
+  l.element.visitChildren((Element c) {
+    final Object? at = c.slot;
+    if (at is int) {
+      if (first < 0 || at < first) first = at;
+      if (at > last) last = at;
+    }
+  });
+  int cols = 1;
+  if (w is SliverGrid) {
+    final SliverGridDelegate g = w.gridDelegate;
+    if (g is SliverGridDelegateWithFixedCrossAxisCount) cols = g.crossAxisCount;
+  }
+  final Map<String, Object?> m = <String, Object?>{'i': i, 'count': w.delegate.estimatedChildCount, 'first': first, 'last': last, 'cols': cols, 'grid': w is SliverGrid};
+  try {
+    final ScrollPosition? p = l.scroll?.position;
+    if (p != null && p.hasContentDimensions) {
+      m['pixels'] = p.pixels.round();
+      m['max'] = p.maxScrollExtent.round();
+      m['view'] = p.viewportDimension.round();
+      m['vertical'] = p.axis == Axis.vertical;
+    }
+  } catch (_) {}
+  return m;
+}
+
+String _scan2() {
+  final List<Map<String, Object?>> nodes = _scanNodes();
+  final Size screen = WidgetsBinding.instance.platformDispatcher.views.first.physicalSize /
+      WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+  final ModalRoute<dynamic>? r = _qRoute;
+  final AnimationStatus? st = r?.animation?.status;
+  return jsonEncode(<String, Object?>{
+    'v': 2,
+    'route': <String, Object?>{
+      'kind': r == null ? '' : r is ModalBottomSheetRoute ? 'sheet' : r is RawDialogRoute ? 'dialog' : r is PopupRoute ? 'popup' : 'page',
+      'name': r?.settings.name ?? '',
+      'first': r?.isFirst ?? true,
+      'settled': st == null || st == AnimationStatus.completed,
+    },
+    'lists': <Map<String, Object?>>[for (int i = 0; i < _qLists.length; i++) _listInfo(i, screen)],
+    'nodes': nodes,
+  });
+}
+
+/// Item [index] of list [li] (numbers of the last scan) on screen: the list jumps to the item's exact place.
+String _showItem(int li, int index) {
+  if (li < 0 || li >= _qLists.length) return jsonEncode(<String, Object?>{'ok': false, 'why': 'no such list'});
+  final _QList l = _qLists[li];
+  final ScrollPosition? p = l.scroll?.position;
+  final RenderObject? ro = l.element.renderObject;
+  if (p == null || !p.hasContentDimensions || ro is! RenderSliver) return jsonEncode(<String, Object?>{'ok': false, 'why': 'not scrollable'});
+  double? top;
+  double height = 0;
+  try {
+    if (ro is RenderSliverGrid) {
+      final SliverGridGeometry g = ro.gridDelegate.getLayout(ro.constraints).getGeometryForChildIndex(index);
+      top = ro.constraints.precedingScrollExtent + g.scrollOffset;
+      height = g.mainAxisExtent;
+    } else if (ro is RenderSliverFixedExtentBoxAdaptor && ro.itemExtent != null) {
+      height = ro.itemExtent!;
+      top = ro.constraints.precedingScrollExtent + height * index;
+    } else {
+      // rows of different heights: this row's own place when it is built, else by the average height of the built rows
+      final Rect? view = _rectOf(l.scroll!.context as Element);
+      double sum = 0;
+      int n = 0;
+      l.element.visitChildren((Element c) {
+        final Object? at = c.slot;
+        final Rect? r = _rectOf(c);
+        if (at is! int || r == null || view == null) return;
+        sum += r.height;
+        n++;
+        if (at == index) {
+          top = p.pixels + r.top - view.top;
+          height = r.height;
+        }
+      });
+      if (top == null && n > 0) {
+        height = sum / n;
+        top = ro.constraints.precedingScrollExtent + height * index;
+      }
+    }
+  } catch (_) {}
+  if (top == null) return jsonEncode(<String, Object?>{'ok': false, 'why': 'no place for the item'});
+  final double before = p.pixels;
+  if (top! < before - 1 || top! + height > before + p.viewportDimension + 1) {
+    p.jumpTo((top! - 8).clamp(p.minScrollExtent, p.maxScrollExtent).toDouble());
+  }
+  return jsonEncode(<String, Object?>{'ok': true, 'moved': (p.pixels - before).abs() > 0.5, 'pixels': p.pixels.round(), 'max': p.maxScrollExtent.round()});
+}
+
+/// The very end of list [li]: lists that load page after page ask for the next page exactly there.
+String _toEnd(int li) {
+  if (li < 0 || li >= _qLists.length) return jsonEncode(<String, Object?>{'ok': false});
+  final ScrollPosition? p = _qLists[li].scroll?.position;
+  if (p == null || !p.hasContentDimensions) return jsonEncode(<String, Object?>{'ok': false});
+  if (p.maxScrollExtent - p.pixels < 1 && p.maxScrollExtent > 4) p.jumpTo(p.maxScrollExtent - 3);
+  p.jumpTo(p.maxScrollExtent);
+  return jsonEncode(<String, Object?>{'ok': true, 'pixels': p.pixels.round(), 'max': p.maxScrollExtent.round()});
+}
+
+NavigatorState? _navigator() {
+  NavigatorState? found;
+  void visit(Element e) {
+    if (found != null) return;
+    if (e is StatefulElement && e.state is NavigatorState) {
+      found = e.state as NavigatorState;
+      return;
+    }
+    e.visitChildren(visit);
+  }
+
+  WidgetsBinding.instance.rootElement?.visitChildren(visit);
+  return found;
+}
+
+/// The phone's Back button.
+String _back() {
+  final NavigatorState? n = _navigator();
+  if (n == null) return 'none';
+  if (!n.canPop()) return 'root';
+  n.maybePop();
+  return 'popped';
 }
 
 String _scrollBy(double dy) {
@@ -272,6 +490,10 @@ void qtestInstall() {
   if (!kIsWeb) return;
   final JSObject q = JSObject();
   q['scan'] = (() => _scan().toJS).toJS;
+  q['scan2'] = (() => _scan2().toJS).toJS;
+  q['showItem'] = ((JSNumber l, JSNumber i) => _showItem(l.toDartInt, i.toDartInt).toJS).toJS;
+  q['toEnd'] = ((JSNumber l) => _toEnd(l.toDartInt).toJS).toJS;
+  q['back'] = (() => _back().toJS).toJS;
   q['press'] = ((JSNumber id) => _press(id.toDartInt).toJS).toJS;
   q['setText'] = ((JSNumber id, JSString v) => _setText(id.toDartInt, v.toDart).toJS).toJS;
   q['submit'] = ((JSNumber id) => _submit(id.toDartInt).toJS).toJS;
