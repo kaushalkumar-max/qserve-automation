@@ -748,6 +748,7 @@ document.addEventListener("click", async (e) => {
 // history as usual; window.qSuiteState shows the progress.
 window.qSuite = async (list) => {
   const st = (window.qSuiteState = { total: list.length, done: 0, now: "", results: [], stop: false });
+  for (let i = 0; i < 60 && !S.cases.length; i++) await wsleep(1000);   // the saved tests are still loading
   for (const t of list) {
     if (st.stop) break;
     while (S.local.running) await wsleep(1000);
