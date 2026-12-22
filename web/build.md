@@ -16,6 +16,8 @@
   - phone-type checks answered as Android on the web: 13
   - internet checks answered online on the web: 2 (lookups not covered: 0)
   - offline checks off on the web: 2
+  - login page (i) button moved in from the rounded corner: 1
+  - network watcher starts online on the web: 6
   - device folder/file objects made browser-safe: 19
   - accessibility layer kept on for the test driver: yes
   - test bridge (qtest: read / press the app's widgets, idle, animation speed): yes
@@ -33,4 +35,4 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-apnm9cw6k-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-pgirt0mb5-kaushalkumar-max.vercel.app · dashboard /app
