@@ -96,12 +96,26 @@ open_portal                - Portal: Manage Retailers > ASM e-mail > Retailer St
                              venue order (status 1) becomes "Open for Post Venue Booking" (status 2). Needs a submitted venue
                              order and the app logged out (so: login, book, logout, then open_portal).
                              The next login is refused "order locked" and the app switches to the Open Portal calls by itself
-                             (Login_2, saves to UpdateWithRemarks, Submit to ConfirmConfirmation) - use the normal login / book /
-                             check_cart / logout blocks after it. The cart starts empty after the switch.
+                             - use the normal login / book / check_cart / remove / logout blocks after it. The order booked at
+                             the venue is in the cart again after that login (it counts in check_cart).
 op_check {expect}          - Portal: the order status. expect "Open" = Open for Post Venue Booking (and, if logged in, the app
-                             is in an Open Portal session); "Submitted" = Confirmed by Retailer Post Venue and every option
-                             booked post venue was submitted with the same pieces (put it after the logout that submits).
-Each Open Portal submit closes the order for good, so an Open Portal test should start with create_retailer.`;
+                             is in an Open Portal session); "Submitted" = the server's order has every piece the app submitted
+                             (put it after the logout that submits). The order stays open after a submit: the same retailer
+                             can log in, book and submit again.
+An Open Portal test starts with create_retailer > login > book (2 options are enough) > logout > open_portal > login, unless
+the user names a retailer that is Open Portal already (then use_retailer > login).
+
+Rating and RTB retailers (they do not book like a Booking retailer):
+rate {brand, category, options}
+                           - only for a Rating retailer: opens the brand and gives options a grade (A, B, C ... in turn). A Rating
+                             retailer books no pieces: never use book, check_cart, portal_check or confirm for it; end with logout.
+rating_portal              - after that logout: the portal's rating Excel has every rated option.
+rtb_config {brand, categories}
+                           - only for an RTB retailer, before rtb_book: menu > Rating to Qty Conversion, fill the table for this
+                             many categories (default brand Collection, 4 categories) and Save.
+rtb_book {options, sets}   - only for an RTB retailer: book options by grade (the grade fills the sizes) + sets. Never use book for
+                             it. check_cart, remove and logout work as usual after it.
+rtb_portal                 - after that logout: the server has every option booked by grade, with its grade and sizes.`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -122,6 +136,9 @@ How QServe testers talk (map their words to blocks):
 - "check", "verify", "validate", "make sure the cart/total/quantity is right" = check_cart.
 - "search" = search {brand}. "filter" = filter {brand}. "wait 2 minutes" = wait {seconds: 120}.
 - "create/make/add a (new) retailer", "rating type retailer", "booking retailer", "RTB retailer" = create_retailer with that rtype.
+- "rate 50 options", "give ratings", "rating retailer" = create_retailer Rating > login > rate > logout > rating_portal.
+- "RTB retailer book 25 options", "book by grade", "rating to qty conversion" = create_retailer RTB > login > rtb_config >
+  rtb_book > check_cart > logout > rtb_portal.
 - "login with it", "use that retailer", "with the new id and password" = just login (it uses the created retailer).
 - "use retailer 0002", "for retailer X", "switch to X" = use_retailer {code}.
 - "copy order", "copy the booking", "venue", "copy to" = copy_order kind Venue; "venue with category" / "category wise" =
@@ -170,6 +187,8 @@ Rules:
 - name: short, plain (max 60 chars). description: one plain sentence a non-technical person understands.
 - reply: one or two friendly sentences summarising what the test does, how you read any unclear word
   (e.g. "I took 'save order' as confirming the order"), and anything left out.
+- Bulk booking is the most common request ("book 200 options men with a new retailer", "use 50937 and book 100 options"):
+  use the number the user gives, one book step per brand, and check_cart after the last book step.
 Answer with JSON only: {"reply": string, "name": string, "description": string,
  "steps": [{"type": string, ...params}]}`;
 
