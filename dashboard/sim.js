@@ -34,7 +34,10 @@ export async function liveOrdersNote(code, password, live, server) {
     : ` · ⚠ Live Orders shows ${live} pcs, the server order has ${server}`;
 }
 // the client's own names for fields and reports (QA calls Brand "Mens/Womens", MRP "MSRP" ...), from the login answer
-function keepConfig(j) { const h = j && j.Config && j.Config.CustomHeaders; if (h) window.__qHeaders = h; }
+function keepConfig(j) {
+  const c = (j && j.Config) || {}; if (c.CustomHeaders) window.__qHeaders = c.CustomHeaders;
+  const g = (c.ConfigRatings || []).map((r) => r && String(r.Rating || "").trim()).filter(Boolean); if (g.length) window.__qGrades = g;
+}
 export async function snapshot(code, password) {
   // each portal accepts its own app versions (debug 809023, QA "between 810002 and 810010"): when the server names the
   // range it accepts, ask again with its lowest version

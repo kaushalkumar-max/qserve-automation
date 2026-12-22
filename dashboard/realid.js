@@ -10,6 +10,8 @@ const num = (t) => +(String(t ?? "").match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").repl
 // messages that only say the app is busy
 const PROGRESS = /Logging in|Logging out|Fetching|Saving|Submitting|Syncing|Loading|Please wait|Uploading|Processing|Requesting|Downloading|Preparing/i;
 const ADD = /^(Add to cart|Update( cart)?)$/i;
+// a grade: one of the client's own rating list (QA has P, A+, A, B, D), else A to J, P or a letter with + / -
+const isGrade = (t) => (window.__qGrades || []).includes(t) || /^(?:[A-J]|P|[A-Z][+-])$/.test(t || "");
 const short = (t, n = 160) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
 
 // ---------- one reading of the screen ----------
@@ -455,7 +457,7 @@ export function idDriver(frame, old) {
     if (!marks.length) return null;
     const adds = s.nodes.filter((n) => n.kind === "button" && n.enabled && ADD.test(n.label)).sort((a, b) => a.y - b.y);
     const boxes = s.nodes.filter((n) => n.kind === "input" && !/remark|comment|note|search/i.test(n.label)).sort((a, b) => a.y - b.y || a.x - b.x);
-    const grades = s.nodes.filter((n) => n.kind === "button" && /^[A-J]$/.test(n.label)).sort((a, b) => a.y - b.y || a.x - b.x);
+    const grades = s.nodes.filter((n) => n.kind === "button" && isGrade(n.label)).sort((a, b) => a.y - b.y || a.x - b.x);
     // month rows: name, minus, number, plus
     const months = s.nodes.filter((n) => n.kind === "button" && (n.icon === "remove" || /^[-−–]$/.test(n.label))).map((m) => {
       const l = s.line(m), plus = l.filter((n) => n.kind === "button" && n.x > m.x && (n.icon === "add" || n.label === "+")).sort((a, b) => a.x - b.x)[0];
@@ -481,7 +483,7 @@ export function idDriver(frame, old) {
     const min = s.text(/Minimum Booking Required/i);
     // the grade shown with "Grade:" - beside it or under it, never one of the grade buttons
     const g = s.text(/^Grade\s*:/i), inBtn = (n) => grades.some((b) => n.x >= b.x - 1 && n.x <= b.x + b.w && n.y >= b.y - 1 && n.y <= b.y + b.h);
-    const gv = g && ((g.label.match(/:\s*([A-J])$/) || [])[1] || s.nodes.filter((n) => n.kind === "text" && /^[A-J]$/.test(n.label) && !inBtn(n) && Math.abs(n.x - g.x) < 90 && n.y > g.y - 14 && n.y < g.y + 60).sort((a, b) => Math.abs(a.y - g.y) + Math.abs(a.x - g.x) - Math.abs(b.y - g.y) - Math.abs(b.x - g.x))[0]?.label || "");
+    const gv = g && ((g.label.match(/:\s*(\S{1,3})$/) || [])[1] || s.nodes.filter((n) => n.kind === "text" && isGrade(n.label) && !inBtn(n) && Math.abs(n.x - g.x) < 90 && n.y > g.y - 14 && n.y < g.y + 60).sort((a, b) => Math.abs(a.y - g.y) + Math.abs(a.x - g.x) - Math.abs(b.y - g.y) - Math.abs(b.x - g.x))[0]?.label || "");
     return { code: sheetCode(s), boxes, months, grades, totals, total: totals[0]?.value ?? null, adds, sections, perMonth, badge: badge ? num(badge.label) : 0,
       booked: marks.some((m) => /^Update/i.test(m.label)), min: min ? num(min.label) : 0, grade: g ? gv : null };
   }
@@ -514,7 +516,7 @@ export function idDriver(frame, old) {
     for (let i = Math.max(0, L.first); i <= L.last; i++) {
       const it = s.item(L.i, i), btn = it.filter((n) => n.kind === "button").sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!btn) continue;
       const T = it.filter((n) => n.kind === "text"), c = T.find((n) => /[A-Za-z-]/.test(n.label) && !/^MRP/i.test(n.label)) || T.sort((a, b) => b.label.length - a.label.length)[0]; if (!c) continue;
-      const q0 = T.find((n) => n !== c && /^\(?\d+\)?\d*$/.test(n.label) && n.y < c.y - 20), g = T.find((n) => /^[A-J]$/.test(n.label) && n.y < c.y - 20);
+      const q0 = T.find((n) => n !== c && /^\(?\d+\)?\d*$/.test(n.label) && n.y < c.y - 20), g = T.find((n) => isGrade(n.label) && n.y < c.y - 20);
       out.push({ i, code: c.label.trim(), qty: q0 ? num(q0.label) : 0, grade: g?.label || "", btn });
     }
     return out;
@@ -870,7 +872,7 @@ export function idDriver(frame, old) {
       for (let k = 0; k < 4; k++) {
         const t = tab(read()); let wrong = 0;
         t.rows.forEach((r, ri) => { if (!ri || !r.inputs) return; const size = r.cells[0];
-          r.inputs.forEach((n, c) => { const g = t.head[c]; if (!n || !n.enabled || !/^[A-J]$/.test(g || "")) return; const v = valueOf(g, c - 1, ci); (table[g] ||= {})[size] = v; if (String(n.value) !== String(v)) { q().setText(n.id, String(v)); wrong++; } }); });
+          r.inputs.forEach((n, c) => { const g = t.head[c]; if (!n || !n.enabled || !isGrade(g)) return; const v = valueOf(g, c - 1, ci); (table[g] ||= {})[size] = v; if (String(n.value) !== String(v)) { q().setText(n.id, String(v)); wrong++; } }); });
         if (!wrong) break; await rest(400);
       }
       if (!Object.keys(table).length) throw new StepFailed(`${h.category}: the table has no boxes to fill`);

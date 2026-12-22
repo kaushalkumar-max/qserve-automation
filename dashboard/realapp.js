@@ -1027,7 +1027,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     await d.tab(0).catch(() => {});
     const n = Object.keys(r.done).length;
     if (n < b.categories) throw new StepFailed(`only ${n} ${r.brand} categories on the page, the test asked for ${b.categories}`);
-    return { categories: n, note: `Saved ${n} ${r.brand} categories: ${Object.keys(r.done).map((k) => k.split("|")[1]).join(", ")} · ratios A=1, B=2, C=3, D=4 (+0/1/2 by category)` };
+    return { categories: n, note: `Saved ${n} ${r.brand} categories: ${Object.keys(r.done).map((k) => k.split("|")[1]).join(", ")} · ratios 1, 2, 3 ... in the order of the grades (+0/1/2 by category)` };
   }
   // book by grade: tap a grade (the sizes fill from the conversion table), set the sets, Add to cart.
   // An option of a category that is not in the table (Total stays 0) is closed and another one is taken.
