@@ -7,6 +7,8 @@
 //   set_country      - Data Upload > Retailer: upload this retailer's one row with a new Country (= its WSP price slot C1-C10)
 //   upload_status    - the upload log on a Data Upload page (Prelim... / Insertion...) for a file we uploaded
 //   order_status     - the retailer's order on its ASM's Retailer Status page (1 venue / 2 open portal / 3 post venue)
+//   order_module     - Order Module on that page (QA portal): download the order as Excel (row or column wise), type
+//                      quantities into its quantity cells and upload it again
 //   open_portal      - OPEN PORTAL on that page: the venue order becomes "Open for Post Venue Booking"
 //   rating_excel     - Manage Retailers > the Rating retailer's Excel (Option Wise Ratings): its rated options, read
 //   rtb_dump         - Dashboard > Dump Downloads > Download (NSM level) > NSM wise RTB Dump: Request (once an hour),
@@ -605,6 +607,142 @@ async function copyProducts(sTo, b, portalTo) {
   return { from, to: portalTo, file, uploaded: f.kept, rows: f.rows, message: msg };
 }
 
+// ---- Order Module (QA portal: ASM page > Retailer Status > Order Module) ----
+// Download the retailer's order as Excel, type quantities into it and upload it again, as a person does. The sheet is
+// protected and only its quantity cells are open for typing, so only those are written: every other byte of the workbook
+// stays as the portal made it. Row wise = one row per option, delivery and size with a Quantity column (AK). Column wise =
+// one row per option and delivery with a column per size. The same file serves Booking, Rating and RTB retailers (the
+// grade stands in "Partner Rating").
+const OM = { row: ["DownloadRowWise", "UploadOrderRowWise2"], column: ["DownloadColumnWiseAsync", "UploadOrderColumnWise2"] };
+function zipEntries(buf) {
+  let eo = buf.length - 22; while (eo >= 0 && buf.readUInt32LE(eo) !== 0x06054b50) eo--;
+  if (eo < 0) throw new Error("not an Excel file");
+  const n = buf.readUInt16LE(eo + 10); let p = buf.readUInt32LE(eo + 16); const out = [];
+  for (let i = 0; i < n; i++) {
+    const m = buf.readUInt16LE(p + 10), crc = buf.readUInt32LE(p + 16), cs = buf.readUInt32LE(p + 20), size = buf.readUInt32LE(p + 24), nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
+    const name = buf.slice(p + 46, p + 46 + nl).toString("utf8"); p += 46 + nl + el + cl;
+    const at = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28);
+    out.push({ name, m, crc, size, data: buf.subarray(at, at + cs) });
+  }
+  return out;
+}
+const entryText = (e) => (e.m === 0 ? e.data : zlib.inflateRawSync(e.data)).toString("utf8");
+// stream a sheet row by row (it is over 200 MB unpacked) into a new deflated copy; onRow gets each row's XML and gives back
+// what to write ("" = keep it for later), onRow(null) at the end gives back what is still kept
+async function rewriteSheet(entry, onRow) {
+  const { StringDecoder } = require("string_decoder"), { once } = require("events");
+  const dec = new StringDecoder("utf8"), def = zlib.createDeflateRaw({ level: 6 }), comp = [];
+  let crc = 0, size = 0, full = false, rest = "", open = false;
+  def.on("data", (c) => comp.push(c));
+  const write = (str) => { if (!str) return; const b = Buffer.from(str, "utf8"); crc = zlib.crc32(b, crc); size += b.length; if (!def.write(b)) full = true; };
+  const feed = (t) => {
+    rest += t;
+    if (!open) { const a = rest.indexOf("<sheetData>"); if (a < 0) return; write(rest.slice(0, a + 11)); rest = rest.slice(a + 11); open = true; }
+    let from = 0;
+    for (;;) {
+      const a = rest.indexOf("<row", from); if (a < 0) break;
+      const gt = rest.indexOf(">", a); if (gt < 0) break;
+      const e = rest[gt - 1] === "/" ? gt + 1 : rest.indexOf("</row>", gt) + 6; if (e < 6) break;
+      write(onRow(rest.slice(a, e))); from = e;
+    }
+    rest = rest.slice(from);
+  };
+  const inf = zlib.createInflateRaw({ chunkSize: 1 << 18 }); inf.end(entry.data);
+  for await (const c of inf) { feed(dec.write(c)); if (full) { full = false; await once(def, "drain"); } }
+  feed(dec.end()); write(onRow(null)); write(rest);
+  const ended = once(def, "end"); def.end(); await ended;
+  return { comp: Buffer.concat(comp), crc: crc >>> 0, size };
+}
+// plan: { change, zero, add, sizes, qty } - the first `change` options of the order get `qty` (in the sizes they hold; a graded
+// option without pieces in its first sizes), the next `zero` are typed to 0, and `add` options that are not in the order yet
+// get `qty` in their first sizes. Returns the new file and what was typed.
+async function typeQuantities(buf, format, plan) {
+  const entries = zipEntries(buf), find = (re) => entries.find((e) => re.test(e.name));
+  const ssE = find(/^xl\/sharedStrings\.xml$/), sheetE = find(/^xl\/worksheets\/sheet\d+\.xml$/);
+  if (!sheetE) throw new Error("the Order Module file has no sheet");
+  const ssText = ssE ? entryText(ssE) : "", ss = [...ssText.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => decode(m[1].replace(/<[^>]+>/g, "")));
+  const row = format === "row", left = { change: +plan.change || 0, zero: +plan.zero || 0, add: +plan.add || 0 };
+  const sizes = Math.max(1, +plan.sizes || 1), qty = Math.min(999, Math.max(0, Math.round(+plan.qty || 0)));
+  const cell = (x, ref) => {
+    const a = x.indexOf(`<c r="${ref}"`); if (a < 0) return null;
+    const gt = x.indexOf(">", a); if (x[gt - 1] === "/") return { a, e: gt + 1, v: "" };
+    const e = x.indexOf("</c>", gt) + 4, v = (x.slice(gt + 1, e - 4).match(/<v>([^<]*)<\/v>/) || [])[1];
+    return { a, e, v: v == null ? "" : / t="s"/.test(x.slice(a, gt)) ? ss[+v] ?? "" : decode(v) };
+  };
+  const added = [];                                                   // a person's typing in a "Text" cell is stored as text
+  const asText = (n) => { let i = added.indexOf(String(n)); if (i < 0) i = added.push(String(n)) - 1; return ss.length + i; };
+  const put = (x, ref, n) => {
+    const c = cell(x, ref), st = (x.slice(c.a, x.indexOf(">", c.a)).match(/ s="\d+"/) || [""])[0];
+    return x.slice(0, c.a) + (plan.as === "text" ? `<c r="${ref}"${st} t="s"><v>${asText(n)}</v></c>` : `<c r="${ref}"${st}><v>${n}</v></c>`) + x.slice(c.e);
+  };
+  let col = null, sizeCols = [], group = null, rows = 0, before = 0, after = 0; const edits = [], order = {}, was = {}, ratings = {}, seen = { options: 0, booked: 0, rated: 0 };
+  const flush = () => {
+    if (!group) return "";
+    const g = group; group = null; seen.options++;
+    const booked = g.cells.filter((c) => c.q > 0), old = booked.reduce((a, c) => a + c.q, 0); before += old;
+    if (g.rating) { seen.rated++; ratings[g.option] = g.rating; }
+    if (old) { seen.booked++; was[g.option] = old; }
+    const first = () => { const d = g.cells[0]?.delivery; return g.cells.filter((c) => c.delivery === d).slice(0, sizes); };
+    let todo = null, how = "";
+    if (old || g.rating) {
+      if (left.change > 0) { left.change--; how = "changed"; todo = (old ? booked : first()).map((c) => [c, c.q === qty ? Math.min(999, qty + 1) : qty]); }
+      else if (left.zero > 0 && old) { left.zero--; how = "to 0"; todo = booked.map((c) => [c, 0]); }
+    } else if (left.add > 0 && g.cells.length) { left.add--; how = "new"; todo = first().map((c) => [c, qty]); }
+    for (const [c, n] of todo || []) { g.rows[c.i] = put(g.rows[c.i], c.ref, n); edits.push({ option: g.option, delivery: c.delivery, size: c.size, from: c.q, to: n, how, ...(g.rating ? { rating: g.rating } : {}) }); c.q = n; }
+    const now = g.cells.reduce((a, c) => a + c.q, 0); after += now; if (now) order[g.option] = now;
+    return g.rows.join("");
+  };
+  const sheet = await rewriteSheet(sheetE, (x) => {
+    if (x === null) return flush();
+    const no = (x.match(/^<row[^>]*? r="(\d+)"/) || [])[1];
+    if (!col) {                                                       // the headings are in row 3
+      const h = {}; for (const m of x.matchAll(/<c r="([A-Z]+)\d+"/g)) { const v = String(cell(x, m[1] + no)?.v || "").trim(); if (v && !(v in h)) h[v] = m[1]; if (v) sizeCols.push([m[1], v]); }
+      if (h.Option && h.Delivery && (row ? h.Quantity && h.Size : h["Actual Depth"])) {
+        col = h; const k = sizeCols.findIndex(([, v]) => v === "Actual Depth"); sizeCols = row ? [] : sizeCols.slice(k + 1);
+      } else sizeCols = [];
+      return x;
+    }
+    const option = String(cell(x, col.Option + no)?.v || "").trim(); if (!option) return flush() + x;
+    let out = ""; if (!group || group.option !== option) { out = flush(); group = { option, rating: "", rows: [], cells: [] }; }
+    rows++; const i = group.rows.push(x) - 1, delivery = String(cell(x, col.Delivery + no)?.v || "").trim();
+    group.rating ||= String((col["Partner Rating"] && cell(x, col["Partner Rating"] + no)?.v) || "").trim();
+    if (row) { const c = cell(x, col.Quantity + no); if (c) group.cells.push({ i, ref: col.Quantity + no, delivery, size: String(cell(x, col.Size + no)?.v || "").trim(), q: +c.v || 0 }); }
+    else for (const [L, size] of sizeCols) { const c = cell(x, L + no); if (c && c.v !== "") group.cells.push({ i, ref: L + no, delivery, size, q: +c.v || 0 }); }
+    return out;
+  });
+  if (!col) throw new Error("the Order Module file has no Option / Delivery / Quantity headings");
+  const file = zip(entries.map((e) => [e.name, e === sheetE ? sheet
+    : e === ssE && added.length ? ssText.replace(/<\/sst>\s*$/, added.map((t) => `<si><t>${t}</t></si>`).join("") + "</sst>").replace(/(<sst[^>]*?) count="\d+" uniqueCount="\d+"/, `$1 count="${ss.length + added.length}" uniqueCount="${ss.length + added.length}"`)
+      : e.m === 8 ? { comp: e.data, crc: e.crc, size: e.size } : entryText(e)]));
+  return { file, rows, before, after, edits, order, was, ratings, seen };
+}
+async function orderModule(s, b, portal, say = () => {}) {
+  if (portal !== "qa") throw new Error("the Order Module is only on the QA portal - switch the dashboard to QA");
+  const format = /col/i.test(String(b.format || "")) ? "column" : "row", [get, put] = OM[format], P = "/Reports/BookingPortalSummary/";
+  const r = await orderStatus(s, b);
+  if (![2, 3].includes(r.status)) throw new Error(`${r.retailer}'s order is "${r.status_name}" - the Order Module button is only there once the retailer is Open Portal`);
+  const t0 = Date.now(), secs = (t) => Math.round((Date.now() - t) / 100) / 10;
+  say(`downloading ${r.retailer}'s Order Module (${format} wise) - the portal needs 30 to 60 seconds`);
+  const res = await s.go(`${P}${get}?retailerCode=${encodeURIComponent(r.retailer)}`), buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 4 || buf.readUInt32LE(0) !== 0x04034b50) throw new Error(`the portal gave no Order Module file (${res.status}): ${pageMessage(buf.toString("utf8")).slice(0, 160)}`);
+  const name = ((res.headers.get("content-disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i) || [])[1] || `(${r.retailer})_Order_All_${format === "row" ? "RowWise" : "ColumnWise"}.xlsx`;
+  const got = { retailer: r.retailer, order_id: r.order_id, format, file: name, mb: Math.round(buf.length / 104857.6) / 10, download_s: secs(t0), venue_qty: r.venue_qty, qty_before: r.current_qty };
+  say(`downloaded ${got.mb} MB in ${got.download_s}s - typing the quantities`);
+  const t1 = Date.now(), f = await typeQuantities(buf, format, b);
+  Object.assign(got, { rows: f.rows, excel_before: f.before, excel_after: f.after, edits: f.edits.slice(0, 400), order: f.order, was: f.was, ratings: f.ratings, seen: f.seen, edit_s: secs(t1) });
+  if (b.dry) return got;
+  if (!f.edits.length) throw new Error(`nothing to type: the file has ${f.seen.booked} booked and ${f.seen.rated} rated option(s)`);
+  say(`typed ${f.edits.length} quantities - uploading the file`);
+  const t2 = Date.now(), fd = new FormData();
+  fd.append("file", new Blob([f.file], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
+  fd.append("asmId", r.asm_id); fd.append("retailerCode", r.retailer);
+  const up = await s.go(P + put, { method: "POST", body: fd }), ans = await up.text();
+  got.upload_s = secs(t2); got.upload_status = up.status; got.answer = text(ans).replace(/^"|"$/g, "").slice(0, 300);
+  if (!up.ok) throw new Error(`the portal refused the uploaded Order Module (${up.status}): ${got.answer.slice(0, 200)}`);
+  say(`uploaded in ${got.upload_s}s - waiting for the new quantity on Retailer Status`);
+  return got;
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -615,6 +753,14 @@ module.exports = async (req, res) => {
   try {
     await s.login();
     let out;
+    if (b.action === "order_module") {
+      // takes a minute or two: what it is doing is sent line by line while it works, the result as the last line
+      res.status(200).setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
+      const line = (o) => res.write(JSON.stringify(o) + "\n"), beat = setInterval(() => line({}), 5000);
+      try { line({ out: await orderModule(s, b, portal, (t) => line({ say: t })) }); }
+      catch (e) { line({ error: String(e?.message || e) }); }
+      clearInterval(beat); s.logout(); return res.end();
+    }
     if (b.action === "create_retailer") out = await createRetailer(s, b);
     else if (b.action === "find_retailer") {
       out = await findRetailer(s, b.query);
