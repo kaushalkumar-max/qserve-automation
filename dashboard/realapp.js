@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -906,6 +906,9 @@ export function realDriver(frame) {
     productTiles, tileName, tileKey, tileKeys, bookOne, answerLeave, sheetOpen, closeToGrid, confirmOrder, logoutAfterSubmit, dialogText, semantics, apiCalls: () => [] };
 }
 
+// the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
+export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal"]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
@@ -966,7 +969,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const listed = (codes) => codes.slice(0, 12).join(", ") + (codes.length > 12 ? ` ... and ${codes.length - 12} more` : "");
   async function rateById(b) {
     st.walk.rated = st.rated ||= {};
-    const r = await d.rateMany({ brand: b.brand, options: b.options }, st.walk, say);
+    const r = await d.rateMany({ brand: b.brand, category: b.category, options: b.options }, st.walk, say);
     if (!r.out.length) throw new StepFailed(`no option could be rated${r.problems.length ? `: ${r.problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}` : ""}`);
     const by = {}; r.out.forEach((x) => { by[x.grade] = (by[x.grade] || 0) + 1; });
     const w = walkNotes(r, b.options, "rated");
@@ -985,7 +988,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     return { booked: got, pcs, ...(w.length ? { warning: true } : {}), note: `${got} options booked by grade · ${pcs} pcs · ` + Object.entries(cats).map(([c, k]) => `${c}: ${k}`).join(", ") + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
   }
   async function bookById(b) {
-    const r = await d.bookMany({ brand: b.brand, options: b.options, sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, st.walk, say);
+    const r = await d.bookMany({ brand: b.brand, category: b.category, options: b.options, sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, st.walk, say);
     try { globalThis.__lastBook = r; } catch { /* */ }
     const got = r.out.length, pcs = r.out.reduce((a, x) => a + (x.odd ?? x.pcs), 0);
     st.expected += pcs; st.options += got; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.bookedOpts = (st.bookedOpts || 0) + got;
@@ -1211,7 +1214,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
-  const IN_APP = new Set(["empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book"]);
+  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     stepNo = steps.indexOf(b);
@@ -1362,6 +1365,16 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         if (q !== app) throw new StepFailed(`Live Orders shows ${q} pcs for ${who.code} but the app cart has ${app} pcs`);
         return { retailer: who.code, app, portal: q, note: `${who.code}: app ${app} pcs = Live Orders ${q} pcs` };
       }); break;
+      case "copy_order": await step(name, async () => {
+        const to = b.to || who.code, from = b.from || qr.code;
+        if (to === who.code) st.lastQty = null;
+        return portalCopy(b, from, to, env);
+      }); break;
+      case "report": await step(name, () => portalReport(b, who.code, env)); break;
+      case "set_last_year": await step(name, () => portalLastYear(b, who.code, st.loggedIn)); break;
+      case "set_wsp_slot": await step(name, () => portalWspSlot(b, who.code, st.loggedIn)); break;
+      case "search": await step(name, () => d.searchBrand(b.brand)); break;
+      case "filter": await step(name, () => d.filterBrand(b.brand)); break;
       case "live_orders": await step(name, async () => {
         const c = b.retailer || who.code;
         const x = await env.portalLive(c);

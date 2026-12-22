@@ -6,7 +6,7 @@ import { wsleep } from "./wtimer.js";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 import jsQR from "https://esm.sh/jsqr@1.4.0";
 import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, stepNames, runCustom } from "./sim.js";
-import { realDriver, runReal } from "./realapp.js";
+import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
@@ -115,14 +115,17 @@ async function loadQr() {
 }
 async function loadRuns() {
   const { data } = await sb.from("test_runs")
-    .select("run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id")
+    .select("run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,updated_at,server_url,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id")
     .order("created_at", { ascending: false }).limit(20);
-  S.runs = data || [];
+  if (data) S.runs = data.map(settled);
 }
 async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
-  return data;
+  return data ? settled(data) : data;
 }
+// a run whose tab was closed never finishes: no news for 35 minutes (a step waits 30 at most) = stopped
+const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - new Date(r.updated_at || r.created_at).getTime() > 35 * 60000
+  ? { ...r, status: "stopped", message: "Stopped: the tab running this test was closed" } : r);
 
 // ---------------- main screen ----------------
 async function startMain() {
@@ -232,7 +235,7 @@ function renderRuns() {
   const list = S.runs.filter((r) => keys.includes(r.batch_id || r.run_id));
   $("#runs").innerHTML = list.map((r) => {
     const name = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
-    const where = r.platform === "simulator" ? `Simulator · ${esc(r.retailer_code || "")}` : `${esc(r.device || "BrowserStack")}`;
+    const where = r.legacy ? esc(r.device || "BrowserStack") : [r.platform === "simulator" ? "Simulator" : "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
     const extra = active(r) ? `step ${(r.current_step_index ?? 0) + 1}`
       : `${dur(r.duration_seconds)}${r.order_id ? ` · order #${esc(r.order_id)}` : ""}`;
     return `<div class="run ${r.run_id === S.selRunId ? "sel" : ""}" data-run="${r.run_id}">
@@ -394,7 +397,7 @@ function renderLive() {
       : `${ICON.phone}<b>${r.passed ? "Passed" : esc(r.status)}</b><div>This run happened in another browser, so its screen isn't shown here. Steps and results are below.</div>`;
   }
   if (!r) {
-    $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live simulator</div><span class="badge b-idle">ready</span></div>
+    $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live phone</div><span class="badge b-idle">ready</span></div>
       <div style="font-weight:600;margin-bottom:10px">QArt App Simulator · ${esc(portalHost())}</div>`;
     $("#liveBottom").innerHTML = `<div class="now">Pick a test case and press Run - the test plays on this phone.</div>`;
     return;
@@ -408,7 +411,7 @@ function renderLive() {
   const batch = r.batch_id ? S.runs.filter((x) => x.batch_id === r.batch_id).slice().reverse() : [];
   const title = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
   $("#liveTop").innerHTML = `
-    <div class="live-h"><div class="eyebrow">${running ? "● Live simulator" : "Run result"}</div>
+    <div class="live-h"><div class="eyebrow">${running ? "● Live phone" : "Run result"}</div>
       ${!running && !S.local.running ? `<button class="linkbtn" data-act="idle">Back to live</button>` : ""}
       <span class="badge b-${esc(r.status)}">${esc(r.status)}</span></div>
     ${batch.length > 1 ? `<div class="batch">${batch.map((x, i) => `<button class="${x.run_id === r.run_id ? "sel" : ""}" data-run="${x.run_id}">${i + 1}. ${esc(x.test_case_key)} · ${esc(x.status)}</button>`).join("")}</div>` : ""}
@@ -605,6 +608,12 @@ async function runOne(c, batch, q, appVersion) {
     try { await save({ qty_before: await snapshot(q.retailer_code, q.password) }); } catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
   }
 
+  // a step only the simulator can do (QPS, growth, several retailers ...): the whole test runs there, and says so
+  const simOnly = S.phoneMode === "real" && c.steps ? [...new Set(normalizeSteps(c.steps).filter((x) => !REAL_STEPS.has(x.type)).map((x) => (BLOCKS[x.type] || {}).label || x.type))] : [];
+  if (simOnly.length) {
+    notes.push(`The Real app can't do every step of this test yet (${simOnly.join("; ")}) - it ran on the simulator instead`);
+    setPhoneMode("sim"); await wsleep(2500); await save({ platform: "simulator" });
+  }
   const real = S.phoneMode === "real";
   const d = real ? idDriver(S.frame, realDriver(S.frame)) : driver(S.frame, { appVersion });
   window.__drv = d;
@@ -669,10 +678,20 @@ async function runOne(c, batch, q, appVersion) {
     duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null, retailer_code: who.code,
     qty_after: after, portal_after: portalAfter, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
   });
+  S.local.last = { status: passed ? "passed" : "failed", message, duration_seconds: Math.round((Date.now() - t0) / 1000), steps };
   // pass or fail, leave the app on the login screen for the next run (a failed run would leave it on the cart)
   try { await d.load(); fitSim(); } catch { /* the next run loads it anyway */ }
   await loadRuns(); renderRuns(); await refreshRun(true);
 }
+
+window.addEventListener("pagehide", () => {
+  if (!S.local.running || !S.local.runId) return;
+  try {
+    fetch(`${SUPABASE_URL}/rest/v1/test_runs?run_id=eq.${S.local.runId}&status=eq.running`, { method: "PATCH", keepalive: true,
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
+      body: JSON.stringify({ status: "stopped", passed: false, message: "Stopped: the tab was closed or reloaded", finished_at: new Date().toISOString() }) });
+  } catch { /* the 35-minute rule covers it */ }
+});
 
 document.addEventListener("click", async (e) => {
   const t = e.target.closest("[data-act],[data-run],[data-case],[data-filter],[data-shot],[data-portal],[data-file]");
@@ -741,8 +760,7 @@ window.qSuite = async (list) => {
     if (!c) { st.results.push(`${st.now}: no such test`); st.done++; continue; }
     const before = S.local.runId;
     try { await runTests([c], t.retailer != null ? { retailer: t.retailer } : {}); } catch (e) { st.results.push(`${st.now}: ${e.message}`); }
-    const id = S.local.runId !== before ? S.local.runId : null;
-    const { data } = id ? await sb.from("test_runs").select("status,message,duration_seconds").eq("run_id", id).single() : { data: null };
+    const data = S.local.runId !== before ? S.local.last : null;
     st.results.push(`${st.now}: ${data ? `${data.status} ${data.duration_seconds}s ${data.status === "failed" ? data.message : ""}` : "did not start: " + (S.error || "")}`);
     st.done++;
   }

@@ -4,7 +4,7 @@ const API = "https://generativelanguage.googleapis.com/v1beta";
 let cachedModel = process.env.GEMINI_MODEL || null;
 
 const BLOCKS = `
-login                      - log in with the retailer from the login QR. Can be used again later in the test
+login                      - log in with the login retailer. Can be used again later in the test
                              (e.g. after confirm or logout) - the cart then shows what the server kept.
 empty_cart                 - remove everything already in the cart (use right after login before booking)
 book {brand, category, options, sizes, pcs, sets}
@@ -12,7 +12,7 @@ book {brand, category, options, sizes, pcs, sets}
                              options 1-9999 (how many different products), sizes 1-6 (how many sizes to fill on each;
                              use 6 for "all sizes" - only the sizes a product really has get filled),
                              pcs 1-20 (pieces per size), sets 1-20 (offer-month sets). Defaults 1.
-                             Brand sizes: Men has 1645 options, Women 643, Collection 199.
+                             Brand sizes (both portals): Men about 950, Women about 900, Collection about 1300 options.
 check_cart                 - check the cart's total pieces and number of options match everything booked/removed so far.
                              Right after a re-login it checks the cart the server gave back.
 remove {count, brand}      - remove (delete) options from the cart. count 1-9999, or 0 = all of them.
@@ -33,10 +33,10 @@ create_retailer {rtype, name, region}
                              (MF, MF Store and MF EBO retailers are not tested - say so if asked.)
                              name: only if the user gives one ("" = automatic). region: North | South | East | West.
                              The portal makes the retailer code and password; every later login uses this new retailer.
-use_retailer {code}        - switch to an existing retailer by its code (later logins use it). code "" = back to the QR retailer.
+use_retailer {code}        - switch to an existing retailer by its code (later logins use it). code "" = back to the login retailer.
 copy_order {kind, from, to, brand, category, multiply}
                            - Dashboard > Copy Order. kind: Venue | Venue with category | Ratings.
-                             from: retailer code to copy from ("" = the QR retailer). to: retailer code ("" = the current
+                             from: retailer code to copy from ("" = the login retailer). to: retailer code ("" = the current
                              retailer, e.g. the one just created). brand: All | Men | Women | Collection.
                              category: only for "Venue with category" ("" = all categories). multiply: 1-4 (default 1).
                              Copy Order (Venue / Venue with category) only goes to Booking retailers;

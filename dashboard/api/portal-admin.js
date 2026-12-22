@@ -616,6 +616,11 @@ module.exports = async (req, res) => {
     else if (b.action === "open_portal") out = await openPortal(s, b);
     else if (b.action === "rating_excel") out = await ratingExcel(s, b);
     else if (b.action === "rtb_dump") out = await rtbDump(s, b);
+    else if (b.action === "dump_state") {   // read-only: what the Dump Downloads page knows (names, files, times)
+      const P = "/Reports/DumpNSM/", a = await s.json(P + "GetDump").catch((e) => String(e.message || e)), d = await s.json(P + "RequestDetails").catch((e) => String(e.message || e));
+      const pg = await s.html(P).catch(() => ({ status: 0, body: "" }));
+      out = { status: pg.status, title: (pg.body.match(/<title>([^<]*)/i) || [])[1] || "", list: JSON.stringify(a).slice(0, 1500), details: JSON.stringify(d).slice(0, 1500) };
+    }
     else if (b.action === "product_data") out = await productData(s, b, portal);
     else if (b.action === "product_probe") {   // size only: the export's bytes and its parts' sizes, nothing inflated
       const buf = await downloadProducts(s);

@@ -552,12 +552,19 @@ export function idDriver(frame, old) {
   }
   // Walk a brand's grid tile by tile in its own order - 1st, 2nd, 3rd ... - and never open a tile twice. fn() works on the
   // open sheet and says { ok } or { skip }. Anything unexpected on a tile is noted and the next tile is taken.
-  async function walk(brand, count, mem, fn, progress, what = "booked") {
-    let B = await openBrand(brand); const key = B.name; mem.pos ||= {}; mem.done ||= new Set();
-    const out = [], skipped = [], problems = []; let i = mem.pos[key] || 0, bad = 0, end = false, lost = 0;
+  async function walk(brand, count, mem, fn, progress, what = "booked", category = "") {
+    let cat = String(category || "").trim(); if (/^(all|any)$/i.test(cat)) cat = "";
+    let catNote = "";
+    const open = async (name) => {
+      const b = await openBrand(name); if (!cat) return b;
+      const f = await filterBy("Category", cat); if (f.none) { catNote = `${b.name} has no "${cat}" category (it has ${f.none.slice(0, 10).join(", ")}) - all of them were used`; cat = ""; return b; }
+      return { ...b, total: 0, label: `${b.name} ${f.value}` };
+    };
+    let B = await open(brand); const key = B.name, spot = key + (cat ? "|" + cat : ""); mem.pos ||= {}; mem.done ||= new Set();
+    const out = [], skipped = [], problems = []; let i = mem.pos[spot] || 0, bad = 0, end = false, lost = 0;
     while (out.length < count) {
       const t = await tile(i, B.total);
-      if (t.lost) { if (++lost > 6) throw new StepFailed(`the ${key} products did not come back (screen: ${read().brief()})`); await toTabs(); await openBrand(key); continue; }
+      if (t.lost) { if (++lost > 6) throw new StepFailed(`the ${key} products did not come back (screen: ${read().brief()})`); await toTabs(); await open(key); continue; }
       if (t.end) { end = true; break; }
       let r;
       try {
@@ -565,18 +572,73 @@ export function idDriver(frame, old) {
         const up = await sheetReady("");
         r = up === "blank" ? { skip: "opens an empty booking sheet (the app hit an error)", app: true } : await fn(t);
       } catch (e) { r = { skip: short(e.message || e, 110) }; }
-      i++; mem.pos[key] = i; lost = 0;
+      i++; mem.pos[spot] = i; lost = 0;
       if (r.code) mem.done.add(r.code);
       if (r.skip) {
         if (r.inCart || /already handled/.test(r.skip)) skipped.push(r); else { problems.push({ ...r, code: r.code || t.label }); bad++; }
         if (bad >= 12) throw new StepFailed(`12 options in a row could not be ${what} - last: ${problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`);
       } else { bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options ${what}`); }
-      if (!(await toGrid())) { await toTabs(); await openBrand(key); }
+      if (!(await toGrid())) { await toTabs(); await open(key); }
     }
-    return { brand: key, total: B.total, note: B.note, out, skipped, problems, end };
+    return { brand: B.label || key, total: B.total, note: [B.note, catNote].filter(Boolean).join(" · "), out, skipped, problems, end };
   }
+  // the brand page's Filter: tick a value of a facet (Category, Fit ...) and apply it. Returns { value } or { none: [values] }
+  async function filterBy(facet, value) {
+    const onPage = (s) => !!s.btn(/^Apply Filters?$/i);
+    await act((s) => (gridOf(s) ? s.nodes.filter((n) => n.kind === "button" && n.y < 110 && n.x > 300 && !/[A-Za-z0-9]/.test(n.label)).sort((a, b) => b.x - a.x)[0] : null), onPage, "the filter page", { wait: 3000 });
+    await rest(800);
+    const f = read().btn(new RegExp("^" + facet + "$", "i")); if (f) { q().press(f.id); await rest(600); }
+    const vals = () => { const s = read(); return s.lists.find((l) => !l.grid && s.nodes.some((n) => n.list === l.i && n.checked != null)) || null; };
+    const seen = []; let hit = null; const want = String(value).trim().toLowerCase();
+    const nameOf = (it) => (it.find((n) => n.kind === "text" && /[A-Za-z]/.test(n.label)) || it.find((n) => n.kind === "text") || {}).label || "";
+    for (let i = 0; i < (vals()?.count || 0); i++) {
+      const L = vals(); if (!read().item(L.i, i).length) { q().showItem(L.i, i); await rest(250); }
+      const t = nameOf(read().item(vals().i, i)).trim(); if (t) seen.push({ i, t });
+    }
+    hit = seen.find((x) => x.t.toLowerCase() === want) || seen.find((x) => x.t.toLowerCase().includes(want)) || seen.find((x) => want.includes(x.t.toLowerCase()));
+    if (!hit) { q().back(); await rest(800); return { none: seen.map((x) => x.t) }; }
+    const box = (s) => { const L = s.lists.find((l) => !l.grid && s.nodes.some((n) => n.list === l.i && n.checked != null)); if (!L) return null; const c = s.item(L.i, hit.i).find((n) => n.checked != null); if (!c) q().showItem(L.i, hit.i); return c || null; };
+    if (!box(read())?.checked) await act(box, (s) => !!box(s)?.checked, `the ${hit.t} tick box`, { wait: 1500 });
+    await act((s) => s.btn(/^Apply Filters?$/i), (s) => !onPage(s), "Apply Filters", { wait: 4000 });
+    await soon((s) => gridOf(s) || s.has(/No (core )?products found/i), 8000); await rest(1200);
+    return { value: hit.t };
+  }
+  // what a product's own page says about it: "Category" -> "Mens-Tops" (label on the left, value on its right)
+  const detail = (s, re) => { const l = s.nodes.find((n) => n.kind === "text" && re.test(n.label) && n.x < 150 && n.y > 300); return l ? (s.line(l, 10).filter((n) => n.kind === "text" && n.x > l.x + 40).sort((a, b) => a.x - b.x)[0]?.label || "") : ""; };
+  async function openTileAt(i, total) { const t = await tile(i, total); if (!t.n) return null; q().press(t.n.id); await sheetReady(""); return sheetOf(read()); }
+  const closeSheet = async () => { if (read().route.kind === "sheet") { q().back(); await soon((s) => s.route.kind !== "sheet", 1500); await rest(500); } };
+  async function searchBrand(want) {
+    const B = await openBrand(want), box = (s) => s.inputs((n) => /search/i.test(n.label))[0] || null;
+    const code = (await openTileAt(0, B.total))?.code; if (!code) throw new StepFailed(`no ${B.name} product to search for`);
+    await closeSheet(); await toGrid();
+    if (!box(read())) throw new StepFailed("the brand page has no search box");
+    const before = gridOf(read())?.count || 0;
+    q().setText(box(read()).id, code); await wsleep(900); await rest(2000);
+    const g = gridOf(read()); if (!g) throw new StepFailed(`searching ${code} shows no product`);
+    const found = (await openTileAt(0, g.count))?.code; await closeSheet(); await toGrid();
+    if (!found || !found.toLowerCase().includes(code.toLowerCase())) throw new StepFailed(`searching ${code} opened ${found || "nothing"}`);
+    q().setText(box(read()).id, ""); await soon((s) => (gridOf(s)?.count || 0) >= Math.min(before, 10), 5000);
+    const after = gridOf(read())?.count || 0; if (after < Math.min(before, 10)) throw new StepFailed("clearing the search did not bring the products back");
+    await toTabs();
+    return { term: code, results: g.count, note: `searched ${code}: ${g.count} product(s) shown, the first one is it · cleared: the products are back` };
+  }
+  async function filterBrand(want) {
+    const B = await openBrand(want), brandOf = [];
+    for (const i of [0, 7]) { const sh = await openTileAt(i, B.total); if (!sh) continue; await closeSheet(); const v = detail(read(), /^(Brand|Mens\/Womens)$/i); if (v) brandOf.push(v); await toGrid(); }
+    const wrong = brandOf.find((v) => v.toLowerCase() !== B.name.toLowerCase()); if (wrong) throw new StepFailed(`a product under ${B.name} says its brand is ${wrong}`);
+    const none = await filterBy("Category", "\u0000"), cat = (none.none || [])[0]; let part = "";
+    if (cat) {
+      await filterBy("Category", cat); const got = [];
+      for (const i of [0, 3]) { const sh = await openTileAt(i, null).catch(() => null); if (!sh) continue; await closeSheet(); const v = detail(read(), /^Category$/i); if (v) got.push(v); await toGrid(); }
+      const bad = got.find((v) => v.toLowerCase() !== cat.toLowerCase()); if (bad) throw new StepFailed(`filtered by ${cat}, a product of ${bad} shows`);
+      part = ` · filtered by category ${cat}: only ${cat} shows`;
+    }
+    await toTabs();
+    return { brand: B.name, total: B.total, note: `${B.name}: ${B.total} options, the products opened all belong to it${part}` };
+  }
+
   // Book `count` options of a brand; after each one the product's page must show its pieces (as a person would look)
-  async function bookMany({ brand, options, sizes, pcs, sets }, mem, progress) {
+  async function bookMany({ brand, category, options, sizes, pcs, sets }, mem, progress) {
     return walk(brand, options, mem, async () => {
       const r = await bookSheet(sizes, pcs, sets, mem.done);
       if (r.skip) return r;
@@ -591,7 +653,7 @@ export function idDriver(frame, old) {
       }
       if (seen && !seen.grid && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
       return r;
-    }, progress);
+    }, progress, "booked", category);
   }
 
   // ---------- SAVE - sign - Submit - Logout ----------
@@ -646,7 +708,7 @@ export function idDriver(frame, old) {
   }
 
   // ---------- rating and RTB ----------
-  async function rateMany({ brand, options }, mem, progress) {
+  async function rateMany({ brand, category, options }, mem, progress) {
     mem.rated ||= {}; let n = Object.keys(mem.rated).length;
     return walk(brand, options, mem, async () => {
       const sh = sheetOf(read()), code = sh.code;
@@ -657,7 +719,7 @@ export function idDriver(frame, old) {
       await act((s) => sheetOf(s)?.grades.find((x) => x.label === g) || null, (s) => sheetOf(s)?.grade === g || sheetOf(s)?.grade == null, `grade ${g}`, { tries: 4, wait: 1500 });
       const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
       mem.rated[code] = g; n++; return { code, grade: g };
-    }, progress, "rated");
+    }, progress, "rated", category);
   }
   // book by grade: the grade fills the sizes from the conversion table, then the sets. conf = { "Brand|Category": { grade: { size: ratio } } }
   async function rtbMany({ brand, options, sets }, conf, mem, progress) {
@@ -807,5 +869,5 @@ export function idDriver(frame, old) {
   }
 
   return { ...old, byId, read, until, soon, rest, act, dismiss, q, load, login, goTab, toTabs, cartTotals, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
-    walk, bookMany, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+    walk, searchBrand, filterBrand, filterBy, bookMany, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }

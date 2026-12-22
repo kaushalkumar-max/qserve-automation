@@ -144,17 +144,51 @@ export function driver(frame, { appVersion = "" } = {}) {
     const m = t.match(/Total Qty:\s*(\d+)[\s|]*(?:Total Amt:\s*₹?\s*([\d,]+))?/);
     return m ? { qty: +m[1], amount: m[2] ? +m[2].replace(/,/g, "") : 0 } : { qty: 0, amount: 0 };
   }
+  // the first category of the cart: its option list (a folded brand is opened first)
+  async function openCartTable() {
+    if (!all(".qa-tbl td.lk").some(visible)) { const h = all(".qa-chead").find(visible); if (h) { h.click(); await sleep(300); } }
+    await click(".qa-tbl td.lk"); await sleep(300);
+  }
+  // the product grid: its search box, the option codes of the products shown, and the way back to it from a product
+  const searchBox = () => one(".searchrow input") || one("input[placeholder^='Search']");
+  const optionsShown = () => all("[onclick^='openDetail(']").filter(visible).map((e) => (e.getAttribute("onclick").match(/openDetail\('(.+)'\)/)?.[1] || "").replace(/\\'/g, "'"));
+  async function searchFor(text) {
+    const el = await waitFor(() => { const x = searchBox(); return visible(x) ? x : null; }, 10000, "the product search box");
+    el.focus(); el.value = text;
+    el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true }));
+    await sleep(1500);
+  }
+  async function backToProducts() {
+    for (let i = 0; i < 6 && !optionsShown().length; i++) {
+      const b = [one("#qaBack"), one(`[onclick="go('products')"]`)].find(visible);
+      if (b) b.click(); else frame.contentWindow.go?.("products");
+      await sleep(500);
+    }
+    await waitSel("[onclick^='openDetail(']", 15000);
+  }
+  // the brand chips of the grid: only this brand's products may show ("" = every brand)
+  async function chipBrand(brand) {
+    await backToProducts();
+    await click(`[onclick="setBrand('${brand}')"]`); await sleep(1200);
+    const shown = await waitFor(() => { const l = optionsShown(); return l.length ? l : null; }, 15000, `products under '${brand || "All"}'`);
+    let P = {}; try { P = frame.contentWindow.eval("S").prodByOption || {}; } catch { /* no data */ }
+    const wrong = brand ? shown.filter((o) => P[o] && P[o].Brand !== brand) : [];
+    if (wrong.length) throw new StepFailed(`${wrong.length} product(s) under '${brand}' belong to another brand (e.g. ${wrong[0]}: ${P[wrong[0]].Brand})`);
+    return shown.length;
+  }
   // open the first cart line's option page (app: category row -> option link; old screen: brand group -> Edit)
   async function openCartLine() {
+    if (!visible(one(".qa-ctiles"))) await cartTotals();
     if (one(".qa-ctiles")) {
-      await click(".qa-tbl td.lk"); await sleep(300);
+      await openCartTable();
       await click(".qa-dtbl .qa-link"); await waitSheet(); return;
     }
     await expandCartGroups(); await click("#screen [onclick^='openDetail(']"); await waitSheet();
   }
   async function removeFirstCartLine() {
+    if (!visible(one(".qa-ctiles"))) await cartTotals();
     if (one(".qa-ctiles")) {
-      await click(".qa-tbl td.lk"); await sleep(300);
+      await openCartTable();
       const del = one(".qa-del"); const opt = del?.getAttribute("data-option");
       await click(".qa-del"); await sleep(500);
       await click("#qaBack"); await sleep(300); return opt;
@@ -440,7 +474,7 @@ export function driver(frame, { appVersion = "" } = {}) {
       .filter(Boolean).map((m) => ({ method: m[1], path: m[2], result: m[3], status: /^\d/.test(m[4]) ? +m[4] : 0, ...(m[4] === "…" ? { pending: true } : m[4] === "ERR" ? { error: true } : {}), ...(m[5] ? { ms: +m[5] } : {}) }));
   }
   return { D, all, one, visible, screenText, log, sleep, click, fill, login, cartTotals, expandCartGroups, syncAndWait,
-    emptyCart, openBrand, brandName, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
+    emptyCart, openBrand, brandName, searchFor, optionsShown, backToProducts, chipBrand, bookOptions, openCartLine, removeFirstCartLine, fillSizes, setSets, sheetTotal, waitSheet, productCount, openProduct, setQuantities, addToCart, confirmOrder, waitLoggedOut, logout,
     load, waitSel, waitFor, sign, apiCalls, guardDialogs, dialogs };
 }
 
@@ -552,22 +586,21 @@ export const TESTS = {
   },
 
   async search_functionality(step, d, code, pw) {
-    const search = "input[placeholder^='Search option']";
     await step("Log in", () => d.login(code, pw));
     await step("Open catalogue - Men", () => d.openBrand("Men"));
     const total = await step("Product list loads", async () => d.productCount());
-    const term = (d.all("[onclick^='openDetail(']").filter(d.visible)[3]?.innerText || "").split("\n")[0].trim();
+    const list = d.optionsShown(), term = list[3] || list[0] || "";
     await step("Search by option code shows only matching products", async () => {
-      d.fill(search, term); await d.sleep(1500);
-      const labels = d.all("[onclick^='openDetail(']").filter(d.visible).map((e) => e.innerText.split("\n")[0]);
-      if (!labels.length) throw new StepFailed(`no results for '${term}'`);
-      const wrong = labels.filter((x) => !x.toLowerCase().includes(term.toLowerCase()));
+      await d.searchFor(term);
+      const shown = d.optionsShown();
+      if (!shown.length) throw new StepFailed(`no results for '${term}'`);
+      const wrong = shown.filter((x) => !x.toLowerCase().includes(term.toLowerCase()));
       if (wrong.length) throw new StepFailed(`${wrong.length} result(s) don't match '${term}', e.g. ${wrong[0]}`);
-      return { term, results: labels.length, before: total };
+      return { term, results: shown.length, before: total };
     });
     await step("Open the found product", () => d.openProduct(0));
     await step("Clearing the search shows all products again", async () => {
-      await d.click(`[onclick="go('products')"]`); d.fill(search, ""); await d.sleep(1500);
+      await d.backToProducts(); await d.searchFor("");
       const n = d.productCount(); if (n < total) throw new StepFailed(`clearing the search shows ${n} products, expected ${total}`);
       return n;
     });
@@ -578,17 +611,9 @@ export const TESTS = {
     await step("Log in", () => d.login(code, pw));
     await step("Open catalogue - Men", () => d.openBrand("Men"));
     for (const logical of ["Men", "Women", "Collection"]) {
-      await step(`Filter: ${logical} shows only ${logical} products`, async () => {
-        const brand = d.brandName(logical);
-        await d.click(`[onclick="setBrand('${brand}')"]`); await d.sleep(1500);
-        const n = d.productCount(); if (!n) throw new StepFailed(`filter '${brand}' shows no products`);
-        await d.openProduct(0); const shown = d.screenText();
-        await d.click(`[onclick="go('products')"]`); await d.sleep(800);
-        if (!`\n${shown}\n`.includes(`\n${brand}\n`)) throw new StepFailed(`first product under '${brand}' is not a ${brand} product`);
-        return n;
-      });
+      await step(`Filter: ${logical} shows only ${logical} products`, () => d.chipBrand(d.brandName(logical)));
     }
-    await step("Filter: All shows every brand", async () => { await d.click(`[onclick="setBrand('')"]`); await d.sleep(1500); return d.productCount(); });
+    await step("Filter: All shows every brand", () => d.chipBrand(""));
     await step("Log out", () => d.logout());
   },
 };
@@ -625,9 +650,9 @@ export const BLOCKS = {
   // portal steps (done in debug.qartsolutions.com as the admin)
   create_retailer: { label: "Portal: create a new retailer", params: {
     rtype: choice(RETAILER_TYPES, "Booking", "type"), name: txt("name", "auto"), region: choice(["North", "South", "East", "West"], "North", "region") } },
-  use_retailer: { label: "Use another retailer", params: { code: txt("retailer code", "QR retailer") } },
+  use_retailer: { label: "Use another retailer", params: { code: txt("retailer code", "login retailer") } },
   copy_order: { label: "Portal: copy order / ratings", params: {
-    kind: choice(["Venue", "Venue with category", "Ratings"], "Venue", "copy"), from: txt("from", "QR retailer"), to: txt("to", "this retailer"),
+    kind: choice(["Venue", "Venue with category", "Ratings"], "Venue", "copy"), from: txt("from", "login retailer"), to: txt("to", "this retailer"),
     brand: choice(["All", ...BRANDS], "All", "brand"), category: txt("category", "all"), multiply: int(1, 4, 1, "multiply by") } },
   report: { label: "Portal: booking report", params: {
     format: choice(["Excel", "PDF", "Email Excel", "Email PDF"], "Excel", "report"), retailer: txt("retailer", "this retailer"), email: txt("email to", "retailer's email") } },
@@ -688,7 +713,7 @@ export function normalizeSteps(steps) {
   }).filter(Boolean);
 }
 
-const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const pl = (n, w) => `${n} ${n === 1 ? w : /[^aeiou]y$/.test(w) ? w.slice(0, -1) + "ies" : w + "s"}`;
 // The step names one block shows in the run (confirm shows two: confirm + the app logging out).
 export function blockSteps(b) {
   switch (b.type) {
@@ -714,7 +739,7 @@ export function blockSteps(b) {
     case "wait": return [`Wait ${b.seconds}s`];
     case "create_retailer": return [`Portal: create a ${b.rtype} retailer${b.name ? ` “${b.name}”` : ""}`];
     case "use_retailer": return [b.code ? `Use retailer ${b.code}` : "Use the login retailer"];
-    case "copy_order": return [`Portal: copy ${b.kind === "Ratings" ? "ratings" : `order (${b.kind.toLowerCase()})`} ${b.from || "QR retailer"} → ${b.to || "this retailer"}`
+    case "copy_order": return [`Portal: copy ${b.kind === "Ratings" ? "ratings" : `order (${b.kind.toLowerCase()})`} ${b.from || "login retailer"} → ${b.to || "this retailer"}`
       + (b.kind !== "Ratings" && b.multiply > 1 ? ` ×${b.multiply}` : "")];
     case "report": return [`Portal: ${b.format.startsWith("Email") ? `email ${b.format.slice(6)} report` : `download ${b.format} report`} - ${b.retailer || "this retailer"}`];
     case "live_orders": return [`Portal: Live Orders for ${b.retailer || "this retailer"}`];
@@ -773,6 +798,78 @@ export function retailerPlan(steps) {
     }
     return { type, openPortal: !!openPortal };
   };
+}
+
+// ---- portal steps both phones share (no app involved) ----
+const liveNow = (x) => (x ? (x.listed ? x.quantity : 0) : null);
+// the retailer's catalogue as the server gives it
+export async function catalogueFor(code) { const j = await api("Product/GetProductsWithSizes?retailerCode=" + encodeURIComponent(code)); return j.Products || []; }
+// "Men" / "Women" / "Collection" -> this catalogue's own brand name (Collection = the biggest brand that is neither)
+export function brandIn(products, want) {
+  const list = [...new Set(products.map((p) => p.Brand))].filter(Boolean), w = String(want || "").toLowerCase();
+  const hit = list.find((x) => x.toLowerCase() === w) || list.find((x) => x.toLowerCase().startsWith(w) || w.startsWith(x.toLowerCase())); if (hit) return hit;
+  const taken = ["men", "women"].map((x) => list.find((y) => y.toLowerCase().startsWith(x))).filter(Boolean), count = (x) => products.filter((p) => p.Brand === x && !p.Deactivated).length;
+  return list.filter((x) => !taken.includes(x)).sort((x, y) => count(y) - count(x))[0] || want;
+}
+// last year's sales of one category, uploaded in the portal's target file
+export async function portalLastYear(b, code, loggedIn) {
+  const cat = String(b.category || "").trim();
+  const numOr = (v, dflt) => { const n = parseFloat(String(v ?? "").replace(/[₹,\s]/g, "")); return isNaN(n) ? dflt : n; };
+  const products = await catalogueFor(code), brand = brandIn(products, b.brand0 || b.brand);
+  let mrp = null;
+  if (isNaN(parseFloat(String(b.ly_value ?? "").replace(/[₹,\s]/g, "")))) {
+    const p = products.find((x) => x.Brand === brand && String(x.Category).trim() === cat && !x.IsCore);
+    if (!p) throw new StepFailed(`${code} has no ${brand} / ${cat} products to price last year's sales with (its ${brand} categories: ${[...new Set(products.filter((x) => x.Brand === brand).map((x) => String(x.Category).trim()))].slice(0, 12).join(", ")})`);
+    mrp = +p.MRP || 0;
+  }
+  const lyQty = +b.ly_qty || 0, lyVal = numOr(b.ly_value, lyQty * mrp), tq = Math.round(numOr(b.target_qty, lyQty * 1.5));
+  const unit = lyQty ? lyVal / lyQty : mrp || 0, ltly = Math.round(lyQty * 0.8);
+  const r = await portalAdmin("set_targets", { retailer: code, rows: [{ brand, category: cat, ly_qty: lyQty, ly_value: lyVal,
+    ltly_qty: ltly, ltly_value: Math.round(ltly * unit * 100) / 100, target_qty: tq, target_value: Math.round(tq * unit * 100) / 100 }] });
+  return { retailer: code, file: r.file, brand, category: cat, ly_qty: lyQty, ly_value: lyVal, target_qty: tq,
+    note: `Target file: ${code} ${brand} / ${cat} - last year ${lyQty} pcs ₹${lyVal}${mrp ? ` (${lyQty} × MRP ${mrp})` : ""}, target ${tq} pcs${loggedIn ? " (the app reads targets at login - log in again to see it)" : ""}` };
+}
+// the retailer's WSP price slot (Country) in the portal's retailer master
+export async function portalWspSlot(b, code, loggedIn) {
+  const r = await portalAdmin("set_country", { retailer: code, country: b.slot });
+  const t0 = Date.now(); let st2 = null;
+  while (Date.now() - t0 < 12 * 60 * 1000) {        // the portal inserts retailer uploads in the background (Prelim... -> Insertion...)
+    await sleep(8000);
+    st2 = await portalAdmin("upload_status", { kind: "retailer", file: r.file });
+    if (/InsertionComplete/i.test(st2.status)) break;
+    if (/fail/i.test(st2.status)) throw new StepFailed(`the retailer upload ${r.file} ended "${st2.status}" on the portal`);
+  }
+  if (!/InsertionComplete/i.test(st2?.status || "")) throw new StepFailed(`the retailer upload ${r.file} is still "${st2?.status}" after 12 minutes`);
+  const sample = (await catalogueFor(code)).find((p) => (+p.MRP || 0) > 0 && (+p.WSP || 0) > 0);
+  if (r.country !== "Default" && !sample) throw new StepFailed(`${code} is on ${r.country} but no product has a WSP for it (that C column is empty in the product master)`);
+  const secs = Math.round((Date.now() - t0) / 1000);
+  return { retailer: code, slot: r.country, file: r.file, seconds: secs,
+    note: `${code} Country = ${r.country} (Data Upload > Retailer, ${r.file} → InsertionComplete in ${secs}s)` +
+      (sample ? ` · e.g. ${sample.Brand} ${sample.Category} MRP ${sample.MRP} → WSP ${sample.WSP}` : " · WSP 0 for every product") + (loggedIn ? " (the app loads prices at login - log in again to see it)" : "") };
+}
+// Copy Order / Copy Ratings in the portal, proven by Live Orders before and after
+export async function portalCopy(b, from, to, env) {
+  const live = async (c) => (env.portalLive ? liveNow(await env.portalLive(c).catch(() => null)) : null);
+  const before = await live(to), srcLive = b.kind !== "Ratings" ? await live(from) : null;
+  const r = await portalAdmin("copy", { kind: b.kind, from, to, brand: b.brand, category: b.category, multiply: b.multiply });
+  let after = await live(to);
+  // Live Orders can be a moment behind the copy
+  for (let i = 0; i < 4 && b.kind !== "Ratings" && before === 0 && srcLive > 0 && !after; i++) { await sleep(3000); after = await live(to); }
+  if (b.kind !== "Ratings" && before === 0 && after === 0) throw new StepFailed(`the portal said "${r.message}" but copied nothing: Live Orders for ${to} is still 0 pcs`
+    + (srcLive ? ` (${from} has ${srcLive} pcs in Live Orders)` : ""));
+  // a full copy (Venue, all brands) to an empty retailer must be the source's pieces × multiply
+  const mul = r.multiply || 1;
+  if (b.kind === "Venue" && b.brand === "All" && before === 0 && srcLive > 0 && after !== srcLive * mul)
+    throw new StepFailed(`copied ${after} pcs to ${to}, expected ${srcLive} × ${mul} = ${srcLive * mul} pcs (${from} has ${srcLive} pcs in Live Orders)`);
+  const extra = [r.brands?.length ? r.brands.join("+") : "", r.categories?.length ? r.categories.join("+") : "", r.multiply > 1 ? `×${r.multiply}` : ""].filter(Boolean).join(" · ");
+  return { ...r, live_before: before, live_after: after,
+    note: `${r.message} Order #${r.order} ${from} → ${to}${extra ? ` (${extra})` : ""}${after != null ? ` · Live Orders for ${to}: ${before ?? 0} → ${after} pcs` : ""}` };
+}
+export async function portalReport(b, code, env) {
+  const r = await portalAdmin("report", { retailer: b.retailer || code, format: b.format, email: b.email });
+  if (!r.base64) return { retailer: r.retailer, note: r.message };
+  const file = env.upload ? await env.upload(r.filename, r.base64, r.content_type) : null;
+  return { retailer: r.retailer, file, filename: r.filename, size: r.size, note: `${r.filename} · ${Math.max(1, Math.round(r.size / 1024))} KB` };
 }
 
 // env: { upload(name, base64, type) -> stored path, portalLive(code) -> Live Orders row }
@@ -980,7 +1077,12 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     const cat = b.category && !/^all$/i.test(b.category) ? b.category.trim() : null;
     const prodOf = (o) => { try { return W().eval("S").prodByOption[o] || null; } catch { return null; } };
     const available = (W().visibleProducts?.() || []).filter((p) => p.Brand === b.brand && (!cat || String(p.Category).trim() === cat)).length;
-    if (cat && !available) throw new StepFailed(`${b.brand} has no "${cat}" products in this retailer's catalogue`);
+    if (cat && !available) {   // the category does not exist on this portal: book from every category and say so
+      const have = [...new Set((W().visibleProducts?.() || []).filter((p) => p.Brand === b.brand).map((p) => String(p.Category).trim()))];
+      const near = have.find((x) => x.toLowerCase().includes(cat.toLowerCase()) || cat.toLowerCase().includes(x.toLowerCase()));
+      const r = await book({ ...b, category: near || "" });
+      return { ...r, warning: true, note: `⚠ ${b.brand} has no "${cat}" category here (it has ${have.slice(0, 10).join(", ")}) - booked from ${near || "all of them"}${r.note ? " · " + r.note : ""}` };
+    }
     const ck = b.brand + (cat ? "|" + cat : "");
     let i = st.cursor[ck] || 0, booked = 0, pcs = 0, exhausted = false, misses = 0; const missed = [];
     while (booked < b.options) {
@@ -1042,29 +1144,23 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   }
 
   async function search(b) {
-    const box = "input[placeholder^='Search option']";
     await d.openBrand(b.brand);
-    const total = d.productCount();
-    const term = (cards()[3] || cards()[0])?.innerText.split("\n")[0].trim();
+    const total = d.productCount(), list = d.optionsShown(), term = list[3] || list[0];
     if (!term) throw new StepFailed(`no ${b.brand} products to search for`);
-    d.fill(box, term); await d.sleep(1500);
-    const labels = cards().map((e) => e.innerText.split("\n")[0]);
-    if (!labels.length) throw new StepFailed(`no results for '${term}'`);
-    const wrong = labels.filter((x) => !x.toLowerCase().includes(term.toLowerCase()));
+    await d.searchFor(term);
+    const shown = d.optionsShown();
+    if (!shown.length) throw new StepFailed(`no results for '${term}'`);
+    const wrong = shown.filter((x) => !x.toLowerCase().includes(term.toLowerCase()));
     if (wrong.length) throw new StepFailed(`${wrong.length} result(s) don't match '${term}'`);
-    d.fill(box, ""); await d.sleep(1500);
+    await d.searchFor("");
     if (d.productCount() < total) throw new StepFailed("clearing the search did not bring all products back");
-    return { term, results: labels.length };
+    return { term, results: shown.length, note: `searched ${term}: ${pl(shown.length, "result")}, all match · cleared: ${d.productCount()} products again` };
   }
 
   async function filter(b) {
     await d.openBrand(b.brand);
-    await d.click(`[onclick="setBrand('${b.brand}')"]`); await d.sleep(1500);
-    const n = d.productCount(); if (!n) throw new StepFailed(`filter '${b.brand}' shows no products`);
-    await d.openProduct(0); const shown = d.screenText();
-    await d.click(`[onclick="go('products')"]`); await d.sleep(800);
-    if (!`\n${shown}\n`.includes(`\n${b.brand}\n`)) throw new StepFailed(`first product under '${b.brand}' is not a ${b.brand} product`);
-    return n;
+    const n = await d.chipBrand(b.brand);
+    return { shown: n, note: `${b.brand}: every product shown belongs to it (${n} on screen)` };
   }
 
   // Open a report in the app's Reports tab and check its numbers against the cart, worked out independently.
@@ -1127,46 +1223,8 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
   }
 
   // ---- portal setup for the report tests: target file rows and the retailer's WSP slot ----
-  async function catalogueFor(c) {
-    const j = await (await W().fetch(`/api/Product/GetProductsWithSizes?retailerCode=${encodeURIComponent(c)}`)).json();
-    return j.Products || [];
-  }
-  async function setLastYear(b) {
-    const cat = String(b.category || "").trim();
-    const numOr = (v, dflt) => { const n = parseFloat(String(v ?? "").replace(/[₹,\s]/g, "")); return isNaN(n) ? dflt : n; };
-    const products = await catalogueFor(who.code);
-    b = { ...b, brand: d.brandName(b.brand0 || b.brand, { products }) };   // before login the app has no catalogue to name brands from
-    let mrp = null;
-    if (isNaN(parseFloat(String(b.ly_value ?? "").replace(/[₹,\s]/g, "")))) {
-      const p = products.find((x) => x.Brand === b.brand && String(x.Category).trim() === cat && !x.IsCore);
-      if (!p) throw new StepFailed(`${who.code} has no ${b.brand} / ${cat} products to price last year's sales with`);
-      mrp = +p.MRP || 0;
-    }
-    const lyQty = +b.ly_qty || 0, lyVal = numOr(b.ly_value, lyQty * mrp), tq = Math.round(numOr(b.target_qty, lyQty * 1.5));
-    const unit = lyQty ? lyVal / lyQty : mrp || 0, ltly = Math.round(lyQty * 0.8);
-    const r = await portalAdmin("set_targets", { retailer: who.code, rows: [{ brand: b.brand, category: cat, ly_qty: lyQty, ly_value: lyVal,
-      ltly_qty: ltly, ltly_value: Math.round(ltly * unit * 100) / 100, target_qty: tq, target_value: Math.round(tq * unit * 100) / 100 }] });
-    const later = st.loggedIn ? " (the app reads targets at login - log in again to see it)" : "";
-    return { retailer: who.code, file: r.file, brand: b.brand, category: cat, ly_qty: lyQty, ly_value: lyVal, target_qty: tq,
-      note: `Target file: ${who.code} ${b.brand} / ${cat} - last year ${lyQty} pcs ₹${lyVal}${mrp ? ` (${lyQty} × MRP ${mrp})` : ""}, target ${tq} pcs${later}` };
-  }
-  async function setWspSlot(b) {
-    const r = await portalAdmin("set_country", { retailer: who.code, country: b.slot });
-    const t0 = Date.now(); let st2 = null;
-    while (Date.now() - t0 < 8 * 60 * 1000) {        // the portal inserts retailer uploads in the background (Prelim... -> Insertion...)
-      await d.sleep(8000);
-      st2 = await portalAdmin("upload_status", { kind: "retailer", file: r.file });
-      if (/InsertionComplete/i.test(st2.status)) break;
-      if (/fail/i.test(st2.status)) throw new StepFailed(`the retailer upload ${r.file} ended "${st2.status}" on the portal`);
-    }
-    if (!/InsertionComplete/i.test(st2?.status || "")) throw new StepFailed(`the retailer upload ${r.file} is still "${st2?.status}" after 8 minutes`);
-    const sample = (await catalogueFor(who.code)).find((p) => (+p.MRP || 0) > 0 && (+p.WSP || 0) > 0);
-    if (r.country !== "Default" && !sample) throw new StepFailed(`${who.code} is on ${r.country} but no product has a WSP for it (that C column is empty in the product master)`);
-    const later = st.loggedIn ? " (the app loads prices at login - log in again to see it)" : "";
-    return { retailer: who.code, slot: r.country, file: r.file, seconds: Math.round((Date.now() - t0) / 1000),
-      note: `${who.code} Country = ${r.country} (Data Upload > Retailer, ${r.file} → InsertionComplete in ${Math.round((Date.now() - t0) / 1000)}s)` +
-        (sample ? ` · e.g. ${sample.Brand} ${sample.Category} MRP ${sample.MRP} → WSP ${sample.WSP}` : " · WSP 0 for every product") + later };
-  }
+  const setLastYear = (b) => portalLastYear(b, who.code, st.loggedIn);
+  const setWspSlot = (b) => portalWspSlot(b, who.code, st.loggedIn);
 
   // ---- QPS / Growth % / WSP: read the numbers off the report screen, work out what they should be
   // from the server's data (QPS schemes, target file, product master) and the cart, and compare ----
@@ -1641,27 +1699,10 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "copy_order": await step(name, async () => {
         const to = b.to || who.code, from = b.from || qr.code;
-        const before = env.portalLive ? liveQty(await env.portalLive(to).catch(() => null)) : null;
-        const srcLive = b.kind !== "Ratings" && env.portalLive ? liveQty(await env.portalLive(from).catch(() => null)) : null;
-        const r = await portalAdmin("copy", { kind: b.kind, from, to, brand: b.brand, category: b.category, multiply: b.multiply });
-        const after = env.portalLive ? liveQty(await env.portalLive(to).catch(() => null)) : null;
-        if (to === who.code) st.lastQty = null;   // the server's order for this retailer changed - log in to see it
-        if (b.kind !== "Ratings" && before === 0 && after === 0) throw new StepFailed(`the portal said "${r.message}" but copied nothing: Live Orders for ${to} is still 0 pcs`
-          + (srcLive ? ` (${from} has ${srcLive} pcs in Live Orders)` : ""));
-        // a full copy (Venue, all brands) to an empty retailer must be the source's pieces × multiply
-        const mul = r.multiply || 1;
-        if (b.kind === "Venue" && b.brand === "All" && before === 0 && srcLive > 0 && after !== srcLive * mul)
-          throw new StepFailed(`copied ${after} pcs to ${to}, expected ${srcLive} × ${mul} = ${srcLive * mul} pcs (${from} has ${srcLive} pcs in Live Orders)`);
-        const extra = [r.brands?.length ? r.brands.join("+") : "", r.categories?.length ? r.categories.join("+") : "", r.multiply > 1 ? `×${r.multiply}` : ""].filter(Boolean).join(" · ");
-        return { ...r, live_before: before, live_after: after,
-          note: `${r.message} Order #${r.order} ${from} → ${to}${extra ? ` (${extra})` : ""}${after != null ? ` · Live Orders for ${to}: ${before ?? 0} → ${after} pcs` : ""}` };
+        if (to === who.code) st.lastQty = null;   // the server's order for this retailer changes - log in to see it
+        return portalCopy(b, from, to, env);
       }); break;
-      case "report": await step(name, async () => {
-        const r = await portalAdmin("report", { retailer: b.retailer || who.code, format: b.format, email: b.email });
-        if (!r.base64) return { retailer: r.retailer, note: r.message };
-        const file = env.upload ? await env.upload(r.filename, r.base64, r.content_type) : null;
-        return { retailer: r.retailer, file, filename: r.filename, size: r.size, note: `${r.filename} · ${Math.max(1, Math.round(r.size / 1024))} KB` };
-      }); break;
+      case "report": await step(name, () => portalReport(b, who.code, env)); break;
       case "portal_check": await step(name, async () => {
         if (!env.portalLive) throw new StepFailed("the portal check isn't available here");
         let app, how;
