@@ -1,6 +1,8 @@
 # Web build (summary - details are encrypted)
 - app: oldCode @ 0a20d9d · version 8.10.002+810002 · Flutter 3.29.2
 - patches:
+  - /home/runner/work/qserve-automation/qserve-automation/webport/patch_app.py:382: SyntaxWarning: "\/" is an invalid escape sequence. Such sequences will not work in the future. Did you mean "\\/"? A raw string is also an option.
+  -   function fix(u) { if (typeof u !== 'string') return u; var v = u.replace(HOSTS, ''); return /^\/api\//.test(v) ? pfx() + v : v; }
   - pubspec: 5 web stand-ins in dependency_overrides
   - lib/objectbox.g.dart: 287 64-bit ids set to 0
   - ../open_portal_qstream_for_qserve/lib/objectbox.g.dart: 166 64-bit ids set to 0
@@ -27,4 +29,4 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-ouv38a52n-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-3wcqw1nih-kaushalkumar-max.vercel.app · dashboard /app
