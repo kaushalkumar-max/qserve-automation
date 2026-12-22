@@ -1,0 +1,112 @@
+/* QServe Test Manager - light, quiet theme. Loaded last: overrides the palette, type and a few layouts. */
+:root {
+  --bg: #f6f7f9; --card: #ffffff; --card2: #f3f4f6; --line: #e4e7ec; --line2: #eef0f3; --line-h: #cdd2da; --hover: #f3f5f8;
+  --muted: #667085; --text: #101828; --blue: #2459d6; --accent: #2459d6; --accent-h: #1c48b3;
+  --green: #12805c; --red: #c4320a; --amber: #b54708; --violet: #6941c6;
+  --topbar: rgba(255,255,255,.88);
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;   /* labels and numbers use Inter (tabular) */
+  --code: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --shadow: 0 1px 2px rgba(16,24,40,.05);
+  --shadow-lg: 0 12px 32px -12px rgba(16,24,40,.18);
+}
+html, body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 14px; -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv11", "ss01", "tnum"; }
+
+/* ---------- top bar ---------- */
+.topbar { padding: 12px 28px; border-bottom: 1px solid var(--line); }
+.logo { width: 32px; height: 32px; border-radius: 8px; border: 0; background: var(--text); color: #fff; }
+.brand b { font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.brand small { font-family: var(--sans); font-size: 12px; letter-spacing: 0; color: var(--muted); }
+.pill { font-family: var(--sans); font-size: 12.5px; background: var(--card); color: var(--muted); }
+
+/* ---------- page ---------- */
+.layout { gap: 28px; padding: 28px 28px 64px; grid-template-columns: minmax(0, 1fr) 420px; }
+h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0 6px; }
+.lead { font-size: 14px; color: var(--muted); margin: 0 0 20px; max-width: 680px; }
+.eyebrow { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; font-weight: 500; color: var(--muted); }
+
+/* cards: login retailer (narrow) + test case (wide) */
+.cards { grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 900px) { .cards { grid-template-columns: 1fr; } }
+.card { border-radius: 12px; padding: 18px 20px; min-height: 0; box-shadow: var(--shadow); }
+.card-h { margin-bottom: 12px; }
+.card-h h3 { font-family: var(--sans); font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--text); font-weight: 600; }
+.ret-field { display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
+.ret-field input { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; font: 500 15px var(--sans);
+  color: var(--text); letter-spacing: .02em; transition: border-color .15s, box-shadow .15s; }
+.ret-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(36,89,214,.14); }
+.hint { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+
+.select { background-color: var(--card) !important; color: var(--text) !important; border-color: var(--line) !important; border-radius: 8px !important;
+  font: 500 14px var(--sans) !important; padding: 10px 34px 10px 12px !important; }
+.select:hover, .select:focus { border-color: var(--line-h) !important; box-shadow: 0 0 0 3px rgba(36,89,214,.10); }
+.pick-d { color: var(--muted); font-size: 13px; }
+.pick-steps span { font: 500 11.5px var(--sans) !important; color: #344054 !important; background: var(--card2); border: 1px solid var(--line) !important;
+  border-radius: 6px !important; padding: 3px 8px !important; }
+.tag { font: 600 10px var(--sans); letter-spacing: .04em; color: var(--violet); border-color: rgba(105,65,198,.3); background: rgba(105,65,198,.06); }
+.linkbtn { font-size: 13px; font-weight: 500; color: var(--accent); padding: 4px 0; }
+.linkbtn:hover { color: var(--accent-h); text-decoration: underline; }
+.linkbtn.danger { color: var(--red); }
+
+/* run bar */
+.runbar { border-radius: 12px; box-shadow: var(--shadow); padding: 14px 16px 14px 20px; }
+.runbar .sum { font-family: var(--sans); font-size: 13px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; line-height: 1.4; }
+.runbar .sum > span { display: inline-flex; align-items: center; gap: 5px; }
+.runbar .sum > span + span::before { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--line-h); margin-right: 10px; }
+.runbar .sum b { font-weight: 600; }
+.runbar .sum .err { flex-basis: 100%; }
+.btn { font-family: var(--sans); font-weight: 600; letter-spacing: 0; border-radius: 9px; padding: 11px 22px; box-shadow: 0 1px 2px rgba(16,24,40,.12); }
+.btn:disabled { background: var(--card2); color: #98a2b3; box-shadow: none; }
+.btn.ghost { color: var(--text); background: var(--card); }
+
+/* recent runs */
+.sect h2 { font-family: var(--sans); font-size: 16px; font-weight: 600; letter-spacing: -.01em; }
+.run { border-radius: 10px; box-shadow: var(--shadow); }
+.run.sel { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(36,89,214,.10); }
+.run .ic { border-radius: 8px; }
+.run .t small { font-family: var(--sans); font-size: 12px; }
+.badge { font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: .02em; text-transform: none; padding: 3px 9px; }
+.b-passed { color: var(--green); border-color: rgba(18,128,92,.25); background: rgba(18,128,92,.08); }
+.b-failed, .b-error { color: var(--red); border-color: rgba(196,50,10,.25); background: rgba(196,50,10,.07); }
+.b-running { color: var(--blue); border-color: rgba(36,89,214,.25); background: rgba(36,89,214,.07); }
+
+/* ---------- live panel ---------- */
+.live { border-radius: 14px; box-shadow: var(--shadow); padding: 18px; top: 72px; }
+.live .eyebrow { font-weight: 600; color: var(--text); }
+.phone-mode { width: 100%; max-width: 320px; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; }
+.phone-mode button { color: var(--muted); font: 500 13px var(--sans); border-radius: 8px; padding: 7px 8px; }
+.phone-mode button.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(16,24,40,.12); }
+.phone-mode button span { font-family: var(--sans); color: var(--muted); }
+.now, .lines, .order, .ba .n, .steps li .sec, .steps li .s { font-family: var(--sans); }
+.now { font-size: 13px; }
+.bar { background: var(--line2); height: 4px; }
+.steps li { font-size: 13px; border-radius: 7px; }
+.steps li.cur { background: rgba(36,89,214,.06); }
+.box { background: var(--card); border-radius: 10px; }
+.box h4 { font-family: var(--sans); font-size: 11.5px; letter-spacing: .02em; text-transform: none; font-weight: 600; color: var(--muted); }
+.call, .calls, .pick-steps code { font-family: var(--code); }
+.pd { font-family: var(--sans); }
+.ptab th small { font-family: var(--sans); }
+.toast { background: var(--text); color: #fff; border: 0; box-shadow: var(--shadow-lg); }
+.lightbox { background: rgba(16,24,40,.7); }
+.lightbox .lb-cap { color: #fff; font-family: var(--sans); }
+
+/* ---------- phone: a current iPhone (Pro) - thin black bezel, titanium rim, Dynamic Island ---------- */
+.phone { width: 300px; height: 620px; border-radius: 52px; border: 11px solid #0b0b0d; background: #0b0b0d;
+  box-shadow: 0 0 0 1.5px #9a9aa2, 0 0 0 3px #d6d6db, 0 0 0 4px #8d8d94, 0 26px 50px -18px rgba(16,24,40,.45), 0 8px 18px -8px rgba(16,24,40,.25);
+  overflow: visible; }
+.phone::before { content: ""; position: absolute; top: 11px; left: 50%; transform: translateX(-50%); width: 88px; height: 26px;
+  border-radius: 20px; background: #000; z-index: 6; pointer-events: none; }
+.phone::after { content: ""; position: absolute; right: -15px; top: 150px; width: 4px; height: 70px; border-radius: 0 3px 3px 0;
+  background: linear-gradient(90deg, #8d8d94, #c9c9ce); }
+.phone .simclip { border-radius: 41px; }
+.phone .ph, .phone .ph-alt { border-radius: 41px; background: linear-gradient(180deg, #fafbfc, #eef1f5); color: var(--muted); }
+.phone .ph b, .phone .ph-alt b { color: var(--text); font-family: var(--sans); }
+.phone .tag-live, .phone .tag-step { top: 14px; left: 16px; font-family: var(--sans); border-radius: 6px; z-index: 7; }
+@media (max-width: 1400px) { .layout { grid-template-columns: minmax(0, 1fr) 380px; } .phone { width: 280px; height: 580px; } }
+
+/* builder dialog */
+.bbox { border-radius: 14px; box-shadow: var(--shadow-lg); }
+.msg.model { background: var(--card2); }
+.chat-h { font-family: var(--sans); letter-spacing: 0; text-transform: none; }

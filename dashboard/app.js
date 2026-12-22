@@ -19,6 +19,13 @@ const PORTALS = { debug: "https://debug.qartsolutions.com", qa: "https://qa.qart
 function getPortal() { try { const p = localStorage.getItem("qportal"); return PORTALS[p] ? p : "debug"; } catch { return "debug"; } }
 function setPortalCookie(p) { document.cookie = `qportal=${p}; path=/; max-age=31536000; SameSite=Lax`; }
 const portalUrl = () => PORTALS[S.portal] || PORTALS.debug;
+// the retailer a test logs in as when it does not create or pick one itself - one per portal (the old login QR's
+// retailer is the Debug default until another is set). Its password is looked up by code when the test starts.
+function defaultRetailer(p = S.portal) {
+  try { const v = localStorage.getItem("qret." + p); if (v != null) return v; } catch { /* */ }
+  return p === "debug" ? (S.qr?.retailer_code || "") : "";
+}
+function setDefaultRetailer(v, p = S.portal) { try { localStorage.setItem("qret." + p, String(v || "").trim()); } catch { /* */ } }
 const portalHost = () => portalUrl().replace(/^https?:\/\//, "");
 
 const S = {
@@ -116,21 +123,19 @@ async function loadRun(id) {
 // ---------------- main screen ----------------
 async function startMain() {
   app.innerHTML = `<div class="boot">Loading dashboard…</div>`;
-  await Promise.all([loadCases(), loadBuild(), loadQr(), loadRuns()]);
+  await Promise.all([loadCases(), loadQr(), loadRuns()]);
   S.selRunId = null;  // the idle simulator shows until a run is picked
   app.innerHTML = `
   <header class="topbar">
-    <div class="logo">${ICON.term}</div>
-    <div class="brand"><b>QServe<i>/</i>Test Manager</b><small>APP SIMULATOR TESTING</small></div>
+    <div class="logo"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 7-7"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg></div>
+    <div class="brand"><b>QServe Test Manager</b><small>QArt · app testing</small></div>
     <div class="spacer"></div>
     <span class="pill" id="runnerPill"></span>
   </header>
   <main class="layout">
     <section>
-      <div class="eyebrow">// Mission control</div>
-      <h1>Test every build before retailers do.</h1>
-      <p class="lead">Add the build, upload a retailer's login QR, pick a test case and press Run. The test runs right here on the
-        QArt App Simulator against your real server - watch it live on the right, then see what changed on the server and in the portal.</p>
+      <h1>Test runs</h1>
+      <p class="lead">Pick a test case and press Run. It plays on the phone on the right against the portal you choose, then shows what changed on the server and in the portal.</p>
       <div class="cards" id="cards"></div>
       <div class="studio" id="studio"></div>
       <div class="runbar" id="runbar"></div>
@@ -141,9 +146,7 @@ async function startMain() {
     <aside class="live" id="live"></aside>
   </main>
   <div id="builder" class="builder"></div>
-  <input type="file" id="apkInput" accept=".apk,application/vnd.android.package-archive" hidden />
-  <input type="file" id="qrInput" accept="image/*" hidden />`;
-  wireInputs();
+`;
   renderAll();
   await refreshRun(true);
   startTimers();
@@ -159,32 +162,16 @@ function renderRunner() {
 }
 
 function renderCards() {
-  const b = S.build, q = S.qr;
+  const rc = defaultRetailer();
   $("#cards").innerHTML = `
-  <div class="card">
-    <div class="card-h">${ICON.apk}<h3>01 · Build</h3>${b ? `<span class="ok">${ICON.ok}</span>` : ""}</div>
-    <div class="drop" data-act="pick-apk" id="apkDrop">
-      ${ICON.upload}
-      ${b ? `<div class="big">${esc(b.file_name)}</div>
-             <div class="sub">${b.size_bytes ? (b.size_bytes / 1048576).toFixed(1) + " MB · " : ""}added ${ago(b.uploaded_at)} · click to update</div>`
-          : `<div class="big">Add the APK</div><div class="sub">drop or click · version is read from the file name</div>`}
-    </div>
-    ${b ? `<div class="field">Version <input type="text" id="bver" value="${esc(b.app_version || "")}" placeholder="e.g. 809022" /></div>
-           <label class="field"><input type="checkbox" id="usever" ${S.useBuildVersion ? "checked" : ""}/> Log in with this build's version</label>` : ""}
+  <div class="card card-ret">
+    <div class="card-h"><h3>Login retailer</h3></div>
+    <label class="ret-field"><span>${S.portal === "qa" ? "QA" : "Debug"} portal</span>
+      <input type="text" id="retCode" value="${esc(rc)}" placeholder="retailer code" autocomplete="off" spellcheck="false" /></label>
+    <p class="hint">Tests log in as this retailer unless they create a new one or use another code. Set separately for each portal - the password is looked up from the portal.</p>
   </div>
-  <div class="card">
-    <div class="card-h">${ICON.qr}<h3>02 · Login QR</h3>${q ? `<span class="ok">${ICON.ok}</span>` : ""}</div>
-    <div class="drop" data-act="pick-qr" id="qrDrop">
-      ${q ? `${S.qrThumb ? `<img src="${S.qrThumb}" alt="QR" style="width:74px;height:74px;border-radius:6px;background:#fff;padding:3px" />` : ICON.upload}
-             <div class="kv"><span>Retailer</span><span>${esc(q.retailer_code)}</span>
-               <span>Password</span><span>••••</span>
-               <span>Server</span><span>${esc(q.server_url.replace(/^https?:\/\//, ""))}</span></div>
-             <div class="sub" style="margin-top:6px">read from QR · ${ago(q.uploaded_at)} · click to replace</div>`
-          : `${ICON.upload}<div class="big">Upload the login QR</div><div class="sub">retailer ID and password are read from it</div>`}
-    </div>
-  </div>
-  <div class="card">
-    <div class="card-h">${ICON.list}<h3>03 · Test case</h3>${S.selected.size ? `<span class="ok">${ICON.ok}</span>` : ""}</div>
+  <div class="card card-case">
+    <div class="card-h"><h3>Test case</h3></div>
     ${S.cases.length ? `<div class="pick">
       <select id="casePick" class="select">
         ${(() => {
@@ -213,32 +200,19 @@ function renderCards() {
     S.selected = new Set(pick.value === "__all" ? modeCases().map((c) => c.key) : [pick.value]);
     renderCards(); renderRunbar();
   });
-  const bver = $("#bver");
-  if (bver) bver.addEventListener("change", async () => {
-    await sb.from("builds").update({ app_version: bver.value.trim() || null }).eq("id", S.build.id);
-    S.build.app_version = bver.value.trim(); toast("Build version saved");
-  });
-  const usever = $("#usever");
-  if (usever) usever.addEventListener("change", () => { S.useBuildVersion = usever.checked; renderRunbar(); });
-  for (const id of ["apkDrop", "qrDrop"]) {
-    const el = $("#" + id);
-    el.addEventListener("dragover", (e) => { e.preventDefault(); el.classList.add("drag"); });
-    el.addEventListener("dragleave", () => el.classList.remove("drag"));
-    el.addEventListener("drop", (e) => {
-      e.preventDefault(); el.classList.remove("drag");
-      const f = e.dataTransfer.files?.[0]; if (!f) return;
-      id === "apkDrop" ? addBuild(f) : addQr(f);
-    });
-  }
+  const rcIn = $("#retCode");
+  if (rcIn) rcIn.addEventListener("change", () => { setDefaultRetailer(rcIn.value); renderRunbar(); toast(`Login retailer for ${S.portal.toUpperCase()}: ${rcIn.value.trim() || "none"}`); });
 }
 
 function renderRunbar() {
-  const n = S.selected.size, q = S.qr, b = S.build;
-  const ready = n > 0 && q && !S.busy && !S.local.running;
+  const n = S.selected.size, rc = defaultRetailer();
+  const ready = n > 0 && !S.busy && !S.local.running;
   $("#runbar").innerHTML = `
     <div class="sum">
-      <b>${n}</b> test case${n === 1 ? "" : "s"} · retailer <b>${esc(q?.retailer_code || "-")}</b> · portal <b>${esc(portalHost())}</b>
-      <br/>${b ? `build <b>${esc(b.file_name)}</b>${S.useBuildVersion && b.app_version ? ` (logs in as v${esc(b.app_version)})` : ""}` : "no build added"} · runs here in your browser
+      <span><b>${n}</b> test case${n === 1 ? "" : "s"}</span>
+      <span>${S.phoneMode === "real" ? "Real app" : "Simulator"}</span>
+      <span>${esc(portalHost())}</span>
+      <span>retailer <b>${esc(rc || "set by the test")}</b></span>
       ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
     </div>
     <button class="btn" data-act="run" ${ready ? "" : "disabled"}>${ICON.play} ${S.local.running ? "RUNNING…" : `RUN ${n > 1 ? `${n} TESTS` : "TEST"}`}</button>`;
@@ -346,7 +320,7 @@ function setPortal(p) {
   const f = S.frame;
   if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : "/debug-app?p=" + p + "&t=" + Date.now();
   toast(`Tests now use the ${p.toUpperCase()} portal (${portalHost()})`);
-  renderRunner(); renderRunbar(); renderLive();
+  renderRunner(); renderCards(); renderRunbar(); renderLive();
 }
 
 function setPhoneMode(mode) {
@@ -543,14 +517,31 @@ async function portalLive(code) {
 }
 
 async function runTests(override) {
-  if (S.local.running || !S.qr) return;
-  const q = S.qr;
+  if (S.local.running) return;
   setPortalCookie(S.portal);
-  if (!q.password) { S.error = "The login QR has no password - upload it again."; return renderRunbar(); }
+  const cases = override || S.cases.filter((c) => S.selected.has(c.key));
+  if (!cases.length) return;
+  // the login retailer: its password comes from the portal by code (never typed or shown)
+  const code = defaultRetailer();
+  let q = { id: null, retailer_code: "", password: "", server_url: portalUrl() };
+  const picksOwn = (c) => { const t = (c.steps || [])[0]?.type; return t === "create_retailer" || (t === "use_retailer" && (c.steps[0].code || "").trim()); };
+  if (code) {
+    S.busy = true; renderRunbar();
+    try {
+      const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "find_retailer", query: code, portal: S.portal }) }).then((x) => x.json());
+      if (r.error) throw new Error(r.error);
+      q = { id: null, retailer_code: r.code, password: r.password, server_url: portalUrl() };
+    } catch (e) {
+      S.busy = false;
+      if (!cases.every(picksOwn)) { S.error = `Login retailer ${code} on ${S.portal.toUpperCase()}: ${e.message || e}`; return renderRunbar(); }
+    }
+    S.busy = false;
+  } else if (!cases.every(picksOwn)) {
+    S.error = `Set the login retailer for the ${S.portal.toUpperCase()} portal, or start the test with "Create a retailer" / "Use another retailer".`; return renderRunbar();
+  }
   S.error = ""; S.local.running = true; window.__qTesting = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
-  const cases = override || S.cases.filter((c) => S.selected.has(c.key));
-  const appVersion = S.useBuildVersion && S.build?.app_version ? S.build.app_version : "";
+  const appVersion = "";
   window.onbeforeunload = () => "A test is still running in this tab.";
   try {
     for (const c of cases) await runOne(c, batch, q, appVersion);
@@ -567,7 +558,7 @@ async function runOne(c, batch, q, appVersion) {
   const { data: row, error } = await sb.from("test_runs").insert({
     batch_id: batch, test_case_key: c.key, test_case_name: c.name, step_names: c.step_names || [],
     steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: portalUrl(),
-    qr_id: q.id, build_id: appVersion ? S.build.id : null, build_name: S.build?.file_name || null,
+    qr_id: null, build_id: null, build_name: null,
     platform: S.phoneMode === "real" ? "real app" : "simulator", status: "running", started_at: new Date().toISOString(),
     runner_id: "browser", device: /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
     message: "Checking the server and portal before the test…",
@@ -580,8 +571,10 @@ async function runOne(c, batch, q, appVersion) {
 
   const notes = [];
   // portal first: the API check logs in as the retailer, which the portal then shows as "relogged"
-  try { await save({ portal_before: await portalLive(q.retailer_code) }); } catch (e) { notes.push("Real portal (before): " + e.message); }
-  try { await save({ qty_before: await snapshot(q.retailer_code, q.password) }); } catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
+  if (q.retailer_code) {
+    try { await save({ portal_before: await portalLive(q.retailer_code) }); } catch (e) { notes.push("Real portal (before): " + e.message); }
+    try { await save({ qty_before: await snapshot(q.retailer_code, q.password) }); } catch (e) { notes.push("Couldn't read the server before the test: " + e.message); }
+  }
 
   const real = S.phoneMode === "real";
   const d = real ? realDriver(S.frame) : driver(S.frame, { appVersion });
@@ -629,8 +622,10 @@ async function runOne(c, batch, q, appVersion) {
     await save({ retailer_code: who.code, portal_before: facts.portal_before ?? null, qty_before: facts.qty_before ?? null });
   }
   let after = null, portalAfter = null;
-  try { portalAfter = await portalLive(who.code); } catch (e) { notes.push("Real portal (after): " + e.message); }
-  try { after = await snapshot(who.code, who.pw); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
+  if (who.code) {
+    try { portalAfter = await portalLive(who.code); } catch (e) { notes.push("Real portal (after): " + e.message); }
+    try { after = await snapshot(who.code, who.pw); } catch (e) { notes.push("Couldn't read the server after the test: " + e.message); }
+  }
   const calls = d.apiCalls().map((x) => (/\/Logout/i.test(x.path) ? { ...x, method: "POST", fixed: true } : x));
   await save({
     status: passed ? "passed" : "failed", passed, message, finished_at: new Date().toISOString(),
@@ -665,8 +660,6 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.filter) { S.filter = t.dataset.filter; renderFilters(); renderRuns(); return; }
   if (t.dataset.portal) { const img = t.querySelector("img"); if (img?.src) openLightbox(img.src, `Real portal - ${t.dataset.portal} the test`); return; }
   const act = t.dataset.act;
-  if (act === "pick-apk") return $("#apkInput").click();
-  if (act === "pick-qr") return $("#qrInput").click();
   if (act === "sel-all") { S.cases.forEach((c) => S.selected.add(c.key)); renderCards(); renderRunbar(); return; }
   if (act === "sel-none") { S.selected.clear(); renderCards(); renderRunbar(); return; }
   if (act === "run") return runTests();
