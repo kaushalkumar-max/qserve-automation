@@ -131,3 +131,64 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .st-pick small { font-family: var(--sans); }
 .st-run { color: var(--green); }
 .st-run:hover:not(:disabled) { background: rgba(18,128,92,.08); }
+
+/* ================= QArt brand: red #EF4136 + charcoal #231F20 ================= */
+:root {
+  --brand: #ef4136; --brand-h: #d6311f; --ink: #231f20;
+  --text: #231f20; --muted: #6b6466; --line: #e8e4e3; --line2: #f1eeed; --line-h: #d3cdcc; --hover: #f7f4f3;
+  --bg: #f8f6f5; --card2: #f6f3f2;
+  --accent: #ef4136; --accent-h: #d6311f; --blue: #ef4136;
+}
+.qlogo { height: 28px; width: auto; display: block; }
+.brand { padding-left: 12px; margin-left: 2px; border-left: 1px solid var(--line); }
+.brand b { font-weight: 600; }
+.btn { background: var(--brand); }
+.btn:hover { background: var(--brand-h); }
+.ret-field input:focus, .st-ask textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(239,65,54,.14); }
+.select:hover, .select:focus { box-shadow: 0 0 0 3px rgba(239,65,54,.10); }
+.run.sel, .st-case.on { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(239,65,54,.10); }
+.b-running { color: var(--ink); border-color: rgba(35,31,32,.2); background: rgba(35,31,32,.05); }
+.steps li.cur { background: rgba(239,65,54,.06); } .steps li.cur .s { color: var(--brand); }
+.bar i { background: var(--brand); }
+.spin { border-color: rgba(239,65,54,.25); border-top-color: var(--brand); }
+.phone-mode button.on { color: var(--ink); box-shadow: 0 1px 3px rgba(35,31,32,.14), inset 0 -2px 0 var(--brand); }
+.st-ico { color: var(--brand); }
+.linkbtn { color: var(--brand); } .linkbtn:hover { color: var(--brand-h); }
+.pick-steps span { color: #4a4446 !important; }
+.chip { color: #4a4446; }
+
+/* ================= phone: iPhone (Pro) - hairline bezel, titanium rim, Dynamic Island ================= */
+.phone { --pw: 300px; width: var(--pw); height: calc(var(--pw) * 2.11); border-radius: calc(var(--pw) * .17);
+  border: calc(var(--pw) * .018) solid #0c0b12; background: #0c0b12; overflow: visible;
+  box-shadow: 0 0 0 1.6px #6e3b4a, 0 0 0 2.6px #a87a86, 0 0 0 3.4px #4a2431, 0 28px 54px -22px rgba(35,31,32,.45), 0 10px 22px -12px rgba(35,31,32,.25); }
+@media (max-width: 1400px) { .phone { --pw: 280px; width: var(--pw); height: calc(var(--pw) * 2.11); } }
+.phone::before, .phone::after { content: none !important; }
+.phone .pbtn { position: absolute; width: 3px; border-radius: 2px; background: linear-gradient(90deg, #4a2431, #8a5866); z-index: 0; }
+.phone .pb1 { left: calc(-1 * var(--pw) * .018 - 6px); top: 17%; height: 4.5%; }
+.phone .pb2 { left: calc(-1 * var(--pw) * .018 - 6px); top: 25%; height: 8%; }
+.phone .pb3 { left: calc(-1 * var(--pw) * .018 - 6px); top: 35%; height: 8%; }
+.phone .pb4 { right: calc(-1 * var(--pw) * .018 - 6px); top: 28%; height: 12%; background: linear-gradient(270deg, #4a2431, #8a5866); }
+/* screen = status bar (with the island) + the app + the home indicator; the app area never sits under the island */
+.phone .sbar { position: absolute; top: 0; left: 0; right: 0; height: calc(var(--pw) * .135); z-index: 5; display: flex; align-items: center;
+  justify-content: space-between; padding: 0 calc(var(--pw) * .085) 0 calc(var(--pw) * .1); background: #fff;
+  border-radius: calc(var(--pw) * .152) calc(var(--pw) * .152) 0 0; color: #000; font: 600 calc(var(--pw) * .046) var(--sans); }
+.phone .island { position: absolute; left: 50%; top: calc(var(--pw) * .03); transform: translateX(-50%); width: calc(var(--pw) * .29);
+  height: calc(var(--pw) * .083); border-radius: 99px; background: #05050a; }
+.phone .island::after { content: ""; position: absolute; right: 12%; top: 50%; width: calc(var(--pw) * .03); height: calc(var(--pw) * .03);
+  transform: translateY(-50%); border-radius: 50%; background: radial-gradient(circle at 40% 40%, #2c3a6b, #0b0d1c 70%); }
+.phone .sb-i { display: inline-flex; align-items: center; gap: 4px; }
+.phone .sb-i svg { fill: #000; }
+.phone .batt { width: 22px; height: 11px; border: 1.3px solid rgba(0,0,0,.45); border-radius: 3.5px; padding: 1px; position: relative; display: inline-block; }
+.phone .batt::after { content: ""; position: absolute; right: -3.5px; top: 3px; width: 1.6px; height: 4px; border-radius: 0 1px 1px 0; background: rgba(0,0,0,.45); }
+.phone .batt i { display: block; height: 100%; width: 78%; background: #000; border-radius: 1.5px; }
+.phone .hbar { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--pw) * .06); z-index: 5; background: #fff;
+  border-radius: 0 0 calc(var(--pw) * .152) calc(var(--pw) * .152); }
+.phone .hbar::after { content: ""; position: absolute; left: 50%; bottom: calc(var(--pw) * .02); transform: translateX(-50%);
+  width: 36%; height: 4px; border-radius: 99px; background: #111; }
+.phone .simclip { top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); left: 0; right: 0; inset: auto 0 auto 0;
+  border-radius: 0; background: #fff; }
+.phone .simclip { position: absolute; top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); }
+.phone .simguard { top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); inset: auto 0 auto 0; }
+.phone .simguard { position: absolute; top: calc(var(--pw) * .135); bottom: calc(var(--pw) * .06); }
+.phone .ph, .phone .ph-alt { border-radius: calc(var(--pw) * .152); z-index: 6; }
+.phone .tag-live, .phone .tag-step { top: calc(var(--pw) * .15); }
