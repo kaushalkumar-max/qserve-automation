@@ -707,7 +707,7 @@ function renderStudio() {
     el.dataset.built = "1";
     el.innerHTML = `
     <div class="st-l">
-      <div class="card-h"><span class="st-ico">${SPARK}</span><h3>04 · AI test builder</h3><span class="tag ai">Gemini</span></div>
+      <div class="card-h"><span class="st-ico">${SPARK}</span><h3>AI test builder</h3><span class="tag ai">Gemini</span></div>
       <div class="st-t">Describe a test in plain words - it becomes steps you can run.</div>
       <div class="st-ask">
         <textarea id="studioAsk" rows="2" placeholder="e.g. Book 10 options in all sizes, let it sync, save the order, log in again, delete the Men options and save"></textarea>

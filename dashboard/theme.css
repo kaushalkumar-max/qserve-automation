@@ -110,3 +110,24 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .bbox { border-radius: 14px; box-shadow: var(--shadow-lg); }
 .msg.model { background: var(--card2); }
 .chat-h { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
+
+/* AI test builder: plain card, one accent */
+.studio { border: 1px solid var(--line) !important; background: var(--card) !important; border-radius: 12px; box-shadow: var(--shadow); overflow: hidden; }
+.studio .st-l { background: none !important; padding: 18px 20px; }
+.studio .st-r { background: var(--card2) !important; }
+.st-ico { color: var(--accent); }
+.tag.ai { color: var(--muted); border-color: var(--line); background: var(--card2); }
+.st-t { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.st-ask textarea { background: var(--card); font-size: 14px; border-radius: 9px; }
+.st-ask textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(36,89,214,.12); }
+.st-ask .btn { background: var(--accent) !important; }
+.st-ask .btn:hover { background: var(--accent-h) !important; filter: none; }
+.chip { font-family: var(--sans); background: var(--card); color: #344054; border-color: var(--line); }
+.st-ex .chip:hover { border-color: var(--line-h); color: var(--text); }
+.st-rh { font-family: var(--sans); letter-spacing: 0; text-transform: none; font-size: 13px; font-weight: 600; color: var(--text); }
+.st-rh b { background: var(--card); font-size: 12px; }
+.st-case { background: var(--card); border-radius: 9px; }
+.st-case.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(36,89,214,.08); }
+.st-pick small { font-family: var(--sans); }
+.st-run { color: var(--green); }
+.st-run:hover:not(:disabled) { background: rgba(18,128,92,.08); }
