@@ -376,7 +376,10 @@ if os.path.exists(idx):
   // QServe web test build: debug-server API calls go through this site's /api proxy (same origin, no CORS)
   (function () {
     var HOSTS = /^https?:\\/\\/(debug\\.qartsolutions\\.com|debug\\.qart\\.fashion)(?=\\/api\\/)/i;
-    function fix(u) { return typeof u === 'string' ? u.replace(HOSTS, '') : u; }
+    // which portal: the dashboard tab that holds this app says (window.__qPortal); QA calls go to /qa/api, debug to /api.
+    // Per tab, so two dashboard tabs on different portals never mix. Opened alone: debug.
+    function pfx() { try { return window.parent && window.parent !== window && window.parent.__qPortal === 'qa' ? '/qa' : ''; } catch (e) { return ''; } }
+    function fix(u) { if (typeof u !== 'string') return u; var v = u.replace(HOSTS, ''); return /^\/api\//.test(v) ? pfx() + v : v; }
     // trace: method, path, query keys only (no values, no bodies), status, time, size
     function short(u) { try { var x = new URL(u, location.href); var k = []; x.searchParams.forEach(function (v, n) { k.push(n); });
       return (x.host === location.host ? '' : x.host) + x.pathname + (k.length ? '?' + k.join(',') : ''); } catch (e) { return String(u).split('?')[0]; } }
@@ -404,7 +407,7 @@ if os.path.exists(idx):
     };
     var f = window.fetch;
     window.fetch = function (r, o) {
-      if (typeof r === 'string') r = fix(r); else if (r && r.url && HOSTS.test(r.url)) r = new Request(fix(r.url), r);
+      if (typeof r === 'string') r = fix(r); else if (r && r.url && (HOSTS.test(r.url) || r.url.indexOf(location.origin + '/api/') === 0)) r = new Request(fix(r.url.replace(location.origin, '')), r);
       var u = typeof r === 'string' ? r : (r && r.url) || '';
       if (/supabase\\.co/.test(u)) return f.call(this, r, o);
       var t0 = Date.now(), d = ((o && o.method) || (r && r.method) || 'GET') + ' ' + short(u);

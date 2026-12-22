@@ -17,7 +17,9 @@ const app = $("#app");
 // vercel.json, and /api/portal-admin + /api/portal-live log in to that portal for the admin checks.
 const PORTALS = { debug: "https://debug.qartsolutions.com", qa: "https://qa.qartsolutions.com" };
 function getPortal() { try { const p = localStorage.getItem("qportal"); return PORTALS[p] ? p : "debug"; } catch { return "debug"; } }
-function setPortalCookie(p) { document.cookie = `qportal=${p}; path=/; max-age=31536000; SameSite=Lax`; }
+// the portal is per tab: window.__qPortal (read by the simulator page and the web build in this tab's phone).
+// The old shared cookie is cleared so another tab can never switch this one.
+function setPortalCookie(p) { window.__qPortal = p; document.cookie = "qportal=; path=/; max-age=0; SameSite=Lax"; }
 const portalUrl = () => PORTALS[S.portal] || PORTALS.debug;
 // the retailer a test logs in as when it does not create or pick one itself - one per portal (the old login QR's
 // retailer is the Debug default until another is set). Its password is looked up by code when the test starts.
@@ -259,7 +261,7 @@ function ensureLiveShell() {
         <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA portal</button>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
-        <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="/debug-app?t=${Date.now()}"></iframe></div>
+        <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="${(window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app")}?t=${Date.now()}"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
         <div class="ph-alt" id="phAlt"></div>
       </div>
@@ -318,7 +320,7 @@ function setPortal(p) {
   try { for (const k of Object.keys(localStorage)) if (k.startsWith("flutter.")) localStorage.removeItem(k); } catch { /* */ }
   document.querySelectorAll("#portalMode button").forEach((x) => x.classList.toggle("on", x.dataset.portal === p));
   const f = S.frame;
-  if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : "/debug-app?p=" + p + "&t=" + Date.now();
+  if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app") + "?t=" + Date.now();
   toast(`Tests now use the ${p.toUpperCase()} portal (${portalHost()})`);
   renderRunner(); renderCards(); renderRunbar(); renderLive();
 }
@@ -331,7 +333,7 @@ function setPhoneMode(mode) {
     f.src = "/app/";
     renderLive();
   } else if (!/\/debug-app/.test(f.src)) {
-    f.src = "/debug-app?t=" + Date.now();
+    f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app") + "?t=" + Date.now();
   }
 }
 
@@ -510,7 +512,7 @@ async function addQr(file) {
 
 // Real QArt portal: "Live Orders in Application" (read on the server by /api/portal-live as the debug admin)
 async function portalLive(code) {
-  const r = await fetch("/api/portal-live?retailer=" + encodeURIComponent(code));
+  const r = await fetch("/api/portal-live?retailer=" + encodeURIComponent(code) + "&portal=" + S.portal);
   let j = null; try { j = await r.json(); } catch { /* not JSON */ }
   if (!r.ok || !j || j.error) throw new Error(j?.error || `portal check failed (${r.status})`);
   return j;

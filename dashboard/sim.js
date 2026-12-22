@@ -6,11 +6,13 @@
 export class StepFailed extends Error {}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const APP_VERSION_API = 809023;
+// QArt server calls from the dashboard go to this tab's portal: /api = debug, /qa/api = QA (vercel.json)
+const apiBase = () => (typeof window !== "undefined" && window.__qPortal === "qa" ? "/qa" : "");
 const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3}\b|ERR|…)(?:\s+(\d+)\s*ms)?/;   // tag may end in a retailer code (CONFIRM-77710); status (ERR = network error, … = no answer yet); time
 
 // ---------- QArt API (read what reached the server) ----------
 async function api(path, opts = {}) {
-  const r = await fetch("/api/" + path, opts);
+  const r = await fetch(apiBase() + "/api/" + path, opts);
   if (!r.ok) throw new Error(`${path} → ${r.status}`);
   return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
 }
@@ -22,18 +24,18 @@ export async function snapshot(code, password) {
   let ver = APP_VERSION_API;
   const mk = () => JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: ver });
   let body = mk();
-  let r = await fetch("/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+  let r = await fetch(apiBase() + "/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body });
   if (r.status === 400) {
     const t = await r.clone().text().catch(() => "");
     const m = t.match(/version between (\d+) and (\d+)/i);
-    if (m) { ver = +m[1]; body = mk(); r = await fetch("/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body }); }
+    if (m) { ver = +m[1]; body = mk(); r = await fetch(apiBase() + "/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body }); }
   }
   if (!r.ok) {
     const msg = await r.text().catch(() => "");
     // an order confirmed at the venue and opened again (Open Portal), or already submitted post venue, is "locked":
     // the app reads it with Login_2, which gives the order as pieces per size and offer month
     if (!/order has been locked/i.test(msg)) throw new Error(`Login/Login → ${r.status}${msg ? ": " + msg.replace(/[{}"]/g, "").replace(/^Message:/, "").slice(0, 120) : ""}`);
-    const r2 = await fetch("/api/Login/Login_2", { method: "POST", headers: { "Content-Type": "application/json" }, body });
+    const r2 = await fetch(apiBase() + "/api/Login/Login_2", { method: "POST", headers: { "Content-Type": "application/json" }, body });
     if (!r2.ok) throw new Error(`order is locked (Open Portal) and Login_2 → ${r2.status}`);
     try {
       const j = await r2.json();
@@ -44,7 +46,7 @@ export async function snapshot(code, password) {
       const lines = Object.entries(by).filter(([, u]) => u > 0).map(([option, units]) => ({ option, units }));
       return { items: lines.length, units: lines.reduce((a, l) => a + l.units, 0), lines, open_portal: true };
     } finally {
-      fetch("/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {});
+      fetch(apiBase() + "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {});
     }
   }
   try {
@@ -52,7 +54,7 @@ export async function snapshot(code, password) {
     const items = (d.PastOrders || []).filter((i) => i.Deleted !== true);
     return { items: items.length, units: items.reduce((a, i) => a + units(i), 0), lines: items.map((i) => ({ option: i.Option, units: units(i) })) };
   } finally {
-    fetch("/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {});
+    fetch(apiBase() + "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {});
   }
 }
 
@@ -99,7 +101,7 @@ export function driver(frame, { appVersion = "" } = {}) {
     await new Promise((res, rej) => {
       const t = setTimeout(() => rej(new StepFailed("simulator did not load")), 45000);
       frame.onload = () => { clearTimeout(t); guardDialogs(); res(); };
-      frame.src = "/debug-app?t=" + Date.now();
+      frame.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app") + "?t=" + Date.now();
     });
   }
 
@@ -731,7 +733,7 @@ export function retailerName(caseName, extra = "") {
   return `Claude ${core.slice(0, 40 - 7 - tail.length).trim()}${tail}`;
 }
 async function portalAdmin(action, body) {
-  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new StepFailed(j.error || `portal step failed (${r.status})`);
   return j;

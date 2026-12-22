@@ -13,7 +13,7 @@ let FOCUS_WAIT = 4;
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 async function portalAdmin(action, body) {
-  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body }) });
+  const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new StepFailed(j.error || `portal step failed (${r.status})`);
   return j;

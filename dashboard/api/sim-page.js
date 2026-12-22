@@ -1,0 +1,25 @@
+// The simulator page for one portal. The simulator itself lives on the debug server (/debug-app) and calls /api/...;
+// for QA it is served from here with a small script at the top of <head> that sends every /api/ call to /qa/api/
+// (vercel.json sends /qa/api to qa.qartsolutions.com) - from the page's very first request, and only in that frame,
+// so two dashboard tabs on different portals never mix.
+const SRC = "https://debug.qartsolutions.com/debug-app";
+
+const wrapper = (prefix) => `<script>(function(){var P=${JSON.stringify(prefix)};window.__qPortalPage=P?"qa":"debug";
+function fx(u){try{if(typeof u!=="string")return u;if(u.indexOf("/api/")===0)return P+u;var o=location.origin+"/api/";if(u.indexOf(o)===0)return location.origin+P+u.slice(location.origin.length);}catch(e){}return u;}
+var f=window.fetch;if(f)window.fetch=function(i,o){if(typeof i==="string")i=fx(i);else if(i&&i.url){var n=fx(i.url);if(n!==i.url)i=new Request(n,i);}return f.call(this,i,o);};
+var op=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=fx(String(u));return op.apply(this,arguments);};
+var sb=navigator.sendBeacon&&navigator.sendBeacon.bind(navigator);if(sb)navigator.sendBeacon=function(u,d){return sb(fx(u),d);};})();</script>`;
+
+module.exports = async (req, res) => {
+  const portal = String(req.query?.portal || "debug").toLowerCase() === "qa" ? "qa" : "debug";
+  try {
+    const r = await fetch(SRC, { headers: { "Cache-Control": "no-cache" } });
+    let html = await r.text();
+    if (portal === "qa") html = html.replace(/<head([^>]*)>/i, (m) => m + wrapper("/qa"));
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    res.status(r.status).send(html);
+  } catch (e) {
+    res.status(502).send("Simulator page unavailable: " + String(e.message || e));
+  }
+};
