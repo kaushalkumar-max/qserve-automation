@@ -280,10 +280,17 @@ async function createRetailer(s, b) {
     ["Email", `${slug}.${tag}@test.com`], ["PhoneNumber", ""], ["Distributer", pick("Distributer", "")],
   ]);
   if (res.status !== 302) throw new Error("The portal did not create the retailer: " + pageMessage(res.body).slice(0, 200));
-  // names can repeat (e.g. two runs of the same test): pick the one with the email we just used
-  const d = await s.json(`/Manage/Retailer/GetRetailersData?pageNumber=1&pageSize=50&searchTerm=${encodeURIComponent(`${slug}.${tag}@test.com`)}`).catch(() => null);
-  const hit = (d?.Retailers || []).find((x) => String(x.Email || "").toLowerCase() === `${slug}.${tag}@test.com`);
-  const r = hit ? await findRetailer(s, String(hit.RetailerCode)) : await findRetailer(s, name);
+  // names repeat from run to run, the e-mail doesn't: only the retailer with the e-mail just used is the new one. The
+  // portal can need a few seconds before its search finds it. Never settle for one with the same name - it may hold an old order.
+  const mail = `${slug}.${tag}@test.com`; let r = null;
+  for (let i = 0; i < 12 && !r; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 1500));
+    for (const term of [mail, name]) {
+      const d = await s.json(`/Manage/Retailer/GetRetailersData?pageNumber=1&pageSize=${term === mail ? 50 : 200}&searchTerm=${encodeURIComponent(term)}`).catch(() => null);
+      const hit = (d?.Retailers || []).find((x) => String(x.Email || "").toLowerCase() === mail);
+      if (hit) { r = await findRetailer(s, String(hit.RetailerCode)); break; }
+    }
+  }
   if (!r) throw new Error(`Created "${name}" but couldn't find it in Manage Retailers`);
   return r;
 }
