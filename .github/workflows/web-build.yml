@@ -1,10 +1,8 @@
 # Web build of the real QServe app (NewQVenue) with the web stand-ins in webport/ - see webport/README.md.
 # Read-only on Azure DevOps. The repo is public, so the log shows no source or compiler output: the error
 # report is encrypted (only the matching private key, kept outside this repo, can read it); web/build.md has counts.
-name: Web build (QServe app)
+name: Web build TRIAL (branch claude/tradeshow, never goes live)
 on:
-  schedule:
-    - cron: "17 3 1 * *"   # monthly check: 1st of the month, 08:47 IST
   workflow_dispatch:
     inputs:
       app_branch:
@@ -14,7 +12,7 @@ on:
         description: Monthly check (skip when this version is already published)
         default: "no"
   push:
-    branches: [claude/free-emulator]
+    branches: [claude/tradeshow]
     paths: [".github/workflows/web-build.yml", "webport/**"]
 permissions:
   contents: write
@@ -125,8 +123,10 @@ jobs:
           JSON
           sed -i 's/^ *//' deploy/vercel.json
           echo '{"app":"'"${APP_VERSION_SHOWN:-${{ steps.app.outputs.version }}}"'","source":"${{ steps.app.outputs.version }}","commit":"${{ steps.app.outputs.commit }}","branch":"'"$APP_BRANCH"'","built":"'"$(date -u +%FT%TZ)"'"}' > deploy/app/qserve-build.json
-          if npx --yes vercel@latest deploy deploy --prod --yes --token "$VERCEL_TOKEN" > report/vercel.txt 2> report/vercel.err; then
-            echo "- published: yes · $(tail -1 report/vercel.txt) · dashboard /app" >> report/build.md
+          if npx --yes vercel@latest deploy deploy --yes --token "$VERCEL_TOKEN" > report/vercel.txt 2> report/vercel.err; then
+            U=$(grep -oE 'https://[a-z0-9.-]+vercel\.app' report/vercel.txt | tail -1)
+            echo "- trial published: $U" >> report/build.md
+            npx --yes vercel@latest alias set "$U" qserve-webapp-next.vercel.app --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN" > report/alias.txt 2>&1 && echo "- trial address: https://qserve-webapp-next.vercel.app" >> report/build.md || echo "- trial address not set: $(grep -iE 'error' report/alias.txt | head -1 | cut -c1-160)" >> report/build.md
           else
             echo "- published: FAILED ($(grep -iE 'error' report/vercel.err | head -2 | tr '\n' ' ' | cut -c1-200))" >> report/build.md
           fi
@@ -161,5 +161,5 @@ jobs:
           git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
           cd repo
           if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
-          mkdir -p web && cp ../report/build.md ../report/build.enc ../report/build.key.enc web/ 2>/dev/null; cp ../report/map.enc web/ 2>/dev/null || true
-          git add web && git commit -qm "Web build $(date -u +%FT%TZ)" && git push -q origin ci-azure
+          mkdir -p web-next && cp ../report/build.md ../report/build.enc ../report/build.key.enc web-next/ 2>/dev/null; cp ../report/map.enc web-next/ 2>/dev/null || true
+          git add web-next && git commit -qm "Web build trial $(date -u +%FT%TZ)" && git push -q origin ci-azure

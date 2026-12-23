@@ -538,9 +538,24 @@ JSAny? _fromParent(String name) {
   }
 }
 
+/// a switch the dashboard set on this phone's own page (not set = false)
+bool _ownFlag(String name) {
+  try {
+    final JSAny? v = globalContext[name];
+    return v != null && v.dartify() == true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// true while the dashboard has switched this phone's internet off: the app's own online check then says "offline",
+/// exactly as on a phone (it looks every 10 seconds, and at once when the wifi goes off or on)
+bool qtestOffline() => _ownFlag('__qOffline');
+
 /// true in the dashboard's phone: the app then saves only when SAVE / Submit is pressed, never by itself in the background.
 /// (Opened on its own, outside the dashboard, it saves as on a phone.)
 bool qtestHold() {
+  if (_ownFlag('__qSyncOn')) return false; // a tradeshow test: the app saves by itself every 5 minutes, as on a phone
   final JSAny? v = _fromParent('__qPortal');
   try {
     return v != null && v.dartify() is String;

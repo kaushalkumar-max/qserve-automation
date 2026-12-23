@@ -1,0 +1,6 @@
+name: flat_buffers
+description: Web stand-in for flat_buffers (records as plain maps) used only by the QServe web test build.
+version: 25.2.10+web
+publish_to: none
+environment:
+  sdk: '>=3.0.0 <4.0.0'
