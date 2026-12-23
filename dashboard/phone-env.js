@@ -18,7 +18,31 @@ export function phoneEnv(frame) {
     sync: false,                                  // the app's own save every 5 minutes
     clock: 0,                                     // how far the phone's clock is off (ms)
     calls: [], live: new Set(), held: [], rules: [], win: null, weak: null, frame,
+    give: { config: null }, given: {},             // a client setting for this test, see below
   };
+
+  // ---------- a client setting for one test ----------
+  // Pack buying, P20 and OTP change the app for every retailer of a portal. A test that needs one gets it on this phone only:
+  // it is put into the server's answer to the app's login (Config), the portal's Client Config stays as it is.
+  //   give.config = { otp: true, pack: true, p20: true }
+  const GIVE = [
+    [/\/api\/Login\/Login(_2)?$/i, () => P.give.config, (j, g) => {
+      const c = j && j.Config; if (!c) return false;
+      if (g.otp != null) { c.ShouldConfirmOrderWithOTP = !!g.otp; if (g.otp && !j.ConfigOTP) j.ConfigOTP = "4826"; }   // a portal without a numeric password gets one
+      if (g.p20 != null) c.UseP20 = !!g.p20;
+      if (g.pack != null) { c.Pack_Based_Buying = !!g.pack; c.AppSummaryOptions = { ...(c.AppSummaryOptions || {}), Pack_Based_Buying: !!g.pack }; }
+      P.given = { ...g }; return true;
+    }],
+  ];
+  const giver = (url, base) => { const p = path(url, base).path, r = GIVE.find(([re, on]) => re.test(p) && on()); return r ? (text) => { const j = JSON.parse(text); return r[2](j, r[1]()) ? JSON.stringify(j) : text; } : null; };
+  // the app reads the answer as bytes or as text: both say the same
+  function giveTo(win, x, fn) {
+    const XP = win.XMLHttpRequest.prototype, raw = Object.getOwnPropertyDescriptor(XP, "response").get; let text = null, bytes = null;
+    const changed = (r) => { if (text == null) { const t = typeof r === "string" ? r : new win.TextDecoder().decode(r); try { text = fn(t); } catch (e) { console.error("test setting: " + (e && e.message)); text = t; } } return text; };
+    Object.defineProperty(x, "response", { configurable: true, get() { const r = raw.call(x); if (x.readyState !== 4 || !r || (typeof r !== "string" && r.byteLength == null)) return r; if (typeof r === "string") return changed(r); return (bytes ||= new win.TextEncoder().encode(changed(r)).buffer); } });
+    const rawText = Object.getOwnPropertyDescriptor(XP, "responseText").get;
+    Object.defineProperty(x, "responseText", { configurable: true, get() { const t = rawText.call(x); return x.readyState === 4 && t ? changed(t) : t; } });
+  }
 
   // ---------- the internet ----------
   function settle(c, end) { if (c.end == null) { c.end = end; c.ms = Date.now() - c.at; } P.live.delete(c); }
@@ -45,6 +69,7 @@ export function phoneEnv(frame) {
         x.addEventListener("loadend", (e) => { if (!e.__q) settle(c, x.status); });
         P.live.add(c); xs.apply(x, args);
       };
+      const gv = giver(q.u, base()); if (gv) giveTo(win, x, gv);
       const r = rule(c);
       if (r && r.at === "before") { wsleep(30).then(() => { c.fail("cut before it was sent"); after(r); }); return; }
       if (r && r.at === "after") {                 // the server gets it and answers, the answer never reaches the phone
@@ -144,7 +169,7 @@ export function phoneEnv(frame) {
     frame.onload = null;
   };
   // a phone the app was never opened on
-  P.wipe = () => { P.steady(); P.rules.length = 0; P.calls.length = 0; P.prefs.clear(); P.disk.clear(); P.clock = 0; P.sync = false; P.delay = 0; };
+  P.wipe = () => { P.steady(); P.rules.length = 0; P.calls.length = 0; P.prefs.clear(); P.disk.clear(); P.clock = 0; P.sync = false; P.delay = 0; P.give = { config: null }; P.given = {}; };
   // the phone of every other test again
   P.release = () => { P.wipe(); delete frame.__qBoot; delete frame.__qPhone; };
 

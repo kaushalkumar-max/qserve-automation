@@ -163,14 +163,19 @@ ts_next                    - after a logout: a new retailer logs in on the same 
 ts_clock {hours}           - the phone's clock is this many hours off (-72 to 72, 0 = right again).
 ts_deactivate {options}    - the portal deactivates options that are in the cart (debug or QA; takes a few minutes). ts_activate puts them back. After the
                              logout use ts_deact_check (not portal_check), then ts_activate.
-ts_setting {setting, on}   - Client Config on the portal, before login; it is put back after the test. setting: "Confirm order with OTP" |
-                             "Pack based buying" | "P20 (Book All)". on: "On" | "Off".
-ts_otp {how}               - submit with the OTP page (needs ts_setting OTP before login; debug portal). It logs out by itself.
+ts_setting {setting, on}   - a client setting for this test, before login. It is on for this phone only, the portal's Client Config is not
+                             changed. setting: "Confirm order with OTP" | "Pack based buying" | "P20 (Book All)". on: "On" | "Off".
+ts_otp {how}               - submit with the OTP page (needs ts_setting OTP before login). It logs out by itself.
                              how: "Wrong number first, then the numeric password" | "Internet off on the OTP page".
-ts_pack {brand, category, options, packs}
-                           - pack buying: book packs and check pieces (needs ts_setting "Pack based buying"; category "Mens-Bottoms").
+ts_pack {codes, packs, months, press}
+                           - pack buying (needs ts_setting "Pack based buying" before login): a size takes packs, the product master (S4)
+                             says how many pieces a pack has. codes: options with a pack size; the test brand "Pack Test" has PACK12-001
+                             (packs of 12), PACK12-002 (12 and 6), PACK12-003 (6), PACK12-004 (24 and 18). packs 1-9 per size, months 1-6
+                             offer months, press 1-5 = how often Save is pressed while other sizes are still empty (use 1).
 ts_bookall {brand, products, pcs, sets}
-                           - "Book All" on a product's page (needs ts_setting "P20 (Book All)").`;
+                           - "Book All" on a product's page (needs ts_setting "P20 (Book All)" before login).
+ts_p20 {style, pcs, sets}  - a style with P20 = True is sold only as a whole: its options open only their picture, Book All books them all
+                             (needs ts_setting "P20 (Book All)" before login). style: "P20 BEDSHEET" (10 colours, brand Pack Test).`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -219,7 +224,8 @@ How QServe testers talk (map their words to blocks):
 - "internet off/cut/disconnected", "no network", "wifi gone" = ts_net Off, or ts_submit / ts_login when it happens while submitting /
   logging in. "app killed / closed / crashed, open again" = ts_reopen (or ts_submit / ts_login). "two phones", "two devices", "same login on
   another phone" = ts_phone. "when does it sync", "live orders without logout" = ts_live. "option deactivated during the show" = ts_deactivate.
-  "OTP" on submit = ts_setting + ts_otp; "pack buying" = ts_setting + ts_pack; "P20", "book all" = ts_setting + ts_bookall.
+  "OTP" on submit = ts_setting + ts_otp; "pack buying", "packs", "carton" = ts_setting + ts_pack; "book all" = ts_setting + ts_bookall;
+  "P20", "sold as a set / whole style" = ts_setting + ts_p20.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 
@@ -233,7 +239,7 @@ Rules:
 - "multi retailer", "add N retailers", "book for all retailers together": login, then add_retailer (N-1 times), then
   multi_book (not book), multi_check, multi_confirm (this ends with logout - no separate logout), multi_portal_check.
   "make new ones"/"new retailers": start with create_retailer (Booking) before the login.
-- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report, app_edit_size, ts_reopen, ts_live, ts_submit, ts_refresh, ts_deactivate, ts_otp, ts_pack, ts_bookall) need the app logged in:
+- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report, app_edit_size, ts_reopen, ts_live, ts_submit, ts_refresh, ts_deactivate, ts_otp, ts_pack, ts_bookall, ts_p20) need the app logged in:
   put login before the first of them. A test made only of portal steps needs no login or logout.
 - Put empty_cart right after the FIRST login whenever the test books anything (not after a later re-login - the point of
   a re-login is to see what the server kept). After create_retailer the cart is already empty, so skip empty_cart then.

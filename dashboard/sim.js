@@ -41,8 +41,6 @@ export const omLiveNote = (st, code, live, server) => (st.omQty && st.omQty.code
 // the client's own names for fields and reports (QA calls Brand "Mens/Womens", MRP "MSRP" ...), from the login answer
 function keepConfig(j) {
   const c = (j && j.Config) || {}; if (c.CustomHeaders) window.__qHeaders = c.CustomHeaders;
-  // three Client Config switches as the app gets them at login (tradeshow tests look here when they cannot open Client Config)
-  if (j && j.Config) window.__qSwitch = { otp: c.ShouldConfirmOrderWithOTP === true, pack: (c.AppSummaryOptions?.Pack_Based_Buying ?? c.Pack_Based_Buying) === true, p20: c.UseP20 === true };
   const g = (c.ConfigRatings || []).map((r) => r && String(r.Rating || "").trim()).filter(Boolean); if (g.length) window.__qGrades = g;
 }
 export async function snapshot(code, password) {

@@ -853,7 +853,7 @@ export function realDriver(frame) {
     const brands = [...new Set(all.map((t) => t.match(/^Brand: (.+?) \|/)[1]))];
     const w = String(brandWord).toLowerCase();
     brand = brands.find((x) => x.toLowerCase() === w) || brands.find((x) => x.toLowerCase().startsWith(w)) ||
-      (w === "collection" ? brands.filter((x) => !/^(mens?|womens?)$/i.test(x)).slice(-1)[0] : null);
+      (w === "collection" ? brands.filter((x) => !/^(mens?|womens?|pack test)$/i.test(x)).slice(-1)[0] : null);
     if (!brand) throw new StepFailed(`no ${brandWord} categories on the page (brands: ${brands.join(", ")})`);
     const cats = all.filter((t) => t.startsWith(`Brand: ${brand} |`)).map((t) => t.split("| Category: ")[1]);
     const done = {};
