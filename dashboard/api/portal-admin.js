@@ -9,6 +9,7 @@
 //   order_status     - the retailer's order on its ASM's Retailer Status page (1 venue / 2 open portal / 3 post venue)
 //   order_module     - Order Module on that page (QA portal): download the order as Excel (row or column wise), type
 //                      quantities into its quantity cells and upload it again
+//   deactivate       - Data Upload > Product: only the chosen options' rows, with "Product IsDeactivated" / "Size IsDeactivated" set
 //   open_portal      - OPEN PORTAL on that page: the venue order becomes "Open for Post Venue Booking"
 //   rating_excel     - Manage Retailers > the Rating retailer's Excel (Option Wise Ratings): its rated options, read
 //   rtb_dump         - Dashboard > Dump Downloads > Download (NSM level) > NSM wise RTB Dump: Request (once an hour),
@@ -657,6 +658,19 @@ async function rewriteSheet(entry, onRow, small) {
   const ended = once(def, "end"); def.end(); await ended;
   return { comp: Buffer.concat(comp), crc: crc >>> 0, size };
 }
+// a row under another number (its cells and plain formulas follow)
+function renumber(x, to) {
+  const no = x.match(/^<row[^>]*? r="(\d+)"/)[1]; if (+no === to) return x;
+  return x.replace(new RegExp(`( r="[A-Z]*)${no}"`, "g"), `$1${to}"`)
+    .replace(/<f>([^<"]*)<\/f>/g, (m, f) => `<f>${f.replace(new RegExp(`\\b([A-Z]{1,3})${no}\\b`, "g"), `$1${to}`)}</f>`);
+}
+// a sheet with few rows of a big workbook: only the shared texts it uses, its ranges ending at its last row
+function ownTexts(sheet, ssText, last) {
+  const si = [...ssText.matchAll(/<si>[\s\S]*?<\/si>|<si\/>/g)].map((m) => m[0]), at = new Map();
+  const out = sheet.replace(/(<c [^>]*?t="s"[^>]*><v>)(\d+)(<\/v>)/g, (_, a, k, z) => { if (!at.has(k)) at.set(k, at.size); return a + at.get(k) + z; })
+    .replace(/(<dimension ref="[A-Z]+\d+:[A-Z]+)\d+"/, `$1${last}"`).replace(/( sqref="[A-Z]+\d+:[A-Z]+)\d+"/g, `$1${last}"`);
+  return [out, `<?xml version="1.0" encoding="utf-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${at.size}" uniqueCount="${at.size}">${[...at.keys()].map((k) => si[+k]).join("")}</sst>`];
+}
 // plan: { change, zero, add, sizes, qty } - the first `change` options of the order get `qty` (in the sizes they hold; a graded
 // option without pieces in its first sizes), the next `zero` are typed to 0, and `add` options that are not in the order yet
 // get `qty` in their first sizes. only = the new file holds just the headings, the order's rows and the typed ones, numbered
@@ -679,11 +693,6 @@ async function typeQuantities(buf, format, plan) {
     return x.slice(0, c.a) + `<c r="${ref}"${st}><v>${n}</v></c>` + x.slice(c.e);
   };
   let next = 4;                                                       // only: the next row number (1-3 are the headings)
-  const renumber = (x, to) => {
-    const no = x.match(/^<row[^>]*? r="(\d+)"/)[1]; if (+no === to) return x;
-    return x.replace(new RegExp(`( r="[A-Z]*)${no}"`, "g"), `$1${to}"`)
-      .replace(/<f>([^<"]*)<\/f>/g, (m, f) => `<f>${f.replace(new RegExp(`\\b([A-Z]{1,3})${no}\\b`, "g"), `$1${to}`)}</f>`);
-  };
   let col = null, sizeCols = [], group = null, rows = 0, before = 0, after = 0; const edits = [], order = {}, was = {}, ratings = {}, seen = { options: 0, booked: 0, rated: 0 };
   const flush = () => {
     if (!group) return "";
@@ -723,12 +732,7 @@ async function typeQuantities(buf, format, plan) {
   }, plan.only);
   if (!col) throw new Error("the Order Module file has no Option / Delivery / Quantity headings");
   let sheetOut = sheet, texts = null;
-  if (plan.only) {                                                    // and only the texts these rows use
-    const si = [...ssText.matchAll(/<si>[\s\S]*?<\/si>/g)].map((m) => m[0]), at = new Map(), last = Math.max(4, next - 1);
-    sheetOut = sheet.replace(/(<c [^>]*?t="s"[^>]*><v>)(\d+)(<\/v>)/g, (_, a, k, z) => { if (!at.has(k)) at.set(k, at.size); return a + at.get(k) + z; })
-      .replace(/(<dimension ref="[A-Z]+\d+:[A-Z]+)\d+"/, `$1${last}"`).replace(/( sqref="[A-Z]+\d+:[A-Z]+)\d+"/g, `$1${last}"`);
-    texts = `<?xml version="1.0" encoding="utf-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${at.size}" uniqueCount="${at.size}">${[...at.keys()].map((k) => si[+k]).join("")}</sst>`;
-  }
+  if (plan.only) [sheetOut, texts] = ownTexts(sheet, ssText, Math.max(4, next - 1));   // and only the texts these rows use
   const file = zip(entries.map((e) => [e.name, e === sheetE ? sheetOut : e === ssE && texts ? texts
     : e.m === 8 ? { comp: e.data, crc: e.crc, size: e.size } : entryText(e)]));
   return { file, rows, kept: plan.only ? next - 4 : rows, before, after, edits, order, was, ratings, seen };
@@ -765,6 +769,76 @@ async function orderModule(s, b, portal, say = () => {}) {
   return got;
 }
 
+// ---- deactivate options or sizes (Data Upload > Product: "Product IsDeactivated", "Size IsDeactivated") ----
+// Only the chosen options' rows are uploaded, exactly as the portal's own product export holds them; nothing but those two
+// columns is changed. options: [{ option, product: true|false, sizes: ["M", ...] }] - product and sizes not named are active.
+async function productStamp(s) { return (text((await s.html("/DataUpload/Upload/Product")).body).match(/LastData:\s*([\d\/]+ [\d:]+(?: [AP]M)?)/i) || [])[1] || ""; }
+async function deactivate(s, b, portal, say = () => {}) {
+  const want = new Map((b.options || []).map((x) => (typeof x === "string" ? { option: x } : x)).filter((x) => x && x.option).map((x) => [String(x.option).trim(), { product: x.product === true, sizes: new Set((x.sizes || []).map((z) => String(z).trim())), look: x.product == null && x.sizes == null }]));
+  if (!want.size || want.size > 40) throw new Error("name 1 to 40 options to deactivate");
+  let stamp = await productStamp(s);
+  if (b.fresh) {
+    say(`asking the portal for a new product export (the last one is from ${stamp || "never"})`);
+    await s.go("/DataUpload/Upload/RequestProductData"); const old = stamp;
+    for (let i = 0; i < 40 && stamp === old; i++) { await new Promise((r) => setTimeout(r, 5000)); stamp = await productStamp(s); }
+    if (stamp === old) throw new Error("the portal made no new product export within 3 minutes");
+  }
+  say(`reading the product export of ${stamp}`);
+  const buf = await downloadProducts(s), entries = zipEntries(buf), sheetE = entries.find((e) => /^xl\/worksheets\/sheet\d+\.xml$/.test(e.name)), ssE = entries.find((e) => e.name === "xl/sharedStrings.xml");
+  if (!sheetE) throw new Error("the product export has no sheet");
+  const ssText = ssE ? entryText(ssE) : "", ss = [...ssText.matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => decode((m[1] || "").replace(/<[^>]+>/g, "")));
+  const cell = (x, ref) => {
+    const a = x.indexOf(`<c r="${ref}"`); if (a < 0) return null;
+    const gt = x.indexOf(">", a), tag = x.slice(a, gt); if (x[gt - 1] === "/") return { a, e: gt + 1, tag, v: "" };
+    const e = x.indexOf("</c>", gt) + 4, b1 = x.slice(gt + 1, e - 4), v = (b1.match(/<v>([^<]*)<\/v>/) || [])[1];
+    return { a, e, tag, v: / t="s"/.test(tag) ? ss[+v] ?? "" : / t="inlineStr"/.test(tag) ? decode(b1.replace(/<[^>]+>/g, "")) : v == null ? "" : decode(v) };
+  };
+  const colNo = (L) => [...L].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
+  const put = (x, L, no, yes) => {                                    // the flag, written the way the export writes it
+    const c = cell(x, L + no), st = c ? (c.tag.match(/ s="\d+"/) || [""])[0] : "", bool = c && / t="b"/.test(c.tag);
+    const now = bool ? `<c r="${L}${no}"${st} t="b"><v>${yes ? 1 : 0}</v></c>` : `<c r="${L}${no}"${st} t="inlineStr"><is><t>${yes ? "TRUE" : "FALSE"}</t></is></c>`;
+    if (c) return x.slice(0, c.a) + now + x.slice(c.e);
+    for (const m of x.matchAll(/<c r="([A-Z]+)\d+"/g)) if (colNo(m[1]) > colNo(L)) return x.slice(0, m.index) + now + x.slice(m.index);
+    return x.replace("</row>", now + "</row>");
+  };
+  const P = "Product IsDeactivated", Z = "Size IsDeactivated", seen = {}, flags = {}; let col = null, next = 2, rows = 0;
+  const sheet = await rewriteSheet(sheetE, (x) => {
+    if (x === null) return "";
+    const no = (x.match(/^<row[^>]*? r="(\d+)"/) || [])[1];
+    if (!col) {
+      const h = {}; for (const m of x.matchAll(/<c r="([A-Z]+)\d+"/g)) { const v = String(cell(x, m[1] + no)?.v || "").trim(); if (v && !(v in h)) h[v] = m[1]; }
+      if (!h.Option || !h.Size || !h[P] || !h[Z]) throw new Error(`the product export has no Option / Size / ${P} / ${Z} columns: ${Object.keys(h).slice(0, 40).join(", ")}`);
+      col = h; return renumber(x, 1);
+    }
+    rows++;
+    const f = `${cell(x, col[P] + no)?.v || "-"} / ${cell(x, col[Z] + no)?.v || "-"}`; flags[f] = (flags[f] || 0) + 1;
+    const option = String(cell(x, col.Option + no)?.v || "").trim(), w = want.get(option); if (!w) return "";
+    const size = String(cell(x, col.Size + no)?.v || "").trim(), o = (seen[option] ||= { rows: 0, sizes: {}, product: cell(x, col[P] + no)?.v || "", months: new Set() });
+    o.rows++; o.sizes[size] = cell(x, col[Z] + no)?.v || ""; if (col.OfferMonth) o.months.add(cell(x, col.OfferMonth + no)?.v || "");
+    if (w.look) return "";
+    return renumber(put(put(x, col[P], no, w.product), col[Z], no, w.sizes.has(size)), next++);
+  }, true);
+  const missing = [...want.keys()].filter((k) => !seen[k]);
+  const was = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, { rows: v.rows, product: v.product, sizes: v.sizes, months: [...v.months] }]));
+  const res = { portal, export: stamp, export_rows: rows, flags, was, missing, columns: Object.keys(col || {}).length };
+  if (missing.length) throw new Error(`not in the product master: ${missing.join(", ")}`);
+  const wrong = [...want].flatMap(([k, w]) => [...w.sizes].filter((z) => !(z in seen[k].sizes)).map((z) => `${k} ${z}`));
+  if (wrong.length) throw new Error(`no such size: ${wrong.join(", ")} (it has ${Object.keys(seen[wrong[0].split(" ")[0]].sizes).join(", ")})`);
+  if (b.dry || next === 2) return res;
+  const [sheetOut, texts] = ownTexts(sheet, ssText, next - 1), file = `product_deactivate_${Date.now().toString(36)}.xlsx`;
+  const small = zip(entries.map((e) => [e.name, e === sheetE ? sheetOut : e === ssE ? texts : e.m === 8 ? { comp: e.data, crc: e.crc, size: e.size } : entryText(e)]));
+  say(`uploading ${next - 2} rows of ${want.size} option(s) (${Math.round(small.length / 1024)} KB)`);
+  const msg = await uploadFile(s, "/DataUpload/Upload/UploadProduct", file, small);
+  let st = null;
+  for (let i = 0; i < 40; i++) {
+    st = await uploadStatus(s, { kind: "product", file });
+    if (/InsertionComplete/i.test(st.status)) break;
+    if (/fail|error/i.test(st.status)) throw new Error(`the product upload ${file} ended "${st.status}" on the portal`);
+    say(`the portal's upload log says "${st.status}"`); await new Promise((r) => setTimeout(r, 4000));
+  }
+  return { ...res, file, uploaded_rows: next - 2, kb: Math.round(small.length / 1024), status: st?.status, message: msg.slice(0, 160) };
+}
+
 module.exports = async (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "POST only" });
@@ -775,11 +849,11 @@ module.exports = async (req, res) => {
   try {
     await s.login();
     let out;
-    if (b.action === "order_module") {
+    if (b.action === "order_module" || b.action === "deactivate") {
       // takes a minute or two: what it is doing is sent line by line while it works, the result as the last line
       res.status(200).setHeader("Content-Type", "application/x-ndjson; charset=utf-8");
-      const line = (o) => res.write(JSON.stringify(o) + "\n"), beat = setInterval(() => line({}), 5000);
-      try { line({ out: await orderModule(s, b, portal, (t) => line({ say: t })) }); }
+      const line = (o) => res.write(JSON.stringify(o) + "\n"), beat = setInterval(() => line({}), 5000), run = b.action === "deactivate" ? deactivate : orderModule;
+      try { line({ out: await run(s, b, portal, (t) => line({ say: t })) }); }
       catch (e) { line({ error: String(e?.message || e) }); }
       clearInterval(beat); s.logout(); return res.end();
     }
