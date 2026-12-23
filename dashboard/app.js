@@ -202,8 +202,9 @@ function renderCards() {
       <select id="casePick" class="select">
         ${(() => {
           const opt = (c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`;
-          const wop = S.cases.filter((c) => !isOpCase(c)), op = S.cases.filter(isOpCase);
+          const show = S.cases.filter(isShowCase), wop = S.cases.filter((c) => !isOpCase(c) && !isShowCase(c)), op = S.cases.filter((c) => isOpCase(c) && !isShowCase(c));
           return (wop.length ? `<optgroup label="Without Open Portal">${wop.map(opt).join("")}</optgroup>` : "")
+            + (show.length ? `<optgroup label="Tradeshow situations">${show.map(opt).join("")}</optgroup>` : "")
             + (op.length ? `<optgroup label="Open Portal">${op.map(opt).join("")}</optgroup>` : "")
             + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${allCases().length})</option>`;
         })()}
@@ -339,11 +340,13 @@ function giftPictures(w) {
 
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
-// The list has two groups: Without Open Portal / Open Portal.
+// The list has three groups: Without Open Portal / Tradeshow situations / Open Portal.
 const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
 const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
+// what goes wrong at a tradeshow (internet, a closed app, two phones ...): a group of its own
+const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
@@ -915,7 +918,7 @@ function renderCaseList() {
           ${ownCase(c) ? `<button class="st-del" data-act="studio-del" data-key="${esc(c.key)}" title="Delete this test case" ${S.local.running ? "disabled" : ""}>×</button>` : ""}</div>`;
   const group = (title, l) => (l.length ? `<div class="st-g">${title}<i>${l.length}</i></div>${l.map(row).join("")}` : "");
   const top = box.scrollTop;
-  box.innerHTML = hit.length ? group("Without Open Portal", hit.filter((c) => !isOpCase(c))) + group("Open Portal", hit.filter(isOpCase)) : `<div class="muted st-empty">${S.cases.length ? "No test case matches." : "No test cases yet."}</div>`;
+  box.innerHTML = hit.length ? group("Without Open Portal", hit.filter((c) => !isOpCase(c) && !isShowCase(c))) + group("Tradeshow situations", hit.filter(isShowCase)) + group("Open Portal", hit.filter((c) => isOpCase(c) && !isShowCase(c))) : `<div class="muted st-empty">${S.cases.length ? "No test case matches." : "No test cases yet."}</div>`;
   box.scrollTop = top; $("#stCount").textContent = S.cases.length;
   $("#stFoot").innerHTML = `${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
         <button class="linkbtn" data-act="studio-hand">Build steps by hand →</button>`;
