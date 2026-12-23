@@ -795,6 +795,11 @@ export const BLOCKS = {
     brand: { type: "brand", default: "Collection", label: "brand" }, categories: int(1, 20, 4, "categories") } },
   rtb_book: { label: "RTB: book options by grade (grade fills the sizes, + sets)", params: {
     options: int(1, 9999, 25, "options"), sets: int(1, 20, 1, "sets") } },
+  // Export cart (the app's menu, the icon beside the version): the app's own Excel of the order. Real app only.
+  book_mix: { label: "Book options in different sizes and offer months", params: {
+    brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"), options: int(1, 9999, 40, "options") } },
+  export_cart: { label: "App: Export cart (menu) and read its Excel", params: {} },
+  export_check: { label: "Exported cart = the dashboard's Excel (option, size, offer month)", params: {} },
   rating_portal: { label: "Portal: the retailer's rating Excel has every rated option", params: {} },
   rtb_portal: { label: "Portal: NSM wise RTB Dump has this retailer's RTB lines", params: {} },
 };
@@ -827,6 +832,9 @@ export function blockSteps(b) {
     case "rtb_book": return [`RTB: book ${pl(b.options, "option")} by grade (grade fills the sizes, +${b.sets} set)`];
     case "rating_portal": return ["Portal: rating Excel (Manage Retailers) has every rated option and grade"];
     case "rtb_portal": return ["Portal: Dump Downloads > NSM wise RTB Dump has this retailer's lines"];
+    case "book_mix": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category && !/^all$/i.test(b.category) ? ` ${b.category}` : ""} (different sizes, pieces and offer months)`];
+    case "export_cart": return ["App: menu → Export cart, read the Excel (deleted rows left out)"];
+    case "export_check": return ["Verdict: exported cart against the dashboard's Excel"];
     case "qps_reach": return [`App: QPS - book enough to unlock every level of ${b.scheme || "every scheme"} (live from Manage QPS), checking each`];
     case "growth_check": return [`App: Growth % for ${b.brand} ${b.category} is right${b.expect !== "" && b.expect != null ? ` (${b.expect}%)` : ""}`];
     case "wsp_check": return [`App: WSP report matches the retailer's WSP${b.pct ? ` (${b.pct}% of MRP)` : ""}`];
@@ -1872,6 +1880,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "rate": await step(name, async () => { const r = await rate(b); if (st.omQty) st.omQty.lastRated = true; return r; }); break;
       case "rtb_config": await step(name, () => rtbConfig(b)); break;
       case "rtb_book": await step(name, () => rtbBook(b)); break;
+      case "book_mix": case "export_cart": case "export_check": await step(name, async () => { throw new StepFailed("Export cart is a feature of the app itself - run this test on the Real app"); }); break;
       case "rating_portal": await step(name, () => ratingPortal()); break;
       case "rtb_portal": await step(name, () => rtbPortal()); break;
       case "set_last_year": await step(name, () => setLastYear(b)); break;

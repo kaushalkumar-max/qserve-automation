@@ -817,6 +817,57 @@ export function idDriver(frame, old) {
     await act((s) => s.btn(/^Logout$/i), (s) => loginPage(s), "Logout", { tries: 5, wait: 12000, appear: 60000 });
   }
 
+  // ---------- different sizes, pieces and offer months ----------
+  // Option number k of a test: 1 to 4 sizes with their own pieces, in 1 to 3 offer months with 1 or 2 sets - the way a buyer
+  // fills an order, so that a mixed-up size or month shows. Returns what was typed: { sizes: { L: 3 }, months: { May: 1 } }
+  async function mixSheet(k, mem) {
+    let sh = sheetOf(read()); const code = sh.code;
+    if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true, qty: sh.badge };
+    const on = sh.boxes.filter((b) => b.enabled), M = sh.months, sizes = {}, months = {};
+    if (!on.length) return { code, skip: "every size of this option is switched off" };
+    const n = 1 + (k % Math.min(4, on.length)), mn = Math.min(M.length, 1 + (k % 3));
+    for (let j = 0; j < n; j++) sizes[on[(k + j) % on.length].label] = 1 + ((k * 5 + j * 3) % 9);
+    for (let j = 0; j < mn; j++) months[M[(k + j) % M.length].name] = 1 + ((k + j) % 2);
+    for (let t = 0; t < 5; t++) {
+      const bad = (sheetOf(read())?.boxes || []).filter((b) => b.enabled && (+b.value || 0) !== (sizes[b.label] || 0)); if (!bad.length) break;
+      for (const b of bad) q().setText(b.id, sizes[b.label] ? String(sizes[b.label]) : ""); await rest(250);
+    }
+    for (let t = 0; t < 60; t++) {
+      const bad = (sheetOf(read())?.months || []).find((m) => m.value !== (months[m.name] || 0)); if (!bad) break;
+      press((bad.value < (months[bad.name] || 0) ? bad.plus : bad.minus).id); await rest(200);
+    }
+    const sum = (o) => Object.values(o).reduce((x, v) => x + v, 0), want = sum(sizes) * (mn ? sum(months) : 1);
+    const ok = await soon((s) => sheetOf(s)?.total === want, 3000); sh = sheetOf(read());
+    if (!ok) return { code, skip: `the sheet's Total shows ${sh?.total}, not ${want}` };
+    (mem.typed ||= {})[code] = want;
+    const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
+    return (mem.added = { code, pcs: want, typed: { sizes, months } });
+  }
+  async function mixMany({ brand, category, options }, mem, progress) {
+    mem.mixNo ||= 0;
+    return walk(brand, options, mem, async () => { const r = await mixSheet(mem.mixNo, mem); if (!r.skip) mem.mixNo++; return r; }, progress, "booked", category);
+  }
+
+  // ---------- Export cart ----------
+  const openMenu = async () => {
+    await goTab(0);
+    await act((s) => s.nodes.filter((n) => n.kind === "button" && n.y < 150 && n.x < 45 && n.w < 70 && !/[A-Za-z0-9]/.test(n.label)).sort((a, b) => a.y - b.y)[0], (s) => s.has(/^(General Reports|Refresh)$/), "the menu", { wait: 2000 });
+    await rest(700);
+  };
+  // the icon beside the version at the foot of the menu. A phone saves the Excel (in a ZIP) in its Download folder, the web
+  // build hands it to the page. Returns { name, bytes }
+  async function exportCart() {
+    if (!byId()) throw new StepFailed("Export cart needs the current web build of the app");
+    const was = Win().__qexport?.at || 0;
+    await openMenu();
+    const icon = (s) => { const v = s.text(/\d+\.\d+\.\d+\s*-\s*\d{4,}/); return v ? s.nodes.filter((n) => n.kind === "button" && n.x < v.x && Math.abs(n.y + n.h / 2 - v.y - v.h / 2) < 20).sort((a, b) => b.x - a.x)[0] : null; };
+    const n = await until(icon, 8000, "the Export cart icon in the menu"); press(n.id);
+    let x = null; for (let left = 60000; left > 0 && !x; left -= await pause(150)) x = Win().__qexport?.at > was ? Win().__qexport : null;
+    if (!x) throw new StepFailed("Export cart was pressed, but the app made no Excel within a minute");
+    await rest(600); await goBack(); await toTabs();
+    return { name: x.name, bytes: new Uint8Array(x.bytes) };
+  }
+
   // ---------- rating and RTB ----------
   async function rateMany({ brand, category, options }, mem, progress) {
     mem.rated ||= {}; let n = Object.keys(mem.rated).length;
@@ -987,5 +1038,5 @@ export function idDriver(frame, old) {
   }
 
   return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
-    walk, searchBrand, filterBrand, filterBy, bookMany, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }

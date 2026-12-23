@@ -228,3 +228,11 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 ::-webkit-scrollbar-thumb { background: #d9d2d0; border: 3px solid transparent; background-clip: content-box; border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: #bdb4b2; border: 3px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; width: 0; height: 0; background: transparent; }
+
+/* ---------- top bar: the two tools (the Linenclub stock page has the same bar) ---------- */
+.sites { display: flex; gap: 3px; margin-left: 14px; padding: 3px; background: var(--card2); border: 1px solid var(--line); border-radius: 10px; }
+.sites a { padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 500; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.sites a:hover { color: var(--ink); }
+.sites a.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(35,31,32,.14), inset 0 -2px 0 var(--brand); }
+.sites a:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(239,65,54,.14); }
+@media (max-width: 760px) { .topbar { flex-wrap: wrap; } .sites { order: 5; margin-left: 0; width: 100%; } .sites a { flex: 1; text-align: center; padding: 7px 8px; } }

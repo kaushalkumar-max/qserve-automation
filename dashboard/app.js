@@ -136,6 +136,10 @@ async function startMain() {
   <header class="topbar">
     <img class="qlogo" src="/qart-logo.png" alt="QArt" />
     <div class="brand"><b>Test Manager</b><small>QServe app testing</small></div>
+    <nav class="sites" aria-label="Tools">
+      <a class="on" aria-current="page">QServe tests</a>
+      <a href="https://kaushalkumar-max.github.io/LinenClubb2b-Stock/" target="_blank" rel="noopener" title="Opens in a new tab, so a running test goes on">Linenclub stock</a>
+    </nav>
     <div class="spacer"></div>
     <span class="pill" id="runnerPill"></span>
   </header>
@@ -601,6 +605,14 @@ function keepPace(on) {
   } catch { /* older browsers */ }
 }
 
+// "Export cart" pressed by hand in the Real app: the Excel is downloaded, as a phone would save it. A running test reads it itself.
+window.__qOnExport = (x) => {
+  if (S.local.running) return;
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([x.bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  a.download = `cart_all_retailers_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}.xlsx`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+};
+
 async function runTests(override, opts = {}) {
   if (S.local.running) return;
   setPortalCookie(S.portal);
@@ -676,7 +688,7 @@ async function runOne(c, batch, q, appVersion) {
     refreshRun();
     const rec = { index: idx, name };
     try { const out = await fn(); rec.status = "pass"; rec.passed = true; if (out != null && typeof out !== "function") rec.detail = out; }
-    catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
+    catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
     rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
     steps.push(rec);
     await save({ steps });
@@ -685,22 +697,25 @@ async function runOne(c, batch, q, appVersion) {
     return rec.detail;
   };
 
+  // a file a step made or downloaded (a portal report, the exported cart): kept with the run, for the link beside the step
+  const upload = async (name, b64, type) => {
+    const path = `reports/${id}/${Date.now()}_${String(name).replace(/[^\w.-]+/g, "_")}`;
+    const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
+    const { error: upErr } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type });
+    if (upErr) throw new Error("couldn't keep the report file: " + upErr.message);
+    return path;
+  };
+
   let passed = true, message = "All steps passed";
   try {
     if (!(real && d.ready())) await d.load();   // the last run left the app on a fresh login page: no need to start it again
     fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
-      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress });
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload });
     } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
       portalLive, caseName: c.name, progress,
-      upload: async (name, b64, type) => {
-        const path = `reports/${id}/${Date.now()}_${String(name).replace(/[^\w.-]+/g, "_")}`;
-        const bytes = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0));
-        const { error: upErr } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type });
-        if (upErr) throw new Error("couldn't keep the report file: " + upErr.message);
-        return path;
-      },
+      upload,
     });
     else await TESTS[c.key](step, d, q.retailer_code, q.password, facts, progress);
   } catch (e) {
