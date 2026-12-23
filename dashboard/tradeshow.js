@@ -1,7 +1,7 @@
 // Tradeshow situations on the Real app, done the way a retailer does them: on the app's screen. The result is read where
 // people look during a show - the app's screen and the portal's "Live Orders in Application".
 // The phone and its internet are played by phone-env.js; the app and its server calls are the real ones.
-import { StepFailed, portalAdmin, portalStream, retailerName } from "./sim.js";
+import { StepFailed, portalAdmin, portalStream, retailerName, snapshot } from "./sim.js";
 import { realDriver } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { phoneEnv } from "./phone-env.js";
@@ -234,7 +234,13 @@ export function tradeshow(o) {
     async ts_setting(b) {
       if (st.loggedIn) throw new StepFailed("log out first - the app reads the portal's settings at login");
       const name = /otp/i.test(b.setting) ? "otp" : /pack based/i.test(b.setting) ? "pack" : "p20", portal = window.__qPortal || "debug", on = b.on !== "Off";
-      const r = await setting(name, on, portal);
+      let r; try { r = await setting(name, on, portal); } catch (e) {
+        if (!/does not show the Client Config page/i.test(e.message)) throw e;
+        // the dashboard's portal login may not open Client Config: what is set now comes with every login of the app
+        delete window.__qSwitch; await snapshot(who.code, who.pw).catch(() => {}); const is = window.__qSwitch?.[name], by = `Config > Client Config on the ${portal === "qa" ? "QA" : "debug"} portal`;
+        if (is !== on) throw new StepFailed(`switch "${SETTING[name]}" ${on ? "on" : "off"} by hand first (${by}), then run this test again - the dashboard's portal login has no right to open that page. With that right the test switches it and puts it back by itself`);
+        return { note: `"${SETTING[name]}" is ${on ? "on" : "off"} on ${portal} (read from the app's login). The dashboard cannot open Client Config: put it back by hand after the test (${by})` };
+      }
       if (name === "pack") r.changed = (r.changed || []).filter((x) => !/ShowNetQtyOrS4Qty$/.test(x));      // this list is on the page only while pack buying is on
       if (r.changed?.length) throw new StepFailed(`saving "${r.name}" also changed ${r.changed.join(", ")} on the portal`);
       if (r.was !== r.now) { if (!openOnes().some((x) => x.name === name && x.portal === portal)) remember([...openOnes(), { name, was: r.was, portal }]); if (!T.undo.some((f) => f.name === "putBack")) T.undo.push(async function putBack() { await restoreSettings(); if (openOnes().length) throw new Error(`"${openOnes().map((x) => SETTING[x.name]).join('", "')}" could not be put back on the portal`); }); }
