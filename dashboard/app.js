@@ -10,7 +10,11 @@ import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
-const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+// Nobody signs in here, so the database client needs no session. By default it asks the browser for a lock that all tabs of
+// this site share before EVERY call; with several dashboard tabs open (or one put to sleep by Chrome) that lock can stay taken
+// and every tab then waits forever ("Loading dashboard…", a test that stands still). So: no session, no shared lock.
+const sb = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false,
+  storageKey: "qserve-" + Math.random().toString(36).slice(2), lock: (_name, _wait, fn) => fn() } });
 const $ = (sel, root = document) => root.querySelector(sel);
 const app = $("#app");
 
@@ -130,7 +134,15 @@ const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - 
 // ---------------- main screen ----------------
 async function startMain() {
   app.innerHTML = `<div class="boot">Loading dashboard…</div>`;
-  await Promise.all([loadCases(), loadQr(), loadRuns()]);
+  // a call that never answers must not leave the page on "Loading": it is asked again, then the reason is shown
+  for (let i = 0; i < 3 && !S.cases.length; i++) {
+    if (i) app.innerHTML = `<div class="boot">Still loading - trying again…</div>`;
+    await Promise.race([Promise.all([loadCases(), loadQr(), loadRuns()]).catch(() => {}), wsleep(10000)]);
+  }
+  if (!S.cases.length) {
+    app.innerHTML = `<div class="boot">The test list could not be loaded - the database does not answer. Check the internet connection, then <button class="linkbtn" onclick="location.reload()">load again</button>.</div>`;
+    return;
+  }
   S.selRunId = null;  // the idle simulator shows until a run is picked
   app.innerHTML = `
   <header class="topbar">
