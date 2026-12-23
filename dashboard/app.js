@@ -283,7 +283,7 @@ function renderRunbar() {
   $(".ret span", el).textContent = `Login retailer on ${S.portal === "qa" ? "QA" : "Debug"}`;
   if (document.activeElement !== rc) rc.value = defaultRetailer();
   run.disabled = !(n > 0 && !S.busy && !S.local.running);
-  run.innerHTML = `${ICON.play} ${S.local.running ? "Running…" : n > 1 ? `Run ${n} tests` : "Run test"}`;
+  run.innerHTML = S.local.running ? `<span class="spin"></span> Running…` : `${ICON.play} ${n > 1 ? `Run ${n} tests` : "Run test"}`;
   $(".err", el).textContent = S.error || "";
 }
 

@@ -230,6 +230,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .tc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 14px 16px 14px 20px; border-bottom: 1px solid var(--line2); }
 .tc-top h2 { flex: 1 1 260px; margin: 0; font: 600 16.5px/1.35 var(--sans); letter-spacing: -.01em; }
 .tc-top .btn { height: 40px; padding: 0 20px; white-space: nowrap; }
+.tc-top .btn:disabled { color: var(--muted); background: var(--line2); box-shadow: none; }
 .tc-top .err { flex-basis: 100%; margin: 0; font-size: 13px; } .tc-top .err:empty { display: none; }
 .ret { display: flex; align-items: center; gap: 10px; font: 500 13px var(--sans); color: var(--muted); white-space: nowrap; }
 .ret input { width: 96px; height: 40px; padding: 0 12px; background: var(--card); border: 1px solid var(--line); border-radius: 9px; font: 500 14px var(--sans); color: var(--text); }
@@ -277,6 +278,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .now.idle { text-align: center; }
 .lv-name { display: flex; align-items: baseline; gap: 12px; margin-top: 16px; } .lv-name b { flex: 1; font-weight: 600; line-height: 1.4; }
 .lv-name + .now { margin-top: 4px; }
+.res-h .msg { max-width: none; padding: 0; }
 .batch { display: flex; flex-wrap: wrap; gap: 5px; margin: 10px 0 2px; }
 .batch button { min-width: 28px; height: 26px; padding: 0 6px; border: 1px solid; border-radius: 7px; font: 600 11.5px var(--sans); }
 .batch button.sel { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px currentColor; }

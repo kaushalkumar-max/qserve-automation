@@ -7,7 +7,6 @@
 .phone .ph-alt b { color: var(--text); font-family: var(--mono); }
 
 /* real portal proof */
-.box.portal { border-color: rgba(88,166,255,.45); }
 .box.portal h4 { display: flex; align-items: center; gap: 8px; }
 .pd { font: 700 10px var(--mono); padding: 2px 7px; border-radius: 999px; letter-spacing: .04em; }
 .pd.up { background: rgba(63,185,80,.15); color: var(--green); } .pd.down { background: rgba(248,81,73,.15); color: var(--red); } .pd.same { background: rgba(139,148,158,.15); color: var(--muted); }
