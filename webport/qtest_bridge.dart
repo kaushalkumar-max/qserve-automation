@@ -509,6 +509,24 @@ void qtestInstall() {
 }
 
 
+/// The Excel the app makes for "export cart" (menu, the icon beside the version). A phone writes it into its Download
+/// folder, inside a ZIP with a password; a browser has no such folder, so the page gets the same Excel instead.
+void qtestExported(String name, List<int> bytes) {
+  if (!kIsWeb) return;
+  try {
+    final JSObject o = JSObject();
+    o['name'] = name.toJS;
+    o['at'] = DateTime.now().millisecondsSinceEpoch.toJS;
+    o['bytes'] = Uint8List.fromList(bytes).toJS;
+    final JSAny? f = globalContext['qtestExport'];
+    if (f != null) (f as JSFunction).callAsFunction(null, o);
+  } catch (e) {
+    // ignore: avoid_print
+    print('[export] not handed to the page: ' + e.toString());
+  }
+}
+
+
 // ---------- what the dashboard's phone tells the app (web test build only) ----------
 JSAny? _fromParent(String name) {
   try {

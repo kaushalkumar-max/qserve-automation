@@ -513,6 +513,20 @@ for _root in ROOTS:
             open(f, "w").write(s1)
 report.append(f"saved orders keep only stored fields (delete / edit of server orders works as on the phone): {n_det if n_det else 'NOT FOUND'} place(s)")
 
+# 3f. export cart (menu, the icon beside the version): the app makes one Excel with a sheet per retailer, then zips it into
+#     the phone's Download folder. The browser has no folder: the finished Excel is handed to the page right after it is made.
+n_ex, ex_files, ex_seen = 0, [], 0
+ENC = re.compile(r"(?m)^(?P<ind>[ \t]*)(?P<st>(?:(?:final|var|late)\s+)?(?:(?:List<int>|Uint8List)\s*\??\s+)?(?P<v>\w+)\s*=\s*(?:await\s+)?\w+\s*!?\.encode\(\s*\)\s*!?\s*;)")
+for f in dart_files():
+    s0 = open(f, errors="ignore").read()
+    if f.endswith("qtest_bridge.dart") or ".encode()" not in s0.replace(" ", "") or not re.search(r"package:excel|Excel\b", s0): continue
+    ex_seen += 1
+    s1, k = ENC.subn(lambda m: f"{m.group('ind')}{m.group('st')}\n{m.group('ind')}{{ final webX = {m.group('v')}; if (webX != null) {{ qtest_export.qtestExported('cart_all_retailers.xlsx', webX); }} }} // web test build: the page gets the Excel", s0)
+    if k:
+        s1 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_apppkg}/qtest_bridge.dart' as qtest_export;\n", s1, count=1)
+        open(f, "w").write(s1); n_ex += k; ex_files.append(os.path.relpath(f, app))
+report.append(f"export cart: Excel handed to the page in {n_ex} place(s) ({', '.join(ex_files) or 'NOT FOUND'}; files with an Excel: {ex_seen})")
+
 # 3d. app version shown and sent (APP_VERSION_SHOWN, e.g. 8.10.010+810010): what the app reports at login and in its (i)
 #     dialog. The code is still the branch's own (its version is kept in qserve-build.json as "source").
 shown = os.environ.get("APP_VERSION_SHOWN", "").strip()
@@ -634,6 +648,14 @@ if os.path.exists(idx):
   //  qtest.mirror()       hidden HTML copy of the screen's buttons and boxes, named like the simulator's page
   //                       (#qaAdd, #qaDouble, #qaTriple, .qrt-g[data-grade], .qa-size input[data-size], ...):
   //                       element.click() presses the real widget, setting an input's value types into the real box
+  // the Excel of "export cart": the dashboard's phone hands it to the dashboard, the app opened on its own downloads it
+  window.qtestExport = function (x) {
+    window.__qexport = x;
+    try { if (window.parent !== window && typeof window.parent.__qOnExport === 'function') { window.parent.__qOnExport(x); return; } } catch (e) {}
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([x.bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = x.name; document.body.appendChild(a); a.click(); a.remove();
+  };
   (function () {
     var Q = window.qtest = {
       ready: function () { return !!window.qtestDart; },
