@@ -8,6 +8,7 @@ import jsQR from "https://esm.sh/jsqr@1.4.0";
 import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, stepNames, runCustom } from "./sim.js";
 import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
+import { isTs } from "./tradeshow-steps.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 // Nobody signs in here, so the database client needs no session. By default it asks the browser for a lock that all tabs of
@@ -338,7 +339,7 @@ function giftPictures(w) {
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
 // The list has two groups: Without Open Portal / Open Portal.
 const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
-const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
+const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
@@ -738,7 +739,7 @@ async function runOne(c, batch, q, appVersion) {
     fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
-      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload });
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload, frame: S.frame });
     } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
       portalLive, caseName: c.name, progress,
       upload,

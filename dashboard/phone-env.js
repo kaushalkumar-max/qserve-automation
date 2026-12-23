@@ -23,7 +23,7 @@ export function phoneEnv(frame) {
   // ---------- the internet ----------
   function settle(c, end) { if (c.end == null) { c.end = end; c.ms = Date.now() - c.at; } P.live.delete(c); }
   function note(method, url) { const p = path(url); const c = { at: Date.now(), method: String(method || "GET").toUpperCase(), path: p.path, end: null }; if (isCall(p.path)) { P.calls.push(c); if (P.calls.length > 400) P.calls.shift(); } return c; }
-  const rule = (c) => { const i = P.rules.findIndex((r) => r.left > 0 && r.when.test(c.path)); if (i < 0) return null; const r = P.rules[i]; r.left--; r.hit = c; return r; };
+  const rule = (c) => { const i = P.rules.findIndex((r) => r.left > 0 && r.when.test(c.path)); if (i < 0) return null; const r = P.rules[i]; if (r.skip > 0) { r.skip--; return null; } r.left--; r.hit = c; return r; };
   const after = (r) => { if (r.then === "off") P.internet("off"); if (r.done) r.done(); };
 
   function wire(win) {
@@ -92,7 +92,7 @@ export function phoneEnv(frame) {
   };
   P.steady = () => { const n = P.weak ? P.weak.drops : 0; if (P.weak) P.weak.stop = true; P.weak = null; P.internet("on"); return n; };
   // the next call that matches is cut: "before" it leaves the phone, or "after" the server has handled it
-  P.cut = (when, at, then = "off") => { const r = { when, at, then, left: 1, hit: null }; r.wait = new Promise((ok) => { r.done = ok; }); P.rules.push(r); return r; };
+  P.cut = (when, at, then = "off", skip = 0) => { const r = { when, at, then, skip, left: 1, hit: null }; r.wait = new Promise((ok) => { r.done = ok; }); P.rules.push(r); return r; };
 
   // ---------- the phone's memory ----------
   function storage(win) {
@@ -123,7 +123,7 @@ export function phoneEnv(frame) {
   P.boot = (win) => {
     P.win = win; P.live.clear(); P.held.length = 0;
     win.__qOffline = P.offline || P.silent; win.__qSyncOn = P.sync;
-    if (P.clock) { const now = win.Date.now.bind(win.Date); win.Date.now = () => now() + P.clock; }
+    { const now = win.Date.now.bind(win.Date); win.Date.now = () => now() + P.clock; }
     const kept = storage(win); Object.defineProperty(win, "sessionStorage", { configurable: true, get: () => kept });
     try { Object.defineProperty(win.navigator, "onLine", { configurable: true, get: () => !P.offline }); } catch { /* fixed in this browser */ }
     win.qDisk = disk; wire(win);

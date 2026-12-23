@@ -5,6 +5,8 @@
 import { StepFailed, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveSchemes, qpsWork, qpsProblem, qpsLine, qpsPlan, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
+import { tradeshow } from "./tradeshow.js";
+import { TS_BLOCKS, isTs } from "./tradeshow-steps.js";
 import { readExport, dashboardExcel, compare, compareGrades, listDiff, total, lineCount, toBase64, XLSX_TYPE } from "./cart-export.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const sleep = sleep0;
@@ -909,7 +911,7 @@ export function realDriver(frame) {
 
 // the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
 export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
-  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check"]);
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check", ...Object.keys(TS_BLOCKS)]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
@@ -1437,10 +1439,16 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
   const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "export_cart", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check"]);
+  // tradeshow tests: their own phone (internet switch, close and reopen, second phone); every other test never gets here
+  const TS = steps.some((x) => isTs(x.type)) ? tradeshow({ d, frame: env.frame, st, who, facts, say, live: env.portalLive, doLogin, caseName: env.caseName, compare: steps.some((x) => x.type === "ts_same"),
+    setDriver: (x) => { d = x; }, switchTo, sentAll: () => { if (st.multi) { st.multiSent = Object.fromEntries(st.multi.map((x) => [x.code, total(linesOf(x.mix))])); st.multi = null; } } }) : null;
+  try {
+  if (TS) await TS.begin();
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     stepNo = steps.indexOf(b);
-    if (IN_APP.has(b.type) && !st.loggedIn) st.pendingLogin = true;
+    if ((IN_APP.has(b.type) || (TS && TS.needsLogin(b.type))) && !st.loggedIn) st.pendingLogin = true;
+    if (TS) await TS.before(b);
     switch (b.type) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
@@ -1704,7 +1712,15 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         return { retailer: who.code, order_id: r.order_id, status: r.status_name, current_qty: r.current_qty, live_orders: live, ...(warn || lo ? { warning: true } : {}),
           note: `${who.code} order #${r.order_id}: ${r.status_name} · server ${r.current_qty} pcs · ${how}` + warn + (lo || (live != null ? ` · Live Orders ${live} pcs` : "")) };
       }); break;
-      default: await step(name, async () => { throw new StepFailed(`"${name}" is not available on the real app yet`); });
+      default:
+        if (TS && isTs(b.type)) {
+          await step(name, () => TS.run(b));
+          if (TS.logsOut(b.type)) { await step(second, () => d.logoutAfterSubmit()); st.loggedIn = false; st.expected = 0; st.options = 0; }
+          break;
+        }
+        await step(name, async () => { throw new StepFailed(`"${name}" is not available on the real app yet`); });
     }
+    if (TS) TS.after(b);
   }
+  } finally { if (TS) { await TS.end(); if (TS.left?.length) facts.left_open = TS.left; } }
 }
