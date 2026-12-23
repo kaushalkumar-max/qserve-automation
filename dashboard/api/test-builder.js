@@ -139,7 +139,37 @@ export_cart                - menu > Export cart: reads the Excel the app makes, 
                              against the cart and what was typed. With several retailers it exports from any one of them and checks that the
                              file has a sheet for every retailer.
 export_check               - after the logout: downloads the same order's Excel from the dashboard and gives the verdict, option by option,
-                             size by size, month by month. Put it after export_cart > logout.`;
+                             size by size, month by month. Put it after export_cart > logout.
+
+Tradeshow situations (Real app only; everything happens on the app's screen, the result is read there and on Live Orders):
+ts_login {moment, what}    - log in while something goes wrong, then open the app again. It logs in by itself: never put login before it.
+                             moment: "Products are loading" | "Logging in". what: "Internet goes off" | "App is closed".
+ts_net {state}             - the phone's internet from now on: "Off" | "On" | "Weak (on and off)" | "Slow" | "Wifi without internet".
+                             Put state "On" before logout, unless the test is about submitting without internet.
+ts_reopen {net}            - close the app and open it again: login, catalogue and cart must still be there. net = the internet when it
+                             opens: "As it is" | "Off" | "On".
+ts_live {expect, minutes}  - watch Live Orders WITHOUT logging out. expect "Reaches the cart" (the app saves by itself every 5 minutes; use
+                             minutes 7) or "Stays as it was" (e.g. while the internet is off; use minutes 1).
+ts_submit {what}           - SAVE > sign > Submit with trouble, then finish it. It submits and logs out, so no logout or confirm after it.
+                             what: "Internet is off" | "Internet goes off while saving" | "The answer gets lost" | "Wifi without internet" |
+                             "App is closed while saving" | "App is closed after the success page" | "Submit pressed 5 times" |
+                             "Internet goes off after the first retailer" (only after multi_book; then multi_portal_check).
+ts_refresh                 - app menu > Refresh.
+ts_phone {phone}           - go on with the other phone, same retailer: "Phone 1" | "Phone 2". Phone 2 needs its own login the first time.
+ts_same {expect}           - log in again and compare the cart, option by option. expect: "Both phones together" (different options were
+                             submitted on both phones) | "What was submitted last" (same options) | "What the app saved by itself" (after ts_live,
+                             on phone 2). Needs the app logged out; it logs in itself.
+ts_next                    - after a logout: a new retailer logs in on the same phone; nothing of the last one may be left.
+ts_clock {hours}           - the phone's clock is this many hours off (-72 to 72, 0 = right again).
+ts_deactivate {options}    - the portal deactivates options that are in the cart (debug or QA; takes a few minutes). ts_activate puts them back.
+ts_setting {setting, on}   - Client Config on the portal, before login; it is put back after the test. setting: "Confirm order with OTP" |
+                             "Pack based buying" | "P20 (Book All)". on: "On" | "Off".
+ts_otp {how}               - submit with the OTP page (needs ts_setting OTP before login; debug portal). It logs out by itself.
+                             how: "Wrong number first, then the numeric password" | "Internet off on the OTP page".
+ts_pack {brand, category, options, packs}
+                           - pack buying: book packs and check pieces (needs ts_setting "Pack based buying"; category "Mens-Bottoms").
+ts_bookall {brand, products, pcs, sets}
+                           - "Book All" on a product's page (needs ts_setting "P20 (Book All)").`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -185,6 +215,10 @@ How QServe testers talk (map their words to blocks):
   (book with book_mix before it; say in the reply that it runs on the Real app).
 - "open portal", "post venue", "make it open portal", "ASM opens the order" = open_portal (then op_check Open).
   "submit post venue", "after open portal submit" = book + logout after the login that follows open_portal, then op_check Submitted.
+- "internet off/cut/disconnected", "no network", "wifi gone" = ts_net Off, or ts_submit / ts_login when it happens while submitting /
+  logging in. "app killed / closed / crashed, open again" = ts_reopen (or ts_submit / ts_login). "two phones", "two devices", "same login on
+  another phone" = ts_phone. "when does it sync", "live orders without logout" = ts_live. "option deactivated during the show" = ts_deactivate.
+  "OTP" on submit = ts_setting + ts_otp; "pack buying" = ts_setting + ts_pack; "P20", "book all" = ts_setting + ts_bookall.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
 `;
 
@@ -198,7 +232,7 @@ Rules:
 - "multi retailer", "add N retailers", "book for all retailers together": login, then add_retailer (N-1 times), then
   multi_book (not book), multi_check, multi_confirm (this ends with logout - no separate logout), multi_portal_check.
   "make new ones"/"new retailers": start with create_retailer (Booking) before the login.
-- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report, app_edit_size) need the app logged in:
+- App steps (empty_cart, book, check_cart, remove, sync, confirm, logout, search, filter, app_report, app_edit_size, ts_reopen, ts_live, ts_submit, ts_refresh, ts_deactivate, ts_otp, ts_pack, ts_bookall) need the app logged in:
   put login before the first of them. A test made only of portal steps needs no login or logout.
 - Put empty_cart right after the FIRST login whenever the test books anything (not after a later re-login - the point of
   a re-login is to see what the server kept). After create_retailer the cart is already empty, so skip empty_cart then.
