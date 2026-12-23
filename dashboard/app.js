@@ -278,6 +278,7 @@ function ensureLiveShell() {
       <div id="liveBottom"></div>`;
     const f = $("#simFrame");
     f.addEventListener("load", () => {
+      giftPictures(f.contentWindow);
       // a test (sim.js load) or the switch put the simulator back: show it in simulator mode
       if (/\/debug-app/.test(f.src) && S.phoneMode === "real" && !S.local.running) markPhoneMode("sim");
       if (S.phoneMode === "real" && !S.simReady) { S.simReady = true; renderRunner(); }
@@ -304,6 +305,17 @@ function ensureLiveShell() {
     });
   }
   return el;
+}
+
+// The web build of the app asks for pictures in a way the picture storage refuses to a browser (no CORS), so the QPS report
+// showed "No Data Found" in place of the gifts. Its gift pictures come through this site instead (vercel.json: /pics/qpsimages).
+// The app on a phone has no such limit.
+function giftPictures(w) {
+  try {
+    const P = w.HTMLImageElement.prototype, d = Object.getOwnPropertyDescriptor(P, "src"); if (P.__giftPictures) return;
+    Object.defineProperty(P, "src", { ...d, set(u) { d.set.call(this, String(u).replace(/^https?:\/\/qartsv3\.blob\.core\.windows\.net\/qpsimages\//i, "/pics/qpsimages/")); } });
+    P.__giftPictures = true;
+  } catch { /* the phone shows a page of another site */ }
 }
 
 // Test cases belong to one phone: real-app cases (t_real_*) run on the web build, the rest on the simulator.
