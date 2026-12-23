@@ -1,11 +1,11 @@
-// The phone around the Real app, for tradeshow tests: internet off / on / weak / slow, the app closed and opened again with
-// everything a phone keeps, and a second phone. The app itself is not touched: this only plays the phone and the wifi.
-// It is switched on per phone (frame.__qBoot, called by the app's page before the app starts) and only by tests that ask
-// for it - the phone of every other test stays exactly as it is.
+// The phone around the app: internet off / on / weak / slow, the app closed and opened again with everything a phone keeps, and a
+// second phone. The app itself is not touched: this only plays the phone and the wifi.
+// Tradeshow tests get all of it (phoneEnv: per phone, frame.__qBoot is called by the app's page before the app starts). The
+// Internet switch on the dashboard uses the internet part only (handNet). For every other test the internet is simply there.
 import { wsleep } from "./wtimer.js";
 
-// what a phone would send over the internet. The app's own files (/app/..., the simulator's /app-assets/...) are installed, and the test log
-// (supabase) is ours: both always work.
+// what a phone would send over the internet. The app's own files (/app/..., the simulator's /app-assets/...) are part of the
+// installed app, and the test log (supabase) is ours: both always work.
 const path = (u, base) => { try { const x = new URL(String(u), base || location.origin); return { host: x.host, path: x.pathname, same: x.origin === location.origin }; } catch { return { host: "", path: String(u), same: false }; } };
 const outside = (u, base) => { const p = path(u, base); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(-assets)?(\/|$)/.test(p.path)); };
 const isCall = (p) => /\/api\//i.test(p);
