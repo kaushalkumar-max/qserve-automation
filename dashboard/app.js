@@ -41,7 +41,7 @@ const portalHost = () => portalUrl().replace(/^https?:\/\//, "");
 const S = {
   cases: [], selected: new Set(["login_logout"]), build: null, qr: null, qrThumb: null,
   runs: [], runner: null, run: null, selRunId: null, follow: true, filter: "all",
-  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "sim", appVersion: "8.10.010", shotView: null, shotCache: new Map(), useBuildVersion: false,
+  frameSeq: -1, liveUrl: null, local: { running: false, runId: null, ids: new Set() }, simReady: false, phoneMode: "sim", appVersion: "8.10.010", box: null, find: "", shotView: null, shotCache: new Map(), useBuildVersion: false,
   error: "", busy: false, timers: [], portal: getPortal(),
   bld: { open: false, editKey: null, name: "", description: "", steps: [], chat: [], busy: false, unlocked: true, err: "", keepDraft: false },
 };
@@ -159,11 +159,16 @@ async function startMain() {
   </header>
   <main class="layout">
     <section>
-      <h1>Test runs</h1>
-      <p class="lead">Pick a test case and press Run. It plays on the phone on the right against the portal you choose, then shows what changed on the server and in the portal.</p>
-      <div class="cards" id="cards"></div>
+      <div class="head"><h1>Test runs</h1><p class="lead">Pick a test and press Run. It plays on the phone, then shows what changed in the portal.</p></div>
+      <div class="tpick" id="tpick">
+        <div class="tboxes" id="boxes"></div>
+        <div class="tlist" id="tlist" hidden></div>
+      </div>
+      <div class="card tcase">
+        <div class="tc-top" id="runbar"></div>
+        <div class="tc-body" id="cards"></div>
+      </div>
       <div class="studio" id="studio"></div>
-      <div class="runbar" id="runbar"></div>
       <div class="sect"><div><div class="eyebrow">Recent activity</div><h2>Recent runs</h2></div>
         <div class="filters" id="filters"></div></div>
       <div class="runs" id="runs"></div>
@@ -182,67 +187,104 @@ function renderAll() { renderRunner(); renderCards(); renderRunbar(); renderFilt
 function renderRunner() {
   const el = $("#runnerPill"); if (!el) return;
   const busy = S.local.running;
-  el.innerHTML = `<span class="dot ${busy ? "on" : S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
-    : S.phoneMode !== "real" && !S.simReady ? "Loading simulator…" : `QServe ${S.appVersion} · ${S.phoneMode === "real" ? "Real app" : "Simulator"} · ${S.portal === "qa" ? "QA" : "Debug"} portal`}`;
+  el.innerHTML = `<span class="dot ${busy || S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
+    : S.phoneMode !== "real" && !S.simReady ? "Loading simulator…" : `QServe ${S.appVersion}`}`;
+  if (!S.run && $("#liveTop")) $("#liveTop").innerHTML = liveLine(null);
 }
 
+// ---------------- the tests, in three boxes ----------------
+// A box opens the list of its own tests, sorted by topic. A test finds its box by what it does and its topic by its key.
+const BOXES = [
+  { id: "wop", name: "WOP", sub: "Without Open Portal", icon: '<path d="M6 8h12l1 12H5z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>', topics: [
+    ["Basics", /^(?!t_)/], ["Booking", /^t_book_(relogin|sets|confirm|big)/], ["Copy order", /^t_copy_/], ["Deleting", /^t_(book_(delete|clear|brand)|wop_delete)/],
+    ["Retailer types", /^t_(new|rating|rtb|multi)_/], ["Made by you", null], ["Reports", /^t_reports?_/], ["Export cart", /^t_real_export_/]] },
+  { id: "op", name: "OP", sub: "Open Portal", icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', topics: [
+    ["Booking", /^t_op_[12]_/], ["Deleting", /^t_op_.*delete/], ["Reports", /^t_op_.*report/], ["Order Module", /^t_op_.*_om_/]] },
+  { id: "show", name: "Tradeshow", sub: "Problems at the show", icon: '<path d="M4 9.5 5.6 4h12.8L20 9.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5.8 12.6V20h12.4v-7.4"/>', topics: [
+    ["Logging in", /^t_show_login_/], ["Submitting", /^t_show_(submit|multi)_/], ["Internet and saving", /^t_show_(offline|autosave|weak|slow)/],
+    ["Phones", /^t_show_(two|phone|next|clock)/], ["Deactivated options", /^t_show_deact_/], ["OTP", /^t_show_otp/], ["Packs and P20", /^t_show_(pack|bookall|p20)/]] },
+];
+const boxOf = (c) => BOXES[isShowCase(c) ? 2 : isOpCase(c) ? 1 : 0];
+const topicOf = (c) => (ownCase(c) ? "Made by you" : (boxOf(c).topics.find(([, key]) => key && key.test(c.key)) || ["More"])[0]);
+const picked = () => S.cases.filter((c) => S.selected.has(c.key));
+// a test's name in the list: without what the box and the topic say already, its number in front
+function shortName(c, full) {
+  const m = c.name.match(/^(?:Show|Open Portal ·) (\d+\w?)(?: ·|\.) (.+)$/);
+  let name = m ? m[2] : c.name;
+  if (!full) name = name.replace(/^(?:Booking|Reports|Export cart|Copy order) · |^Order Module /, "");
+  name = name.replace(/ \(QA\)$/, ""); if (name.length > 44) name = name.replace(/ \([^()]*\)$/, "");
+  return { no: m ? m[1] : "", name: name[0].toUpperCase() + name.slice(1) };
+}
+const svg = (d, n = 18) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+
+function renderBoxes() {
+  const el = $("#boxes"); if (!el) return;
+  const on = new Set(picked().map((c) => boxOf(c).id)); el.classList.toggle("open", !!S.box);
+  el.innerHTML = BOXES.map((b) => `<button class="tbox${on.has(b.id) ? " on" : ""}" data-act="box" data-box="${b.id}" aria-expanded="${S.box === b.id}" aria-controls="tlist">
+      <i>${svg(b.icon)}</i><span><b>${b.name}</b><small>${b.sub}</small></span>
+      <em>${S.cases.filter((c) => boxOf(c) === b).length}</em>${svg('<path d="m6 9 6 6 6-6"/>', 16)}</button>`).join("");
+}
+// a second press on the box, a press anywhere else or Esc closes its list
+function openBox(id) {
+  const box = $("#tlist"); if (!box) return;
+  S.box = id; S.find = ""; renderBoxes(); box.hidden = !id; if (!id) return;
+  const b = BOXES.find((x) => x.id === id), n = allCases().filter((c) => boxOf(c) === b).length;
+  box.innerHTML = `<div class="tl-h"><input type="search" id="caseFind" placeholder="Find in all ${S.cases.length} tests" autocomplete="off" spellcheck="false" aria-label="Find a test" />
+      <button class="linkbtn" data-act="pick-all" title="To run them one after another. Tests for the other portal are left out.">Select all ${n} ${b.name} tests</button></div>
+    <div class="tl-g" id="caseList"></div>`;
+  box.scrollTop = 0; renderCaseList();
+  const find = $("#caseFind"); find.addEventListener("input", () => { S.find = find.value; renderCaseList(); });
+  if (matchMedia("(hover: hover)").matches) find.focus({ preventScroll: true });
+}
+function renderCaseList() {
+  const el = $("#caseList"); if (!el || !S.box) return;
+  const find = S.find.trim().toLowerCase(), b = BOXES.find((x) => x.id === S.box), groups = new Map();
+  $('#tlist [data-act="pick-all"]').hidden = !!find;
+  if (!find) for (const [t] of b.topics) groups.set(t, []);
+  for (const c of S.cases) {
+    if (find ? !`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")} ${caseTags(c).join(" ")}`.toLowerCase().includes(find) : boxOf(c) !== b) continue;
+    const g = find ? boxOf(c).name : topicOf(c); groups.has(g) ? groups.get(g).push(c) : groups.set(g, [c]);
+  }
+  const row = (c) => {
+    const { no, name } = shortName(c, !!find), only = isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "";
+    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(c.description || c.name)}">${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
+      <button class="tl-run" data-act="run-now" data-key="${esc(c.key)}" title="Run it now" aria-label="Run it now: ${esc(name)}" ${S.local.running ? "disabled" : ""}>${ICON.play}</button></div>`;
+  };
+  el.innerHTML = [...groups].filter(([, l]) => l.length).map(([t, l]) => `<section><h4>${t}</h4>${l.map(row).join("")}</section>`).join("") || `<div class="muted">No test matches “${esc(S.find.trim())}”.</div>`;
+}
+
+// the chosen test: what it does, step by step
 function renderCards() {
-  const rc = defaultRetailer();
-  $("#cards").innerHTML = `
-  <div class="card card-ret">
-    <div class="card-h"><h3>Login retailer</h3></div>
-    <label class="ret-field"><span>${S.portal === "qa" ? "QA" : "Debug"} portal</span>
-      <input type="text" id="retCode" value="${esc(rc)}" placeholder="retailer code" autocomplete="off" spellcheck="false" /></label>
-    <p class="hint">Tests log in as this retailer unless they create a new one or use another code. Set separately for each portal - the password is looked up from the portal.</p>
-  </div>
-  <div class="card card-case">
-    <div class="card-h"><h3>Test case</h3></div>
-    ${S.cases.length ? `<div class="pick">
-      <select id="casePick" class="select">
-        ${(() => {
-          const opt = (c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`;
-          const show = S.cases.filter(isShowCase), wop = S.cases.filter((c) => !isOpCase(c) && !isShowCase(c)), op = S.cases.filter((c) => isOpCase(c) && !isShowCase(c));
-          return (wop.length ? `<optgroup label="Without Open Portal">${wop.map(opt).join("")}</optgroup>` : "")
-            + (show.length ? `<optgroup label="Tradeshow situations">${show.map(opt).join("")}</optgroup>` : "")
-            + (op.length ? `<optgroup label="Open Portal">${op.map(opt).join("")}</optgroup>` : "")
-            + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${allCases().length})</option>`;
-        })()}
-        <option value="__new">${S.bld.keepDraft ? "✎ Continue the draft test case…" : "＋ Create a new test case…"}</option>
-      </select>
-      ${(() => {
-        const sel = S.cases.filter((c) => S.selected.has(c.key));
-        if (sel.length > 1) return `<div class="pick-d">Runs all ${sel.length} cases one after another.</div>`;
-        const c = sel[0]; if (!c) return "";
-        return `<div class="pick-d">${caseTags(c).map((t) => `<span class="tag">${t}</span> `).join("")}${esc(c.description || "")}</div>
-          ${c.steps ? `<div class="pick-act"><button class="linkbtn" data-act="edit-case">Edit</button>${ownCase(c) ? `<button class="linkbtn danger" data-act="del-case">Delete</button>` : ""}</div>` : ""}
-          <div class="pick-steps">${(c.step_names || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>`;
-      })()}
-    </div>` : `<div class="muted">No test cases yet.</div>`}
-  </div>`;
-  renderStudio();
-  const pick = $("#casePick");
-  if (pick) pick.addEventListener("change", () => {
-    if (pick.value === "__new") { renderCards(); return openBuilder(null); }
-    S.selected = new Set(pick.value === "__all" ? allCases().map((c) => c.key) : [pick.value]);
-    if (!fitPortal()) { renderCards(); renderRunbar(); }
-  });
-  const rcIn = $("#retCode");
-  if (rcIn) rcIn.addEventListener("change", () => { setDefaultRetailer(rcIn.value); renderRunbar(); toast(`Login retailer for ${S.portal.toUpperCase()}: ${rcIn.value.trim() || "none"}`); });
+  renderBoxes(); renderCaseList(); renderStudio();
+  const el = $("#cards"); if (!el) return;
+  const l = picked(), c = l[0], steps = c?.step_names || [];
+  const list = (x) => `<ol class="tc-steps">${x.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}</ol>`;
+  el.innerHTML = !c ? `<div class="muted">No test cases yet.</div>`
+    : l.length > 1 ? `<div class="tc-h"><h3>They run one after another</h3></div>${list(l.map((x) => shortName(x, true).name))}`
+    : `<p class="tc-d">${caseTags(c).map((t) => `<span class="tag">${t}</span>`).join("")}${esc(c.description || "")}</p>
+      <div class="tc-h"><h3>${steps.length} step${steps.length === 1 ? "" : "s"}</h3>${c.steps ? `<button class="linkbtn" data-act="edit-case">Edit</button>${ownCase(c) ? `<button class="linkbtn danger" data-act="del-case">Delete</button>` : ""}` : ""}</div>
+      ${list(steps)}`;
 }
 
+// its name, the login retailer and Run: always in the same place, above the steps. Built once, so typing in the box is never interrupted
 function renderRunbar() {
-  const n = S.selected.size, rc = defaultRetailer();
-  const ready = n > 0 && !S.busy && !S.local.running;
-  $("#runbar").innerHTML = `
-    <div class="sum">
-      <span><b>${n}</b> test case${n === 1 ? "" : "s"}</span>
-      <span>${S.phoneMode === "real" ? "Real app" : "Simulator"}</span>
-      <span>${esc(portalHost())}</span>
-      <span>retailer <b>${esc(rc || "set by the test")}</b></span>
-      ${S.error ? `<div class="err">${esc(S.error)}</div>` : ""}
-    </div>
-    <button class="btn" data-act="run" ${ready ? "" : "disabled"}>${ICON.play} ${S.local.running ? "RUNNING…" : `RUN ${n > 1 ? `${n} TESTS` : "TEST"}`}</button>`;
-  renderStudio();
+  const el = $("#runbar"); if (!el) return;
+  if (!el.dataset.built) {
+    el.dataset.built = "1";
+    el.innerHTML = `<h2></h2>
+      <label class="ret" title="Tests log in as this retailer unless they create a new one or use another code. Debug and QA each have their own. The password is looked up from the portal."><span></span>
+        <input type="text" id="retCode" placeholder="code" autocomplete="off" spellcheck="false" /></label>
+      <button class="btn" data-act="run"></button><div class="err"></div>`;
+    const rc = $("#retCode");
+    rc.addEventListener("change", () => { setDefaultRetailer(rc.value); renderRunbar(); toast(`Login retailer for ${S.portal.toUpperCase()}: ${rc.value.trim() || "none"}`); });
+  }
+  const l = picked(), n = l.length, boxes = [...new Set(l.map((c) => boxOf(c).name))], rc = $("#retCode"), run = $(".btn", el);
+  $("h2", el).textContent = n > 1 ? `${n} ${boxes.length === 1 ? boxes[0] + " " : ""}tests` : l[0]?.name || "No test chosen";
+  $(".ret span", el).textContent = `Login retailer on ${S.portal === "qa" ? "QA" : "Debug"}`;
+  if (document.activeElement !== rc) rc.value = defaultRetailer();
+  run.disabled = !(n > 0 && !S.busy && !S.local.running);
+  run.innerHTML = S.local.running ? `<span class="spin"></span> Running…` : `${ICON.play} ${n > 1 ? `Run ${n} tests` : "Run test"}`;
+  $(".err", el).textContent = S.error || "";
 }
 
 function renderFilters() {
@@ -275,17 +317,17 @@ function ensureLiveShell() {
   const el = $("#live"); if (!el) return null;
   if (!el.dataset.built) {
     el.dataset.built = "1";
-    el.innerHTML = `<div id="liveTop"></div>
+    el.innerHTML = `<div class="lv-top"><div class="lv-line" id="liveTop"></div>
+        <button class="net" id="netSwitch" role="switch" aria-checked="true"><span>Internet</span><i></i></button></div>
       <div class="modes">
         <div class="phone-mode" id="phoneMode">
           <button class="${S.phoneMode === "real" ? "" : "on"}" data-mode="sim" title="The QArt app simulator page - fast">Simulator</button>
           <button class="${S.phoneMode === "real" ? "on" : ""}" data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps">Real app</button>
         </div>
-        <div class="phone-mode portal-mode" id="portalMode" title="Which QArt portal the tests use: retailers, products, orders and the admin checks all come from it">
+        <div class="phone-mode" id="portalMode" title="Which QArt portal the tests use: retailers, products, orders and the admin checks all come from it">
           <button data-portal="debug" class="${S.portal === "debug" ? "on" : ""}">Debug</button>
           <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA</button>
         </div>
-        <button class="net" id="netSwitch" role="switch" aria-checked="true">Internet<i></i></button>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <i class="pbtn pb1"></i><i class="pbtn pb2"></i><i class="pbtn pb3"></i><i class="pbtn pb4"></i>
@@ -337,7 +379,7 @@ function ensureLiveShell() {
 // test does with the internet.
 function showNet(how) {
   const off = how === "off" || how === "silent", b = $("#netSwitch"); S.net = how;
-  b.setAttribute("aria-checked", String(!off)); $("#phoneSlot").classList.toggle("nonet", how === "off");
+  b.setAttribute("aria-checked", String(!off)); $("span", b).textContent = off ? "No internet" : "Internet"; $("#phoneSlot").classList.toggle("nonet", how === "off");
   b.title = off ? "The phone has no internet. Press to switch it on again." : "The phone's internet. Switch it off to try the app without it.";
   if (!S.run) renderLive();
 }
@@ -355,12 +397,11 @@ function giftPictures(w) {
 
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
-// The list has three groups: Without Open Portal / Tradeshow situations / Open Portal.
 const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
 const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
-// what goes wrong at a tradeshow (internet, a closed app, two phones ...): a group of its own
+// what goes wrong at a tradeshow (internet, a closed app, two phones ...)
 const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
@@ -449,6 +490,15 @@ function fitSim() {
   f.style.top = `${-r.top * scale}px`;
 }
 
+// The line above the phone: what is going on, in one line, so the phone never moves.
+const STATE = { running: "Running", queued: "Waiting", passed: "Passed", failed: "Failed", error: "Failed", stopped: "Stopped", cancelled: "Stopped" };
+const runName = (r) => r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
+function liveLine(r) {
+  if (!r) return S.phoneMode !== "real" && !S.simReady ? `<span class="spin"></span><b>Loading…</b>` : `<i class="ok"></i><b>Ready</b>`;
+  const at = active(r) && S.local.running && S.local.pos?.[1] > 1 ? ` ${S.local.pos.join(" of ")}` : "";
+  return `${active(r) ? `<span class="spin"></span>` : `<i class="${r.passed ? "ok" : "bad"}"></i>`}<b>${STATE[r.status] || esc(r.status)}${at}</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
+}
+
 function renderLive() {
   const el = ensureLiveShell(); if (!el) return;
   const r = S.run;
@@ -461,12 +511,11 @@ function renderLive() {
   if (!showSim) {
     alt.innerHTML = active(r)
       ? `<span class="spin"></span><b>Running in another browser</b><div>Steps update here as it goes.</div>`
-      : `${ICON.phone}<b>${r.passed ? "Passed" : esc(r.status)}</b><div>This run happened in another browser, so its screen isn't shown here. Steps and results are below.</div>`;
+      : `${ICON.phone}<b>${r.passed ? "Passed" : esc(r.status)}</b><div>This run happened in another browser, so its screen isn't shown here. Steps and results are below.</div><button class="linkbtn" data-act="idle">Back to the phone</button>`;
   }
+  $("#liveTop").innerHTML = liveLine(r);
   if (!r) {
-    $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live phone</div><span class="badge b-idle">ready</span></div>
-      <div class="live-t">QServe ${esc(S.appVersion)} <span>${S.phoneMode === "real" ? "Real app" : "Simulator"} · ${esc(portalHost())}</span></div>`;
-    $("#liveBottom").innerHTML = `<div class="now">${S.net === "off" ? "The phone has no internet. Try the app by hand, then switch Internet on again." : "Pick a test case and press Run - the test plays on this phone."}</div>`;
+    $("#liveBottom").innerHTML = `<div class="now idle">${S.net === "off" ? "The phone has no internet. Try the app by hand, then switch it on again." : "Use the phone by hand, or pick a test and press Run."}</div>`;
     return;
   }
   const names = r.step_names?.length ? r.step_names : (r.steps || []).map((s) => s.name);
@@ -476,14 +525,9 @@ function renderLive() {
   const curIdx = r.status === "running" ? (r.current_step_index ?? done.length) : -1;
   const pct = total ? Math.round(((running ? done.length : total) / total) * 100) : 0;
   const batch = r.batch_id ? S.runs.filter((x) => x.batch_id === r.batch_id).slice().reverse() : [];
-  const title = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
-  $("#liveTop").innerHTML = `
-    <div class="live-h"><div class="eyebrow">${running ? "● Live phone" : "Run result"}</div>
-      ${!running && !S.local.running ? `<button class="linkbtn" data-act="idle">Back to live</button>` : ""}
-      <span class="badge b-${esc(r.status)}">${esc(r.status)}</span></div>
-    ${batch.length > 1 ? `<div class="batch">${batch.map((x, i) => `<button class="${x.run_id === r.run_id ? "sel" : ""}" data-run="${x.run_id}">${i + 1}. ${esc(x.test_case_key)} · ${esc(x.status)}</button>`).join("")}</div>` : ""}
-    <div class="live-t">${esc(title)}</div>`;
   $("#liveBottom").innerHTML = `
+    <div class="lv-name"><b>${esc(runName(r))}</b>${!running && !S.local.running ? `<button class="linkbtn" data-act="idle">Close</button>` : ""}</div>
+    ${batch.length > 1 ? `<div class="batch">${batch.map((x, i) => `<button class="b-${esc(x.status)}${x.run_id === r.run_id ? " sel" : ""}" data-run="${x.run_id}" title="${esc(runName(x))} · ${esc(x.status)}">${i + 1}</button>`).join("")}</div>` : ""}
     <div class="now">${running ? `<b>${esc(r.message || "")}</b>` : esc(r.message || "")}</div>
     <div class="bar ${!running ? (r.passed ? "done" : "bad") : ""}"><i style="width:${running ? pct : 100}%"></i></div>
     <ul class="steps">${names.map((n, i) => {
@@ -673,6 +717,7 @@ async function runTests(override, opts = {}) {
   try {
     let lent = false;                                                // the Real app was opened only for a test that needs it
     for (const c of cases) {
+      S.local.pos = [cases.indexOf(c) + 1, cases.length];
       if (isRealCase(c) && S.phoneMode !== "real") { lent = true; toast("This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
       else if (lent && !isRealCase(c)) { lent = false; setPhoneMode("sim"); await wsleep(2500); }
       await runOne(c, batch, q, appVersion);
@@ -812,19 +857,13 @@ window.addEventListener("pagehide", () => {
 });
 
 document.addEventListener("click", async (e) => {
-  const t = e.target.closest("[data-act],[data-run],[data-case],[data-filter],[data-shot],[data-portal],[data-file]");
+  const t = e.target.closest("[data-act],[data-run],[data-filter],[data-shot],[data-portal],[data-file]");
   if (!t) return;
   if (t.dataset.file) {
     e.preventDefault();
     const url = await fileUrl(t.dataset.file);
     if (!url) return toast("Couldn't open the file");
     const a = document.createElement("a"); a.href = url; a.download = t.dataset.name || "report"; document.body.appendChild(a); a.click(); a.remove();
-    return;
-  }
-  if (t.dataset.case !== undefined) {
-    const k = t.dataset.case; t.checked ? S.selected.add(k) : S.selected.delete(k);
-    t.closest(".case").classList.toggle("on", t.checked); renderRunbar();
-    $(".card-h .muted") && ($("#cards .card:nth-child(3) .card-h .muted").textContent = `${S.selected.size}/${S.cases.length}`);
     return;
   }
   if (t.dataset.run) {
@@ -834,8 +873,15 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.filter) { S.filter = t.dataset.filter; renderFilters(); renderRuns(); return; }
   if (t.dataset.portal) { const img = t.querySelector("img"); if (img?.src) openLightbox(img.src, `Real portal - ${t.dataset.portal} the test`); return; }
   const act = t.dataset.act;
-  if (act === "sel-all") { S.cases.forEach((c) => S.selected.add(c.key)); renderCards(); renderRunbar(); return; }
-  if (act === "sel-none") { S.selected.clear(); renderCards(); renderRunbar(); return; }
+  if (act === "box") return openBox(S.box === t.dataset.box ? null : t.dataset.box);
+  if (act === "pick" || act === "pick-all" || act === "run-now") {
+    const b = S.box, one = S.cases.find((c) => c.key === t.dataset.key);
+    S.selected = new Set((one ? [one] : allCases().filter((c) => boxOf(c).id === b)).map((c) => c.key));
+    openBox(null);
+    if (act === "run-now" || !fitPortal()) { renderCards(); renderRunbar(); }
+    $(`[data-box="${b}"]`)?.focus({ preventScroll: true });
+    return act === "run-now" ? runTests([one]) : undefined;
+  }
   if (act === "run") return runTests();
   if (act === "bld-close") { S.bld.open = false; return renderBuilder(); }
   if (act === "bld-send") return sendBuilder();
@@ -853,13 +899,11 @@ document.addEventListener("click", async (e) => {
   if (act === "idle") { S.selRunId = null; S.run = null; renderRuns(); return renderLive(); }
   if (act === "studio-go") return studioGo($("#studioAsk")?.value);
   if (act === "studio-ex") { const box = $("#studioAsk"); box.value = EXAMPLES[+t.dataset.i]; return box.focus(); }
-  if (act === "studio-del") return deleteOwnCase(t);
-  if (act === "studio-pick") { S.selected = new Set([t.dataset.key]); if (!fitPortal()) { renderCards(); renderRunbar(); } return; }
-  if (act === "studio-run") { const c = S.cases.find((x) => x.key === t.dataset.key); if (!c) return; S.selected = new Set([c.key]); renderCards(); renderRunbar(); return runTests([c]); }
   if (act === "studio-hand") { S.bld.keepDraft = false; return openBuilder(null); }
   if (act === "studio-draft") return openBuilder(null);
-
 });
+document.addEventListener("pointerdown", (e) => { if (S.box && !e.target.closest?.("#tpick")) openBox(null); });
+document.addEventListener("keydown", (e) => { const b = S.box; if (b && e.key === "Escape") { openBox(null); $(`[data-box="${b}"]`)?.focus(); } });
 
 // Run several tests back to back without clicks (used to check everything after a change). Each item is a saved test
 // ({ key }) or steps ({ name, steps }), with mode "sim" | "real" and portal "debug" | "qa". Every run is kept in the run
@@ -893,7 +937,7 @@ function openLightbox(src, cap) {
   lb.classList.remove("hidden"); lb.onclick = () => lb.classList.add("hidden");
 }
 
-// ---------------- AI test builder section (the wide panel under the three cards) ----------------
+// ---------------- AI test builder section (under the chosen test) ----------------
 const EXAMPLES = [
   "Book 10 Men options in all sizes, log out, log in again and check the server kept them",
   "Add 5 Women and 5 Collection options, delete the Women ones, then save the order",
@@ -905,38 +949,15 @@ function renderStudio() {
   if (!el.dataset.built) {   // built once, so typing in the box is never interrupted by a re-render
     el.dataset.built = "1";
     el.innerHTML = `
-    <div class="st-l">
-      <div class="card-h"><span class="st-ico">${SPARK}</span><h3>AI test builder</h3><span class="tag ai">Gemini</span></div>
-      <div class="st-t">Describe a test in plain words - it becomes steps you can run.</div>
+      <div class="st-h"><span class="st-ico">${SPARK}</span><h3>AI test builder</h3><span class="muted">Describe a test in plain words and it becomes steps you can run.</span>
+        <button class="linkbtn" data-act="studio-draft">Continue the draft</button><button class="linkbtn" data-act="studio-hand">Build steps by hand</button></div>
       <div class="st-ask">
         <textarea id="studioAsk" rows="2" placeholder="e.g. Book 10 options in all sizes, save the order, log in again, delete the Men options and save"></textarea>
-        <button class="btn" data-act="studio-go">${SPARK} Create</button>
+        <button class="btn" data-act="studio-go">Create</button>
       </div>
-      <div class="st-ex"><span class="muted">Try:</span>${EXAMPLES.map((x, i) => `<button class="chip" data-act="studio-ex" data-i="${i}">${esc(x)}</button>`).join("")}</div>
-    </div>
-    <div class="st-r" id="stRight">
-      <div class="st-rh"><span>Test cases</span><b id="stCount"></b><input type="search" id="caseFind" placeholder="Find a test…" autocomplete="off" spellcheck="false" aria-label="Find a test case" /></div>
-      <div class="st-list" id="stList"></div>
-      <div class="st-foot" id="stFoot"></div>
-    </div>`;
-    $("#caseFind").addEventListener("input", renderCaseList);
+      <div class="st-ex"><span class="muted">Try:</span>${EXAMPLES.map((x, i) => `<button class="chip" data-act="studio-ex" data-i="${i}">${esc(x)}</button>`).join("")}</div>`;
   }
-  renderCaseList();
-}
-// the one list of test cases, for both phones, with a run button each
-function renderCaseList() {
-  const box = $("#stList"); if (!box) return;
-  const find = ($("#caseFind")?.value || "").trim().toLowerCase(), hit = S.cases.filter((c) => !find || `${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")} ${caseTags(c).join(" ")}`.toLowerCase().includes(find));
-  const row = (c) => `<div class="st-case ${S.selected.size === 1 && S.selected.has(c.key) ? "on" : ""}">
-          <button class="st-pick" data-act="studio-pick" data-key="${esc(c.key)}" title="Select this test case"><b>${esc(c.name)}</b><small>${[`${(c.step_names || []).length} steps`, ...caseTags(c)].join(" · ")}</small></button>
-          <button class="st-run" data-act="studio-run" data-key="${esc(c.key)}" title="Run now" ${S.local.running ? "disabled" : ""}>${ICON.play}</button>
-          ${ownCase(c) ? `<button class="st-del" data-act="studio-del" data-key="${esc(c.key)}" title="Delete this test case" ${S.local.running ? "disabled" : ""}>×</button>` : ""}</div>`;
-  const group = (title, l) => (l.length ? `<div class="st-g">${title}<i>${l.length}</i></div>${l.map(row).join("")}` : "");
-  const top = box.scrollTop;
-  box.innerHTML = hit.length ? group("Without Open Portal", hit.filter((c) => !isOpCase(c) && !isShowCase(c))) + group("Tradeshow situations", hit.filter(isShowCase)) + group("Open Portal", hit.filter((c) => isOpCase(c) && !isShowCase(c))) : `<div class="muted st-empty">${S.cases.length ? "No test case matches." : "No test cases yet."}</div>`;
-  box.scrollTop = top; $("#stCount").textContent = S.cases.length;
-  $("#stFoot").innerHTML = `${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
-        <button class="linkbtn" data-act="studio-hand">Build steps by hand →</button>`;
+  $('[data-act="studio-draft"]', el).hidden = !S.bld.keepDraft;
 }
 function studioGo(text) {
   text = (text || "").trim();
@@ -959,7 +980,7 @@ function openBuilder(c) {
       steps: c ? normalizeSteps(c.steps) : [{ type: "login" }, { type: "empty_cart" }],
       chat: [{ role: "model", text: c ? `Editing “${c.name}”. Tell me what to change, or edit the steps directly.` : INTRO, intro: true }], err: "" });
   }
-  b.open = true; renderBuilder();
+  b.open = true; renderBuilder(); renderStudio();
 }
 
 async function sendBuilder() {
@@ -989,7 +1010,7 @@ function draftCase() {
 function tryDraft() {
   if (S.local.running) return;
   Object.assign(S.bld, { open: false, keepDraft: true }); renderBuilder(); renderCards();
-  toast("Trying the draft on the phone - pick “Continue the draft” in the test case list to save it");
+  toast("Trying the draft on the phone - press “Continue the draft” in the AI test builder to save it");
   runTests([draftCase()]);
 }
 async function saveDraft() {
@@ -1006,18 +1027,7 @@ async function saveDraft() {
   Object.assign(b, { open: false, keepDraft: false }); renderBuilder();
   await loadCases(); S.selected = new Set([key]); renderCards(); renderRunbar(); toast(`Saved “${name}”`);
 }
-// × on a card in "Your test cases": first click asks, second click deletes
-async function deleteOwnCase(btn) {
-  const c = S.cases.find((x) => x.key === btn.dataset.key && x.custom); if (!c) return;
-  if (!btn.dataset.armed) {
-    btn.dataset.armed = "1"; btn.textContent = "Delete?"; btn.classList.add("armed");
-    setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = "×"; btn.classList.remove("armed"); } }, 3500);
-    return;
-  }
-  const { error } = await sb.from("test_cases").delete().eq("key", c.key).eq("custom", true);
-  if (error) return toast("Couldn't delete: " + error.message);
-  S.selected.delete(c.key); await loadCases(); fitSelection(); renderCards(); renderRunbar(); toast(`Deleted “${c.name}”`);
-}
+// first click asks, second click deletes
 async function deleteCase(btn) {
   const c = S.cases.find((x) => S.selected.has(x.key) && x.custom); if (!c) return;
   if (!btn.dataset.armed) {
