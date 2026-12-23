@@ -86,7 +86,8 @@ add_retailer {name}        - create a new Booking retailer in the portal and add
 multi_book {brand, options, sizes, pcs, sets}
                            - book options once for ALL logged-in retailers in the shared booking sheet (one column and
                              one sets box per retailer), Add to cart saves every retailer. Same fields as book.
-multi_check                - each retailer's Total Quantity on the Add Retailers page equals what multi_book booked.
+multi_mix {brand, options} - like multi_book, but every retailer gets its OWN sizes, pieces and offer months on every option (Real app only).
+multi_check                - each retailer's Total Quantity on the Add Retailers page equals what was booked for it.
 multi_confirm              - cart SAVE > sign > Submit: the app syncs and confirms every retailer one after another,
                              then taps Logout on "Booking has been submitted successfully" and times the logout.
 multi_portal_check         - Live Orders in the portal equals the booked quantity for every retailer.
@@ -122,9 +123,21 @@ rating_portal              - after that logout: the portal's rating Excel has ev
 rtb_config {brand, categories}
                            - only for an RTB retailer, before rtb_book: menu > Rating to Qty Conversion, fill the table for this
                              many categories (default brand Collection, 4 categories) and Save.
-rtb_book {options, sets}   - only for an RTB retailer: book options by grade (the grade fills the sizes) + sets. Never use book for
+rtb_book {options, sets, months}
+                           - only for an RTB retailer: book options by grade (the grade fills the sizes) + sets. months: "First month"
+                             or "Different months" (each option in its own offer months, Real app only). Never use book for
                              it. check_cart, remove and logout work as usual after it.
-rtb_portal                 - after that logout: the server has every option booked by grade, with its grade and sizes.`;
+rtb_portal                 - after that logout: the server has every option booked by grade, with its grade and sizes.
+
+Export cart (menu > the download icon beside the version; runs on the Real app only, WOP orders):
+book_mix {brand, category, options}
+                           - book options that all differ: each its own sizes, pieces and offer months. Use it instead of book when the
+                             user says different / random / mixed sizes, quantities or offer months.
+export_cart                - menu > Export cart: reads the Excel the app makes, leaves out the rows with Deleted = TRUE and checks it
+                             against the cart and what was typed. With several retailers it exports from any one of them and checks that the
+                             file has a sheet for every retailer.
+export_check               - after the logout: downloads the same order's Excel from the dashboard and gives the verdict, option by option,
+                             size by size, month by month. Put it after export_cart > logout.`;
 
 const GLOSSARY = `
 How QServe testers talk (map their words to blocks):
@@ -166,6 +179,8 @@ How QServe testers talk (map their words to blocks):
 - "edit size", "change the size ratio", "update size M to 3", "bulk edit sizes from the report", "make size L 0" =
   app_edit_size. After app_edit_size add check_cart (the cart total changes); to prove the server took it add logout,
   then portal_check, or logout + login + check_cart.
+- "export cart", "cart backup", "download the cart excel from the app", "exported order" = export_cart, then logout, then export_check
+  (book with book_mix before it; say in the reply that it runs on the Real app).
 - "open portal", "post venue", "make it open portal", "ASM opens the order" = open_portal (then op_check Open).
   "submit post venue", "after open portal submit" = book + logout after the login that follows open_portal, then op_check Submitted.
 - Numbers can be words ("ten", "a dozen" = 12, "a couple" = 2, "a few" = 3).
