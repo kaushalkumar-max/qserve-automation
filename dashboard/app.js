@@ -187,10 +187,10 @@ function renderCards() {
       <select id="casePick" class="select">
         ${(() => {
           const opt = (c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`;
-          const list = modeCases(), wop = list.filter((c) => !isOpCase(c)), op = list.filter(isOpCase);
+          const wop = S.cases.filter((c) => !isOpCase(c)), op = S.cases.filter(isOpCase);
           return (wop.length ? `<optgroup label="Without Open Portal">${wop.map(opt).join("")}</optgroup>` : "")
             + (op.length ? `<optgroup label="Open Portal">${op.map(opt).join("")}</optgroup>` : "")
-            + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All ${S.phoneMode === "real" ? "real-app" : "simulator"} test cases (${allCases().length})</option>`;
+            + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${allCases().length})</option>`;
         })()}
         <option value="__new">${S.bld.keepDraft ? "✎ Continue the draft test case…" : "＋ Create a new test case…"}</option>
       </select>
@@ -198,8 +198,8 @@ function renderCards() {
         const sel = S.cases.filter((c) => S.selected.has(c.key));
         if (sel.length > 1) return `<div class="pick-d">Runs all ${sel.length} cases one after another.</div>`;
         const c = sel[0]; if (!c) return "";
-        return `<div class="pick-d">${c.custom ? `<span class="tag">custom</span> ` : ""}${isQaCase(c) ? `<span class="tag">QA portal only</span> ` : ""}${isDebugCase(c) ? `<span class="tag">Debug portal only</span> ` : ""}${esc(c.description || "")}</div>
-          ${c.custom ? `<div class="pick-act"><button class="linkbtn" data-act="edit-case">Edit</button><button class="linkbtn danger" data-act="del-case">Delete</button></div>` : ""}
+        return `<div class="pick-d">${caseTags(c).map((t) => `<span class="tag">${t}</span> `).join("")}${esc(c.description || "")}</div>
+          ${c.steps ? `<div class="pick-act"><button class="linkbtn" data-act="edit-case">Edit</button>${ownCase(c) ? `<button class="linkbtn danger" data-act="del-case">Delete</button>` : ""}</div>` : ""}
           <div class="pick-steps">${(c.step_names || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>`;
       })()}
     </div>` : `<div class="muted">No test cases yet.</div>`}
@@ -322,24 +322,29 @@ function giftPictures(w) {
   } catch { /* the phone shows a page of another site */ }
 }
 
-// Test cases belong to one phone: real-app cases (t_real_*) run on the web build, the rest on the simulator.
-// Each phone's list has two groups: Without Open Portal / Open Portal.
-const isRealCase = (c) => /^t_real_/.test(c.key) || c.platform === "real app";
+// One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
+// screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
+// The list has two groups: Without Open Portal / Open Portal.
+const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
+const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
-const modeCases = () => S.cases.filter((c) => isRealCase(c) === (S.phoneMode === "real"));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
 const isDebugCase = (c) => /_debugonly$/.test(c.key);
-const allCases = () => modeCases().filter((c) => (S.portal === "qa" ? !isDebugCase(c) : !isQaCase(c)));
+const allCases = () => S.cases.filter((c) => (S.portal === "qa" ? !isDebugCase(c) : !isQaCase(c)));
+// made by the user in the builder: only these can be deleted (every test can be edited)
+const ownCase = (c) => /^custom_/.test(c.key);
+// what a test needs, in a few words (shown beside it)
+const caseTags = (c) => [isRealCase(c) && "Real app only", isQaCase(c) && "QA portal only", isDebugCase(c) && "Debug portal only"].filter(Boolean);
 function fitPortal() {
-  if (S.portal === "qa" || S.local.running || !S.cases.some((c) => S.selected.has(c.key) && isQaCase(c))) return false;
-  setPortal("qa"); toast("This test is for the QA portal - switched to QA"); return true;
+  const sel = S.cases.filter((c) => S.selected.has(c.key)); if (S.local.running || sel.length !== 1) return false;
+  const want = isQaCase(sel[0]) ? "qa" : isDebugCase(sel[0]) ? "debug" : S.portal; if (want === S.portal) return false;
+  setPortal(want); toast(`This test is for the ${want === "qa" ? "QA" : "debug"} portal - switched to ${want === "qa" ? "QA" : "Debug"}`); return true;
 }
 function fitSelection() {
-  const list = modeCases();
-  if (![...S.selected].every((k) => list.some((c) => c.key === k)) || !S.selected.size) S.selected = new Set(list[0] ? [list[0].key] : []);
+  if (![...S.selected].every((k) => S.cases.some((c) => c.key === k)) || !S.selected.size) S.selected = new Set(S.cases[0] ? [S.cases[0].key] : []);
 }
 function markPhoneMode(mode) {
   S.phoneMode = mode;
@@ -633,7 +638,12 @@ async function runTests(override, opts = {}) {
   const appVersion = "810010";   // 8.10.010 - the version the app reports at login (both portals accept it)
   window.onbeforeunload = () => "A test is still running in this tab.";
   try {
-    for (const c of cases) await runOne(c, batch, q, appVersion);
+    let lent = false;                                                // the Real app was opened only for a test that needs it
+    for (const c of cases) {
+      if (isRealCase(c) && S.phoneMode !== "real") { lent = true; toast("This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
+      else if (lent && !isRealCase(c)) { lent = false; setPhoneMode("sim"); await wsleep(2500); }
+      await runOne(c, batch, q, appVersion);
+    }
   } catch (e) {
     S.error = "Run stopped: " + (e?.message || e);
   } finally {
@@ -871,18 +881,29 @@ function renderStudio() {
       </div>
       <div class="st-ex"><span class="muted">Try:</span>${EXAMPLES.map((x, i) => `<button class="chip" data-act="studio-ex" data-i="${i}">${esc(x)}</button>`).join("")}</div>
     </div>
-    <div class="st-r" id="stRight"></div>`;
+    <div class="st-r" id="stRight">
+      <div class="st-rh"><span>Test cases</span><b id="stCount"></b><input type="search" id="caseFind" placeholder="Find a test…" autocomplete="off" spellcheck="false" aria-label="Find a test case" /></div>
+      <div class="st-list" id="stList"></div>
+      <div class="st-foot" id="stFoot"></div>
+    </div>`;
+    $("#caseFind").addEventListener("input", renderCaseList);
   }
-  const own = modeCases().filter((c) => c.custom);
-  $("#stRight").innerHTML = `
-      <div class="st-rh"><span>Your test cases</span><b>${own.length}</b></div>
-      <div class="st-list">${own.length ? own.map((c) => `<div class="st-case ${S.selected.size === 1 && S.selected.has(c.key) ? "on" : ""}">
-          <button class="st-pick" data-act="studio-pick" data-key="${esc(c.key)}" title="Select this test case"><b>${esc(c.name)}</b><small>${(c.step_names || []).length} steps</small></button>
+  renderCaseList();
+}
+// the one list of test cases, for both phones, with a run button each
+function renderCaseList() {
+  const box = $("#stList"); if (!box) return;
+  const find = ($("#caseFind")?.value || "").trim().toLowerCase(), hit = S.cases.filter((c) => !find || `${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")} ${caseTags(c).join(" ")}`.toLowerCase().includes(find));
+  const row = (c) => `<div class="st-case ${S.selected.size === 1 && S.selected.has(c.key) ? "on" : ""}">
+          <button class="st-pick" data-act="studio-pick" data-key="${esc(c.key)}" title="Select this test case"><b>${esc(c.name)}</b><small>${[`${(c.step_names || []).length} steps`, ...caseTags(c)].join(" · ")}</small></button>
           <button class="st-run" data-act="studio-run" data-key="${esc(c.key)}" title="Run now" ${S.local.running ? "disabled" : ""}>${ICON.play}</button>
-          <button class="st-del" data-act="studio-del" data-key="${esc(c.key)}" title="Delete this test case" ${S.local.running ? "disabled" : ""}>×</button></div>`).join("")
-        : `<div class="muted st-empty">Test cases you save from the builder show up here, ready to run.</div>`}</div>
-      <div class="st-foot">${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
-        <button class="linkbtn" data-act="studio-hand">Build steps by hand →</button></div>`;
+          ${ownCase(c) ? `<button class="st-del" data-act="studio-del" data-key="${esc(c.key)}" title="Delete this test case" ${S.local.running ? "disabled" : ""}>×</button>` : ""}</div>`;
+  const group = (title, l) => (l.length ? `<div class="st-g">${title}<i>${l.length}</i></div>${l.map(row).join("")}` : "");
+  const top = box.scrollTop;
+  box.innerHTML = hit.length ? group("Without Open Portal", hit.filter((c) => !isOpCase(c))) + group("Open Portal", hit.filter(isOpCase)) : `<div class="muted st-empty">${S.cases.length ? "No test case matches." : "No test cases yet."}</div>`;
+  box.scrollTop = top; $("#stCount").textContent = S.cases.length;
+  $("#stFoot").innerHTML = `${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
+        <button class="linkbtn" data-act="studio-hand">Build steps by hand →</button>`;
 }
 function studioGo(text) {
   text = (text || "").trim();
@@ -946,7 +967,7 @@ async function saveDraft() {
   if (key) ({ error } = await sb.from("test_cases").update(row).eq("key", key).eq("custom", true));
   else {
     key = "custom_" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 30) || "test") + "_" + Date.now().toString(36);
-    ({ error } = await sb.from("test_cases").insert({ key, ...row, custom: true, platform: S.phoneMode === "real" ? "real app" : "simulator", enabled: true, sort: 200 }));
+    ({ error } = await sb.from("test_cases").insert({ key, ...row, custom: true, platform: "both", enabled: true, sort: 200 }));
   }
   if (error) { b.err = "Couldn't save: " + error.message; return renderBuilder(); }
   Object.assign(b, { open: false, keepDraft: false }); renderBuilder();

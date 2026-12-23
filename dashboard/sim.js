@@ -251,13 +251,23 @@ export function driver(frame, { appVersion = "" } = {}) {
     return shown.length;
   }
   // open the first cart line's option page (app: category row -> option link; old screen: brand group -> Edit)
-  async function openCartLine() {
+  async function openCartLine(option) {
     if (!visible(one(".qa-ctiles"))) await cartTotals();
     if (one(".qa-ctiles")) {
-      await openCartTable();
-      await click(".qa-dtbl .qa-link"); await waitSheet(); return;
+      if (!option) { await openCartTable(); await click(".qa-dtbl .qa-link"); await waitSheet(); return; }
+      // the option is in one of the cart's categories: open them one by one until its row shows
+      for (let k = 0; k < 12; k++) { const h = all(".qa-ctile:not(.open) .qa-chead").find(visible); if (!h) break; h.click(); await sleep(250); }
+      const n = all(".qa-tbl td.lk").filter(visible).length;
+      for (let i = 0; i < Math.max(1, n); i++) {
+        const c = all(".qa-tbl td.lk").filter(visible)[i]; if (!c) break;
+        c.click(); await sleep(350);
+        const row = all(".qa-dtbl .qa-link").find((x) => x.innerText.trim().startsWith(option) || (x.getAttribute("onclick") || "").includes(`'${option}'`));
+        if (row) { row.click(); await waitSheet(); return; }
+        const b = one("#qaBack"); if (b) { b.click(); await sleep(300); } else await cartTotals();
+      }
+      throw new StepFailed(`${option} is not in the cart's lists`);
     }
-    await expandCartGroups(); await click("#screen [onclick^='openDetail(']"); await waitSheet();
+    await expandCartGroups(); await click(option ? `#screen [onclick^="openDetail('${option}"]` : "#screen [onclick^='openDetail(']"); await waitSheet();
   }
   async function removeFirstCartLine() {
     if (!visible(one(".qa-ctiles"))) await cartTotals();
@@ -736,6 +746,7 @@ export const BLOCKS = {
     options: int(1, 9999, 1, "options"), sizes: int(1, 6, 1, "sizes each"),
     pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   check_cart: { label: "Cart totals match what was booked", params: {} },
+  cart_edit: { label: "Edit sizes in the cart", params: { options: int(1, 200, 1, "options"), add: int(1, 99, 2, "more pcs of a size") } },
   remove: { label: "Remove options from the cart", params: {
     count: int(0, 9999, 1, "options (0 = all)"), brand: { type: "brandAny", default: "Any", label: "brand" } } },
   sync: { label: "Sync (the app saves only with SAVE → Submit)", params: {} },
@@ -858,6 +869,7 @@ export function blockSteps(b) {
     case "app_report": return [`App: ${b.name} report matches the cart`];
     case "add_retailer": return ["App: add a new Booking retailer (Add Retailers)"];
     case "multi_book": return [`Book ${pl(b.options, "option")} - ${b.brand} for all retailers (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")} each)`];
+    case "cart_edit": return [`Cart: open ${pl(b.options, "option")}, add ${b.add} pcs to a size, save`];
     case "multi_mix": return [`Book ${pl(b.options, "option")} - ${b.brand} for all retailers, each with its own sizes, pieces and offer months`];
     case "multi_check": return ["Every retailer's cart matches what was booked"];
     case "multi_confirm": return ["Save, sign and submit for all retailers", "Logout (all retailers), timed"];
@@ -979,6 +991,50 @@ export function retailerPlan(steps) {
 const liveNow = (x) => (x ? (x.listed ? x.quantity : 0) : null);
 // the retailer's catalogue as the server gives it
 export async function catalogueFor(code) { const j = await api("Product/GetProductsWithSizes?retailerCode=" + encodeURIComponent(code)); return j.Products || []; }
+// ---- QPS: what a scheme's level should be, from the server's scheme, the retailer's products and targets, and the cart ----
+// the app's own rules (QpsRepository + QpsBloc); used for the simulator and the Real app
+export async function liveSchemes() { const j = await api("product/getqps"); return j?.Response || []; }
+export function qpsWork(sch, products, inCart, targetFor) {
+  const code = String(sch.QPSCode); let qty = 0, val = 0, bq = 0, bv = 0; const seen = new Set(), groups = [];
+  for (const p of products) {
+    if (p.IsCore === true || !String(p.QPSCode || "").includes(code)) continue;
+    const n = inCart[p.Option] || 0; qty += n; val += n * (+p.MRP || 0);
+    const k = `${String(p.Brand).trim()}|${String(p.Category).trim()}`; if (seen.has(k)) continue; seen.add(k);
+    groups.push({ brand: String(p.Brand).trim(), category: String(p.Category).trim(), mrp: +p.MRP || 0 });
+    const t = targetFor(p.Brand, p.Category) || {};
+    bq += (+t.LYSalesQuantity || 0) > 0 ? +t.LYSalesQuantity : +t.TargetQuantity || 0;
+    bv += (+t.LYSalesValue || 0) > 0 ? +t.LYSalesValue : +t.TargetValue || 0;
+  }
+  const byQty = sch.Constraint === 1, cur = byQty ? qty : val, base = byQty ? bq : bv;
+  const slabs = (sch.Slabs || []).slice().sort((a, c) => (+a.ConstraintValue || 0) - (+c.ConstraintValue || 0));
+  let want = 0;
+  for (const sl of slabs) {
+    const req = +sl.ConstraintValue || 0, g = sl.Growth != null && sl.Growth !== "" ? parseFloat(sl.Growth) : null;
+    const ok = g == null || isNaN(g) || base <= 0 ? cur >= req : ((cur - base) / base) * 100 >= g && cur >= req;
+    if (ok) want++; else break;
+  }
+  const next = slabs[want];
+  const need = next ? Math.max(+next.ConstraintValue || 0, base > 0 && next.Growth != null && next.Growth !== "" ? base * (1 + parseFloat(next.Growth) / 100) : 0) : null;
+  return { code, name: sch.Name || code, byQty, cur, base, want, slabs, need, groups, curTxt: byQty ? `${cur} units` : `₹${cur.toFixed(2)}` };
+}
+// a scheme's card on the report against the rules: the problems as text, "" = right
+export function qpsProblem(s, shown, expectLevels) {
+  const out = [];
+  if (!shown) return `the report has no "${s.code}" card (it is on the server: ${s.name})`;
+  if (shown.total != null && shown.total !== s.slabs.length) out.push(`${s.code} card shows ${shown.total} level(s), Manage QPS has ${s.slabs.length}`);
+  if (shown.cur != null && Math.abs(shown.cur - s.cur) > 0.01) out.push(`${s.code}: report shows current ${s.byQty ? "quantity" : "value"} ${shown.cur}, the cart has ${s.curTxt} in this scheme`);
+  if (shown.levels !== s.want) out.push(`${s.code}: report says "${shown.status}" but with ${s.curTxt} booked (last year ${s.byQty ? s.base : "₹" + s.base}) ${pl(s.want, "level")} should be reached`);
+  if (expectLevels != null && expectLevels >= 0 && s.want !== expectLevels) out.push(`${s.code}: ${pl(s.want, "level")} reached with ${s.curTxt}, the test expected ${expectLevels}`);
+  return out.join(" · ");
+}
+export const qpsLine = (s, shown) => `${s.code} "${s.name}" (${s.byQty ? "Quantity" : "Value"}): ${s.curTxt} → "${shown?.status || "?"}" = ${s.want} of ${s.slabs.length}` +
+  (s.need != null ? ` · next needs ${s.byQty ? Math.ceil(s.need) + " units" : "₹" + s.need.toFixed(2)}` : "");
+// how to book the units still missing for the next level: 2 sizes x pieces (up to 999, Triple Digit) x sets (up to 10)
+export function qpsPlan(s, mrp) {
+  const gap = s.need - s.cur, units = Math.max(1, s.byQty ? Math.ceil(gap - 1e-9) : Math.ceil((gap - 1e-9) / (mrp || 1)));
+  const pcs = Math.min(999, Math.ceil(units / 2)), sets = Math.min(10, Math.ceil(units / (2 * pcs)));
+  return { units, pcs, sets, options: Math.ceil(units / (2 * pcs * sets)) };
+}
 // "Men" / "Women" / "Collection" -> this catalogue's own brand name (Collection = the biggest brand that is neither)
 export function brandIn(products, want) {
   const list = [...new Set(products.map((p) => p.Brand))].filter(Boolean), w = String(want || "").toLowerCase();
@@ -1095,7 +1151,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       ...(op ? { open_portal: true } : {}), ...(kept ? { expected_from_server: kept.qty } : {}) };
   };
   // a step that needs the app open, with no Log in before it, logs in inside its own row (as the real-app tests do)
-  const IN_APP = new Set(["empty_cart", "book", "check_cart", "remove", "sync", "confirm", "search", "filter", "app_report", "qps_check", "qps_reach", "rate", "rtb_config", "rtb_book", "app_edit_size", "add_retailer"]);
+  const IN_APP = new Set(["empty_cart", "book", "check_cart", "cart_edit", "remove", "sync", "confirm", "search", "filter", "app_report", "qps_check", "qps_reach", "rate", "rtb_config", "rtb_book", "app_edit_size", "add_retailer"]);
   { const runStep = step;
     step = (n, fn) => runStep(n, async () => {
       let pre = "";
@@ -1297,6 +1353,28 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     return { removed, ...(fewer ? { warning: true, note: fewer } : {}), ...(b.brand === "Any" ? {} : { brand: b.brand, [`${b.brand.toLowerCase()}_left`]: left }), qty: after.qty };
   }
 
+  // open options from the cart's list, give a size more pieces (the next free size, else the booked one) and save
+  async function cartEdit(b) {
+    if (!st.loggedIn) throw new StepFailed("log in first - the cart is edited in the app");
+    const before = await d.cartTotals(), opts = (W().activeCart?.() || []).map((c) => c.option).slice(0, b.options), said = []; let grew = 0;
+    if (!opts.length) throw new StepFailed("nothing in the cart to edit");
+    const lineOf = (o) => (W().activeCart?.() || []).find((c) => c.option === o), sum = (m) => Object.values(m || {}).reduce((a, v) => a + (+v || 0), 0);
+    for (const o of opts) {
+      const l0 = lineOf(o), was = W().itemQty(l0), sets = sum(l0.months) || 1;
+      await d.cartTotals(); await d.openCartLine(o);
+      const boxes = d.all(".qa-size input").filter((x) => !x.disabled), cur = boxes.map((x) => +x.value || 0);
+      if (cur.length) { const k = cur.findIndex((v) => !v), at = k >= 0 ? k : 0; cur[at] += b.add; await d.fillSizes(cur); }
+      else { const plus = d.all("[onclick^='bump('][onclick$=',1)']").filter(d.visible), x = plus[1] || plus[0]; if (!x) throw new StepFailed(`${o}: its sheet shows no sizes`); for (let k = 0; k < b.add; k++) { x.click(); await d.sleep(60); } }
+      await d.addToCart(); await d.sleep(300);
+      const now = W().itemQty(lineOf(o)), want = was + b.add * sets;
+      if (now !== want) throw new StepFailed(`${o}: ${was} pcs before, ${now} after the edit, expected ${want}`);
+      grew += now - was; said.push(`${o}: ${was} → ${now} pcs`);
+    }
+    const t = await syncState();
+    if (t.qty !== before.qty + grew) throw new StepFailed(`the cart shows ${t.qty} pcs after the edit, expected ${before.qty + grew}`);
+    return { edited: said.length, qty: t.qty, note: `${said.slice(0, 4).join(" · ")}${said.length > 4 ? ` · and ${said.length - 4} more` : ""} · cart ${before.qty} → ${t.qty} pcs` };
+  }
+
   async function search(b) {
     await d.openBrand(b.brand);
     const total = d.productCount(), list = d.optionsShown(), term = list[3] || list[0];
@@ -1417,31 +1495,8 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     return res?.Response || [];
   }
   // the scheme's products in this catalogue, its current quantity/value from the cart, last year's base from the target
-  // file, the levels reached and what the next level needs (QpsRepository + QpsBloc rules)
-  function qpsState(sch) {
-    const code = String(sch.QPSCode), Sx = simS(), inCart = {}; cartLines().forEach((c) => { inCart[c.option] = c.qty; });
-    let qty = 0, val = 0, bq = 0, bv = 0; const seen = new Set(), groups = [];
-    for (const p of Sx.products) {
-      if (p.IsCore === true || !String(p.QPSCode || "").includes(code)) continue;
-      const n = inCart[p.Option] || 0; qty += n; val += n * (+p.MRP || 0);
-      const k = `${String(p.Brand).trim()}|${String(p.Category).trim()}`; if (seen.has(k)) continue; seen.add(k);
-      groups.push({ brand: String(p.Brand).trim(), category: String(p.Category).trim(), mrp: +p.MRP || 0 });
-      const t = targetFor(p.Brand, p.Category) || {};
-      bq += (+t.LYSalesQuantity || 0) > 0 ? +t.LYSalesQuantity : +t.TargetQuantity || 0;
-      bv += (+t.LYSalesValue || 0) > 0 ? +t.LYSalesValue : +t.TargetValue || 0;
-    }
-    const byQty = sch.Constraint === 1, cur = byQty ? qty : val, base = byQty ? bq : bv;
-    const slabs = (sch.Slabs || []).slice().sort((a, c) => (+a.ConstraintValue || 0) - (+c.ConstraintValue || 0));
-    let want = 0;
-    for (const sl of slabs) {
-      const req = +sl.ConstraintValue || 0, g = sl.Growth != null && sl.Growth !== "" ? parseFloat(sl.Growth) : null;
-      const ok = g == null || isNaN(g) || base <= 0 ? cur >= req : ((cur - base) / base) * 100 >= g && cur >= req;
-      if (ok) want++; else break;
-    }
-    const next = slabs[want];
-    const need = next ? Math.max(+next.ConstraintValue || 0, base > 0 && next.Growth != null && next.Growth !== "" ? base * (1 + parseFloat(next.Growth) / 100) : 0) : null;
-    return { code, name: sch.Name || code, byQty, cur, base, want, slabs, need, groups, curTxt: byQty ? `${cur} units` : `₹${cur.toFixed(2)}` };
-  }
+  // file, the levels reached and what the next level needs
+  function qpsState(sch) { const inCart = {}; cartLines().forEach((c) => { inCart[c.option] = c.qty; }); return qpsWork(sch, simS().products, inCart, targetFor); }
   function readQpsCard(code) {
     const card = d.one(`.qr-qps[data-qps="${code}"]`);
     if (!card) return null;
@@ -1453,17 +1508,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
     return { name: card.querySelector(".qr-qname")?.innerText.trim() || code, status, total, levels, cur: num(body.match(/Current (?:Quantity|Value):\s*([\d.,]+)/)?.[1]) };
   }
   // one scheme on the open QPS report against the live server scheme: problems as text, "" = right
-  function qpsCompare(sch, shown, expectLevels) {
-    const s = qpsState(sch), out = [];
-    if (!shown) return { s, problem: `the report has no "${s.code}" card (it is on the server: ${s.name})` };
-    if (shown.total !== s.slabs.length) out.push(`${s.code} card shows ${shown.total} level(s), Manage QPS has ${s.slabs.length}`);
-    if (shown.cur != null && Math.abs(shown.cur - s.cur) > 0.01) out.push(`${s.code}: report shows current ${s.byQty ? "quantity" : "value"} ${shown.cur}, the cart has ${s.curTxt} in this scheme`);
-    if (shown.levels !== s.want) out.push(`${s.code}: report says "${shown.status}" but with ${s.curTxt} booked (last year ${s.byQty ? s.base : "₹" + s.base}) ${pl(s.want, "level")} should be reached`);
-    if (expectLevels != null && expectLevels >= 0 && s.want !== expectLevels) out.push(`${s.code}: ${pl(s.want, "level")} reached with ${s.curTxt}, the test expected ${expectLevels}`);
-    return { s, problem: out.join(" · ") };
-  }
-  const qpsLine = (s, shown) => `${s.code} "${s.name}" (${s.byQty ? "Quantity" : "Value"}): ${s.curTxt} → "${shown?.status || "?"}" = ${s.want} of ${s.slabs.length}` +
-    (s.need != null ? ` · next needs ${s.byQty ? Math.ceil(s.need) + " units" : "₹" + s.need.toFixed(2)}` : "");
+  function qpsCompare(sch, shown, expectLevels) { const s = qpsState(sch); return { s, problem: qpsProblem(s, shown, expectLevels) }; }
 
   async function qpsCheck(b) {
     const code = String(b.scheme || "").trim();
@@ -1497,12 +1542,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       if (s0.need == null) { notes.push(`${s0.code}: already completed (${s0.want} of ${s0.slabs.length})`); continue; }
       const g = s0.groups[0], start = s0.want; let booked = 0, rounds = 0;
       while (s0.need != null && rounds++ < 12) {
-        const gap = s0.need - s0.cur;
-        const units = Math.max(1, s0.byQty ? Math.ceil(gap - 1e-9) : Math.ceil((gap - 1e-9) / (g.mrp || 1)));
-        // per option: 2 sizes × pcs × sets (pcs up to 999 = Triple Digit, sets up to 10)
-        const pcs = Math.min(999, Math.ceil(units / 2));
-        const sets = Math.min(10, Math.ceil(units / (2 * pcs)));
-        const opts = Math.ceil(units / (2 * pcs * sets));
+        const { units, pcs, sets, options: opts } = qpsPlan(s0, g.mrp);
         await book({ brand: g.brand, category: g.category, options: opts, sizes: 2, pcs, sets });
         booked += opts * 2 * pcs * sets;
         const s1 = qpsState(sch);
@@ -1823,6 +1863,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
         // after a submit the order is confirmed: a later login starts from whatever the server gives back
         st.kept = null; st.loggedIn = false; st.lastQty = t.qty; st.expected = 0; st.lines = 0; st.rtbSyncedAt = Date.now() - 5000; return r;
       }); break;
+      case "cart_edit": await step(name, () => cartEdit(b)); break;
       case "search": await step(name, () => search(b)); break;
       case "filter": await step(name, () => filter(b)); break;
       case "wait": await step(name, async () => { await d.sleep(b.seconds * 1000); return `${b.seconds}s`; }); break;

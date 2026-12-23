@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveSchemes, qpsWork, qpsProblem, qpsLine, qpsPlan, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 import { readExport, dashboardExcel, compare, compareGrades, listDiff, total, lineCount, toBase64, XLSX_TYPE } from "./cart-export.js";
@@ -909,7 +909,7 @@ export function realDriver(frame) {
 
 // the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
 export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
-  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check"]);
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check"]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
@@ -1014,6 +1014,107 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     return { brand: r.brand, booked: got, pcs, options: r.out.map((x) => x.code), ...(w.length ? { warning: true } : {}),
       note: `${r.brand}: ${got} option(s), ${pcs} pcs · sizes ${sizes.join(", ")} · offer months ${months.join(", ")}` + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
   }
+  // ---- QPS, Growth % and WSP: the app's own report screens against the server's schemes, targets and prices and the cart ----
+  const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+  const numIn = (x) => { const v = parseFloat(String(x ?? "").replace(/[₹,%\s]/g, "")); return isNaN(v) ? null : v; };
+  // the targets the app got at login; without them, the rows this test uploaded itself
+  const targets = () => { const t = d.loginInfo?.()?.targets; return t && t.length ? t : st.targets || []; };
+  const targetFor = (brand, cat) => targets().find((t) => same(t.Brand, brand) && same(t.Category, cat)) || null;
+  // the cart option by option: as typed in this test, or - with an earlier order in it - as the app's own cart lists say
+  async function cartNow() {
+    if (!st.catalogue || st.catalogue.code !== who.code) st.catalogue = { code: who.code, list: await catalogueFor(who.code) };
+    const products = st.catalogue.list, by = new Map(products.map((p) => [p.Option, p])), typed = st.walk?.typed || {}, sum = Object.values(typed).reduce((a, n) => a + n, 0);
+    let rows = Object.entries(typed).map(([code, qty]) => ({ code, qty })); if (sum !== st.expected) { rows = await d.cartOptionQtys(); await d.toTabs(); }
+    const lines = rows.map((r) => ({ option: r.code, qty: r.qty, p: by.get(r.code) })).filter((r) => r.p && r.p.IsCore !== true && r.qty > 0);
+    return { products, lines, inCart: Object.fromEntries(lines.map((l) => [l.option, l.qty])) };
+  }
+  // the scheme's card: the app lists the schemes in the server's order and shows their names
+  const cardOf = (all, cards, sch) => { const i = all.indexOf(sch), name = sch.Name || sch.QPSCode; return cards[i] && same(cards[i].name, name) ? cards[i] : cards.find((c) => same(c.name, name)) || null; };
+  async function qpsCards() { await d.openReport(d.reportName("QPS"), "QPS"); const c = await d.qpsReport(); await d.toTabs(); return c; }
+  async function qpsList(b) {
+    const code = String(b.scheme || "").trim(), all = await liveSchemes(), list = code ? all.filter((r) => String(r.QPSCode) === code) : all;
+    if (code && !list.length) throw new StepFailed(`Manage QPS has no scheme "${code}" now (it has: ${all.map((r) => r.QPSCode).join(", ") || "none"}) - schemes change in the portal; leave the code empty to check every scheme`);
+    if (!list.length) throw new StepFailed("Manage QPS has no scheme on this portal - add one in Config > Manage QPS");
+    return { code, all, list };
+  }
+  async function qpsCheck(b) {
+    const { code, all, list } = await qpsList(b), c = await cartNow(), cards = await qpsCards(), lines = [], bad = [];
+    for (const sch of list) { const s = qpsWork(sch, c.products, c.inCart, targetFor), shown = cardOf(all, cards, sch), p = qpsProblem(s, shown, code ? b.levels : null); lines.push(qpsLine(s, shown)); if (p) bad.push(p); }
+    if (cards.length !== all.length) bad.push(`the report shows ${cards.length} scheme(s), Manage QPS has ${all.length}`);
+    if (bad.length) throw new StepFailed(bad.join(" | "));
+    return { report: "QPS Report", schemes: list.map((r) => r.QPSCode), note: lines.join(" · ") };
+  }
+  // book enough of each scheme's products to unlock every level, one level at a time, and look at the report after each
+  async function qpsReach(b) {
+    const { all, list } = await qpsList(b), notes = [], bad = [], warn = [];
+    for (const sch of list) {
+      const now = async () => { const c = await cartNow(); return qpsWork(sch, c.products, c.inCart, targetFor); };
+      let s0 = await now();
+      if (!s0.groups.length) { warn.push(`${s0.code} "${s0.name}": no product carries this QPS code, so it can't be unlocked by booking`); continue; }
+      if (s0.need == null) { notes.push(`${s0.code}: already completed (${s0.want} of ${s0.slabs.length})`); continue; }
+      const g = s0.groups[0], start = s0.want; let booked = 0, rounds = 0;
+      while (s0.need != null && rounds++ < 12) {
+        const p = qpsPlan(s0, g.mrp), r = await book({ brand: g.brand, category: g.category, options: p.options, sizes: 2, pcs: p.pcs, sets: p.sets }); booked += r.pcs || 0;
+        const s1 = await now(), shown = cardOf(all, await qpsCards(), sch), why = qpsProblem(s1, shown, null);
+        if (why) { bad.push(why); break; }
+        if (s1.want <= s0.want) { bad.push(`${s0.code}: booked ${r.pcs} pcs for level ${s0.want + 1}, still ${s1.want} level(s) - it needs ${s0.byQty ? Math.ceil(s0.need) : "₹" + s0.need.toFixed(2)}, have ${s1.curTxt}`); break; }
+        s0 = s1;
+      }
+      notes.push(`${s0.code} "${s0.name}": ${start} → ${s0.want} of ${s0.slabs.length} level(s) with ${s0.curTxt} of ${g.category} (${booked} pcs booked)` + (s0.need == null ? " · completed" : ""));
+    }
+    if (bad.length) throw new StepFailed(bad.join(" | "));
+    return { ...(warn.length ? { warning: true } : {}), note: notes.join(" · ") + (warn.length ? " · ⚠ " + warn.join(" · ") : "") };
+  }
+  async function growthCheck(b) {
+    const c = await cartNow(), brand = brandIn(c.products, b.brand), cat = String(b.category || "").trim(), byBrand = d.loginInfo?.()?.targetAt === "Brand";
+    const label = await d.openReport(d.reportName("Target vs Booking"), "Target vs Booking"), G = await d.reportGroups(); await d.toTabs();
+    // with "Show Target at" = Brand the app has one row per brand and takes the targets of the brand's first category only
+    const t = byBrand ? targets().find((x) => same(x.Brand, brand)) : targetFor(brand, cat), what = byBrand ? brand : `${brand} / ${cat}`;
+    if (!t) throw new StepFailed(`the target file has no ${what} row for this retailer - Growth % needs last year's sales there`);
+    const g = G.find((x) => same(x.name, brand)) || G.find((x) => x.rows.some((r) => same(r.cells[0], byBrand ? brand : cat))), row = g?.rows.find((r) => same(r.cells[0], byBrand ? brand : cat));
+    if (!row) throw new StepFailed(`${label} has no ${what} row (rows only show for categories with a target; it has ${G.map((x) => `${x.name}: ${x.rows.map((r) => r.name).join(", ")}`).join(" | ").slice(0, 160)})`);
+    const at = (name) => { const i = g.head.findIndex((h) => h.trim().toLowerCase().startsWith(name)); return i >= 0 ? row.cells[i] : undefined; };
+    const mine = c.lines.filter((l) => same(l.p.Brand, brand) && (byBrand || same(l.p.Category, cat))), qty = mine.reduce((a, l) => a + l.qty, 0), amt = mine.reduce((a, l) => a + l.qty * (+l.p.MRP || 0), 0);
+    const ly = +t.LYSalesValue || 0, want = ly ? (((amt - ly) / ly) * 100).toFixed(2) : "-", shown = at("growth");
+    if (shown === undefined) throw new StepFailed(`${label} has no Growth % column (it only shows when last year's sales value isn't 0; columns: ${g.head.join(", ")})`);
+    if (at("qty") !== undefined && numIn(at("qty")) !== qty) throw new StepFailed(`${what}: the report shows ${at("qty")} pcs, the cart has ${qty}`);
+    if (at("amount") !== undefined && Math.abs((numIn(at("amount")) ?? -1) - amt) > 0.5) throw new StepFailed(`${what}: the report shows amount ${at("amount")}, the cart is worth ₹${amt} at MRP`);
+    if (at("ly value") !== undefined && Math.abs((numIn(at("ly value")) ?? -1) - ly) > 0.5) throw new StepFailed(`${what}: the report shows last year ${at("ly value")}, the target file has ₹${ly}`);
+    if (String(shown) !== want && Math.abs((numIn(shown) ?? 1e9) - (numIn(want) ?? -1e9)) > 0.005) throw new StepFailed(`${what}: Growth % shows ${shown}, should be ${want} ((₹${amt} − ₹${ly}) ÷ ₹${ly} × 100)`);
+    const exp = String(b.expect ?? "").trim();
+    if (exp && !byBrand && !/work/i.test(exp) && Math.abs((numIn(shown) ?? 1e9) - (numIn(exp) ?? -1e9)) > 0.005) throw new StepFailed(`${what}: Growth % shows ${shown}, the test expected ${exp}`);
+    return { report: label, brand, category: cat, qty, amount: amt, last_year: ly, growth: shown, note: `${what}: ${qty} pcs = ₹${amt} at MRP vs last year ₹${ly} → Growth ${shown}% = (${amt} − ${ly}) ÷ ${ly} × 100` };
+  }
+  async function wspCheck(b) {
+    const pct = st.slotPending ? 0 : +b.pct || 0, c = await cartNow(); if (!c.lines.length) throw new StepFailed("nothing booked - the WSP report needs a cart");
+    const label = await d.openReport(d.reportName("WSP"), "WSP"), G = await d.reportGroups(); await d.toTabs();
+    const want = {}, bad = [], seen = []; let value = 0;                             // brand | category | MRP -> pieces, WSP
+    for (const l of c.lines) (want[`${String(l.p.Brand).trim()}|${String(l.p.Category).trim()}|${Math.trunc(+l.p.MRP || 0)}`.toLowerCase()] ||= { qty: 0, wsp: +l.p.WSP || 0, mrp: +l.p.MRP || 0, name: `${String(l.p.Brand).trim()} / ${String(l.p.Category).trim()}` }).qty += l.qty;
+    for (const g of G) {
+      const wi = g.head.findIndex((h) => /^WSP/i.test(h.trim())), qi = g.head.findIndex((h) => /^Qty/i.test(h.trim())); if (wi < 1) throw new StepFailed(`${label} has no WSP column (columns: ${g.head.join(", ")})`);
+      for (const r of g.rows) {
+        const k = `${g.name}|${r.cells[0]}|${Math.trunc(numIn(r.cells[wi - 1]) || 0)}`.trim().toLowerCase(), x = want[k], w = numIn(r.cells[wi]), n = numIn(r.cells[qi]);
+        if (!x) { if (n) bad.push(`${k.replace(/\|/g, " / ")} shows ${n} pcs but nothing like it is in the cart`); continue; }
+        seen.push(k); value += x.qty * x.wsp;
+        if (n !== x.qty) bad.push(`${x.name}: ${n} pcs shown, the cart has ${x.qty}`);
+        if (Math.abs((w ?? -1) - x.wsp) > 0.005) bad.push(`${x.name}: WSP ${r.cells[wi]} shown, the server's price for this retailer is ${x.wsp}`);
+        if (pct > 0 && Math.abs((w ?? -1) - x.mrp * pct / 100) > 0.011) bad.push(`${x.name}: WSP ${w} is ${(w / x.mrp * 100).toFixed(1)}% of MRP ${x.mrp}, the test expected ${pct}%`);
+      }
+    }
+    const missing = Object.keys(want).filter((k) => !seen.includes(k)); if (missing.length) bad.push(`not in the report: ${missing.map((k) => `${want[k].name} MRP ${want[k].mrp}`).join(", ")}`);
+    if (pct > 0 && Object.values(want).some((x) => !(x.wsp > 0))) bad.push("WSP is 0 - this retailer's Country has no C1-C10 price in the product master");
+    if (bad.length) throw new StepFailed(bad.slice(0, 3).join("; "));
+    return { report: label, rows: seen.length, wsp_value: Math.round(value * 100) / 100, note: Object.values(want).slice(0, 3).map((x) => `${x.name} MRP ${x.mrp} → WSP ${x.wsp} (${(x.wsp / x.mrp * 100).toFixed(1)}%) × ${x.qty}`).join(" · ") + ` · total WSP value ₹${value.toFixed(2)}` };
+  }
+  // open options from the cart's list, one size gets more pieces
+  async function cartEdit(b) {
+    const before = await d.cartTotals({ expect: st.expected }), out = await d.cartEdit(b.options, b.add, say); if (!out.length) throw new StepFailed("nothing in the cart to edit");
+    const grew = out.reduce((a, x) => a + x.now - x.was, 0); st.expected = before.qty + grew; st.edited = (st.edited || 0) + grew;
+    for (const x of out) { if (st.walk.typed?.[x.code] != null) st.walk.typed[x.code] = x.now; if (st.mix) delete st.mix[x.code]; }
+    const t = await d.cartTotals({ expect: st.expected }); if (t.qty !== st.expected) throw new StepFailed(`the cart shows ${t.qty} pcs after the edit, expected ${st.expected} (${before.qty} before)`);
+    return { edited: out.length, qty: t.qty, note: `${out.slice(0, 4).map((x) => `${x.code}: ${x.was} → ${x.now} pcs`).join(" · ")}${out.length > 4 ? ` · and ${out.length - 4} more` : ""} · cart ${before.qty} → ${t.qty} pcs` };
+  }
+
   // ---- several retailers in one app: add them (menu > Add Retailers), book for all in the shared sheet ----
   async function addOne(b) {
     if (!byId()) throw new StepFailed("Add Retailers needs the current web build of the app");
@@ -1333,7 +1434,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
-  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "export_cart", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm"]);
+  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "export_cart", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     stepNo = steps.indexOf(b);
@@ -1342,6 +1443,11 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
       case "book_mix": await step(name, () => bookMix(b)); break;
+      case "cart_edit": await step(name, () => cartEdit(b)); break;
+      case "qps_check": await step(name, () => qpsCheck(b)); break;
+      case "qps_reach": await step(name, () => qpsReach(b)); break;
+      case "growth_check": await step(name, () => growthCheck(b)); break;
+      case "wsp_check": await step(name, () => wspCheck(b)); break;
       case "add_retailer": await step(name, () => addOne(b)); break;
       case "multi_book": await step(name, () => multiBook(b, false)); break;
       case "multi_mix": await step(name, () => multiBook(b, true)); break;
@@ -1526,7 +1632,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       }); break;
       case "report": await step(name, () => portalReport(b, who.code, env)); break;
       case "set_last_year": await step(name, () => portalLastYear(b, who.code, st.loggedIn)); break;
-      case "set_wsp_slot": await step(name, () => portalWspSlot(b, who.code, st.loggedIn)); break;
+      case "set_wsp_slot": await step(name, async () => { const r = await portalWspSlot(b, who.code, st.loggedIn); st.slotPending = !!r.pending; st.catalogue = null; return r; }); break;
       case "search": await step(name, () => d.searchBrand(b.brand)); break;
       case "filter": await step(name, () => d.filterBrand(b.brand)); break;
       case "live_orders": await step(name, async () => {

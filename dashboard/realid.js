@@ -164,8 +164,24 @@ export function idDriver(frame, old) {
   }
   // on a login page that was started a few minutes ago at most
   const ready = () => { try { return byId() && Date.now() - (frame.__loadedAt || 0) < 600000 && loginPage(read()); } catch { return false; } };
+  // the server's answer to the app's login - targets (last year's sales) and settings - kept as the app gets it
+  function watchLogin() {
+    const w = Win(); if (!w || w.__qLoginWatch) return; w.__qLoginWatch = true;
+    const mine = (u) => /\/Login\/Login(_2)?(\?|$)/i.test(String(u || "")), keep = (t) => { try { const j = JSON.parse(t); if (j && (j.Targets || j.Config)) w.__qlogin = { targets: j.Targets || [], targetAt: j.Config?.ShowTargetReportAt || "", at: Date.now() }; } catch { /* not that answer */ } };
+    const P = w.XMLHttpRequest.prototype, open = P.open, send = P.send;
+    P.open = function (m, u) { this.__qurl = u; return open.apply(this, arguments); };
+    P.send = function () {
+      if (mine(this.__qurl)) this.addEventListener("load", () => { try {
+        const r = this.response; if (typeof r === "string") keep(r); else if (r && r.byteLength != null) keep(new TextDecoder().decode(r)); else if (r && r.text) r.text().then(keep); else if (r) keep(JSON.stringify(r));
+      } catch { /* read elsewhere */ } });
+      return send.apply(this, arguments);
+    };
+    const f = w.fetch; if (f) w.fetch = function (i) { const p = f.apply(this, arguments); if (mine(i?.url || i)) p.then((r) => r.clone().text().then(keep)).catch(() => {}); return p; };
+  }
+  const loginInfo = () => { try { return Win().__qlogin || null; } catch { return null; } };
   async function login(code, pw) {
     if (!byId()) return old.login(code, pw);
+    watchLogin(); try { Win().__qlogin = null; } catch { /* */ }
     if (!loginPage(read())) await load();
     const boxes = (s) => { const l = s.inputs().sort((a, b) => a.y - b.y); return { code: l.find((n) => /code/i.test(n.label)) || l[0], pass: l.find((n) => /password/i.test(n.label)) || l[1] }; };
     await until((s) => { const b = boxes(s); return b.code && b.pass; }, 30000, "the login form");
@@ -1091,7 +1107,7 @@ export function idDriver(frame, old) {
     const out = []; let s = read();
     const L = s.lists.filter((l) => !l.grid && l.count > 0).sort((a, b) => b.count - a.count)[0];
     const add = (t, name, item) => { const cQ = t.head.findIndex((h) => /^(Total )?(Qty|Quantity)$/i.test(h)), cO = t.head.findIndex((h) => /^(Options?|PC9)$/i.test(h));
-      const rows = t.rows.map((r, k) => ({ k, name: r.cells[0] || "", options: cO >= 0 ? num(r.cells[cO]) : null, qty: cQ >= 0 ? num(r.cells[cQ]) : null })).filter((r) => r.k > 0 && r.name && !/^Total\s*:?$/i.test(r.name));
+      const rows = t.rows.map((r, k) => ({ k, cells: r.cells.map((c) => String(c ?? "").trim()), name: r.cells[0] || "", options: cO >= 0 ? num(r.cells[cO]) : null, qty: cQ >= 0 ? num(r.cells[cQ]) : null })).filter((r) => r.k > 0 && r.name && !/^Total\s*:?$/i.test(r.name));
       out.push({ name, item, head: t.head, rows, qty: cQ >= 0 ? rows.reduce((a, r) => a + r.qty, 0) : null }); };
     if (!L || !s.nodes.some((n) => n.list === L.i)) { for (const t of s.tables()) add(t, "", null); return out; }
     for (let i = 0; i < L.count; i++) {
@@ -1103,6 +1119,59 @@ export function idDriver(frame, old) {
     }
     return out;
   }
+  // ---------- QPS report: one card per scheme in the server's order; opened, it shows the current quantity or value ----------
+  async function qpsReport() {
+    const L = () => read().lists.find((l) => !l.grid && l.count > 0) || null, STATE = /(\d+) milestones? completed, (\d+) left|Scheme completed|Scheme not unlocked/i;
+    const up = await soon((s) => (s.has(STATE) ? "ok" : s.dialog() && !PROGRESS.test(s.dialog().text) ? s.dialog().text : s.text(/failed|error|exception/i)?.label || null), 45000);
+    if (up !== "ok") throw new StepFailed(up ? `the QPS report says: ${short(up, 160)}` : `the QPS report shows no scheme (screen: ${read().brief()})`);
+    await rest(800);
+    const out = [], n = L().count;
+    for (let i = 0; i < n; i++) {
+      const it = () => read().item(L().i, i), head = () => it().filter((x) => x.kind === "button" && STATE.test(x.label)).sort((a, b) => a.w * a.h - b.w * b.h)[0] || null;
+      if (!it().some((x) => x.kind === "text" && STATE.test(x.label))) { q().showItem(L().i, i); await soon(() => it().some((x) => x.kind === "text" && STATE.test(x.label)), 4000); await rest(300); }
+      const T = it().filter((x) => x.kind === "text"), st = T.find((x) => STATE.test(x.label)); if (!st) { out.push({ i, name: "", status: "", levels: null, total: null, cur: null }); continue; }
+      const name = (T.filter((x) => x !== st && x.y < st.y + 2 && /[A-Za-z0-9]/.test(x.label)).sort((a, b) => b.y - a.y)[0] || {}).label || "", m = st.label.match(STATE);
+      const CUR = /^Current (Quantity|Value)\s*:/i, opened = () => it().find((x) => x.kind === "text" && CUR.test(x.label)) || null;
+      if (!opened()) { const h = head(); if (h) { press(h.id); await soon(() => !!opened(), 4000); } }
+      const c = opened(), cur = c ? parseFloat(c.label.replace(CUR, "").replace(/[₹,\s]/g, "")) : null;
+      // the levels stand in a list of their own inside the opened card
+      const s = read(), inner = c ? s.nodes.filter((x) => x.list != null && x.list !== L().i && x.y > c.y).sort((a, b) => a.y - b.y)[0] : null;
+      const total = m[1] ? +m[1] + +m[2] : inner ? s.lists.find((l) => l.i === inner.list)?.count ?? null : null;
+      out.push({ i, name: name.trim(), status: st.label.trim(), total, levels: m[1] ? +m[1] : /not unlocked/i.test(st.label) ? 0 : total, cur, by: c ? c.label.match(CUR)[1] : "" });
+      if (c) { const h = head(); if (h) { press(h.id); await soon(() => !opened(), 2500); } }        // closed again: the next card moves up
+    }
+    return out;
+  }
+
+  // ---------- the cart's own list: open an option, give a size more pieces, save ----------
+  async function cartEdit(count, add, progress) {
+    if (!byId()) throw new StepFailed("editing sizes in the cart needs the current web build of the app");
+    await goTab(4); const cats = (await cartBrands()).flatMap((b) => b.rows).filter((r) => r.options > 0), out = [];
+    for (const c of cats) {
+      if (out.length >= count) break;
+      await goTab(4); await openCategory(c);
+      const codes = listRows(read()).map((r) => r.code);
+      for (const code of codes) {
+        if (out.length >= count) break;
+        if (listCount(read()) == null) { await toTabs(); await goTab(4); await openCategory(c); }
+        await act((s) => listRows(s).find((r) => r.code === code)?.open || null, (s) => !!sheetOf(s) || s.has(/Options \(Tap to book\)/), `open ${code}`, { tries: 3 });
+        await sheetReady(code);
+        const part = (x) => (x?.perMonth ? x.sections[0] : x), sh = sheetOf(read()), p = part(sh), box = p.boxes.filter((b) => b.enabled);
+        if (!box.length) throw new StepFailed(`${code}: its sheet shows no size to edit`);
+        const free = box.findIndex((b) => !(+b.value > 0)), at = free >= 0 ? free : 0, was = p.total ?? 0, sets = sh.perMonth ? 1 : sh.months.reduce((a, m) => a + (m.value || 0), 0) || 1;
+        const v = (+box[at].value || 0) + add, len = String(v).length;
+        if (box[at].max != null && box[at].max < len) { const b = read().btn(len === 2 ? /^Double Digit$/i : /^Triple Digit$/i); if (b) { press(b.id); await rest(600); } }
+        for (let k = 0; k < 4; k++) { const b = part(sheetOf(read())).boxes.filter((x) => x.enabled)[at]; if (String(b.value) === String(v)) break; q().setText(b.id, String(v)); await rest(300); }
+        const want = was + add * sets; if (!(await soon((s) => part(sheetOf(s))?.total === want, 3000))) throw new StepFailed(`${code}: the sheet's Total shows ${part(sheetOf(read()))?.total}, not ${want} after +${add} in a size`);
+        const r = await pressAdd((x) => (x.perMonth ? x.sections[0]?.add : x.adds[0])); if (!r.closed) throw new StepFailed(`${code}: ${r.said ? `the app said: ${short(r.said, 90)}` : "the edited sheet could not be saved"}`);
+        out.push({ code, was, now: want }); if (progress) progress(`edited ${out.length} of ${count}`);
+        await rest(600);
+      }
+      await toTabs();
+    }
+    return out;
+  }
+
   // Size Wise report: open a size, tick options, Edit Size, new value, Save Changes. The report's own numbers before and after
   // say how many pieces the edit moved.
   async function sizeEdit(kind, size, options, value, progress) {
@@ -1151,5 +1220,5 @@ export function idDriver(frame, old) {
   }
 
   return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
-    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, qpsReport, cartEdit, loginInfo, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }
