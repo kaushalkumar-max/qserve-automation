@@ -49,7 +49,11 @@ module.exports = async (req, res) => {
     await go("/Account/Login");
     const l = await go("/Account/EmailLogin", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ Email: user, Password: pass }) });
     if (!(await l.json().catch(() => null))?.success) throw new Error("Portal admin login failed");
-    const read = async () => formFields(await (await go(PAGE)).text());
+    const read = async () => {
+      const r = await go(PAGE), html = await r.text();
+      if (r.status !== 200 || !/ClientConfigOptions/i.test(html)) throw new Error(`the portal does not show the Client Config page to the dashboard's admin login (answer ${r.status}${r.headers.get("location") ? " to " + r.headers.get("location").split("?")[0] : ""}, page "${(html.match(/<title>([\s\S]*?)<\/title>/i) || ["", ""])[1].trim().slice(0, 60)}")`);
+      return formFields(html);
+    };
     let was = await read();
     const all = (f) => Object.fromEntries(Object.entries(SETTINGS).map(([k, s]) => [k, isOn(f, s.field)]));
     if (req.method !== "POST") { go("/Account/Logout").catch(() => {}); return res.status(200).json({ portal, settings: all(was), fields: was.length }); }
