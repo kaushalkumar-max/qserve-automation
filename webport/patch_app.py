@@ -92,11 +92,18 @@ report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks
 n_qr = 0
 CHECK = re.compile(r"(\w+)\(\)\.retailerCode\.isNotEmpty\s*&&\s*\1\(\)\.(?:retailerPassword|password)\.isNotEmpty")
 FORCE = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return true; })() /* web test build: no QR screen, debug only */'
+# a tradeshow test closes the app and opens it again: with a phone that keeps its data (window.qDisk) and a retailer still
+# logged in, or an order just submitted, the app goes on by its own rules (home / "submitted" page), as on a phone
+KEEP = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return !(qtest_keep.qtestKept() && (RetailerDatabase().getCurrentRetailer() != null || (QVenueHelper.prefs.getBool(Const.afterConfirmation) ?? false))); })() /* web test build: no QR screen, debug only */'
 for f in dart_files():
     s = open(f, errors="ignore").read()
     if "class DeepLinkHandler" in s or not CHECK.search(s):
         continue
-    s2, n = CHECK.subn(FORCE, s, count=1)
+    own_rules = all(x in s for x in ("RetailerDatabase()", "QVenueHelper.prefs", "Const.afterConfirmation"))
+    s2, n = CHECK.subn(KEEP if own_rules else FORCE, s, count=1)
+    if own_rules:
+        _p = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
+        s2 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_p}/qtest_bridge.dart' as qtest_keep;\n", s2, count=1)
     if not re.search(r"import [^;]*api_list\.dart", s2):
         defs = [g for g in dart_files()
                 if re.search(r"class\s+ApiList\b", open(g, errors="ignore").read())]
@@ -106,7 +113,7 @@ for f in dart_files():
             s2 = re.sub(r"^(import [^\n]*;\n)", "\\1import 'package:%s/%s';\n" % (pkg, rel), s2, count=1, flags=re.M)
     open(f, "w").write(s2)
     n_qr += 1
-    report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login")
+    report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login" + (" - unless the dashboard's phone still has a login (tradeshow tests)" if own_rules else ""))
 if not n_qr:
     report.append("QR screen: start-up check NOT found - QR screen still shown")
     # excerpt for the encrypted report only (PATCH_DIAG), never printed to the public log

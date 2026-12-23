@@ -548,6 +548,15 @@ bool _ownFlag(String name) {
   }
 }
 
+/// true when the dashboard keeps this phone's data (a tradeshow test): the app is then opened by its own rules
+bool qtestKept() {
+  try {
+    return globalContext['qDisk'] != null;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// true while the dashboard has switched this phone's internet off: the app's own online check then says "offline",
 /// exactly as on a phone (it looks every 10 seconds, and at once when the wifi goes off or on)
 bool qtestOffline() => _ownFlag('__qOffline');
