@@ -307,7 +307,13 @@ export function tradeshow(o) {
       if (c1.qty !== c0.qty + packs) throw new StepFailed(`App bug: the cart shows ${c1.qty} packs, ${c0.qty} + ${packs} were booked`);
       if (!n1 || n1.pcs !== was + picked) throw new StepFailed(`App bug: the cart's Net Qty shows ${n1 ? n1.pcs : "nothing"}, the sheets showed ${was + picked} pcs`);
       T.pieces = n1.pcs;
-      return { qty: c1.qty, ...(typeof early === "number" ? { warning: true } : {}), note: `${out.map((x) => `${x.code}: ${x.pcs} packs = ${x.pieces} pcs (packs of ${x.size.join(" and ")}${x.months > 1 ? `, ${x.months} months` : ""})`).join(" · ")} · cart ${c1.qty} packs = ${n1.pcs} pcs` + (typeof early === "number" ? ' · ⚠ App bug: "Save" at the month shows no reaction while a size was never filled - every size needs a number, also 0' : "") };
+      // the app's reports have the same two columns
+      let rep = ""; try {
+        await d.openReport(d.reportName("Brand"), "Brand"); const g = await d.reportGroups(), n = (x) => +String(x || "0").replace(/[^\d]/g, "") || 0, sum = (re) => g.reduce((a, t) => { const c = t.head.findIndex((h) => re.test(h)); return a + (c < 0 ? 0 : t.rows.reduce((z, r) => z + n(r.cells[c]), 0)); }, 0), q = sum(/^(Total )?(Qty|Quantity)$/i), nq = sum(/^Net Qty$/i);
+        if (q !== c1.qty || nq !== n1.pcs) throw new StepFailed(`App bug: the Brand report shows ${q} packs = ${nq} pcs, the cart ${c1.qty} packs = ${n1.pcs} pcs`); rep = " = Brand report";
+      } catch (e) { if (!e.nothere) throw e; }
+      await d.toTabs();
+      return { qty: c1.qty, ...(typeof early === "number" ? { warning: true } : {}), note: `${out.map((x) => `${x.code}: ${x.pcs} packs = ${x.pieces} pcs (packs of ${x.size.join(" and ")}${x.months > 1 ? `, ${x.months} months` : ""})`).join(" · ")} · cart ${c1.qty} packs = ${n1.pcs} pcs${rep}` + (typeof early === "number" ? ' · ⚠ App bug: "Save" at the month shows no reaction while a size was never filled - every size needs a number, also 0' : "") };
     },
     // Client Config "Use P20": a product's page has "Book All" - one sheet of sizes and sets for all its options
     async ts_bookall(b) {
