@@ -18,7 +18,44 @@ export function phoneEnv(frame) {
     sync: false,                                  // the app's own save every 5 minutes
     clock: 0,                                     // how far the phone's clock is off (ms)
     calls: [], live: new Set(), held: [], rules: [], win: null, weak: null, frame,
+    give: { config: null, products: null }, given: {},   // values of a test, see below
   };
+
+  // ---------- values a test needs and the portal does not have ----------
+  // A client setting (pack buying, P20, OTP) or a product value (pack size, P20) reaches the app with the server's answer to its
+  // login and to "Fetching Products". For a test they are put into that answer, on this phone only: the portal is not changed,
+  // nobody else sees it, and there is nothing to put back.
+  //   give.config   = { otp: true, pack: true, p20: true }
+  //   give.products = { "0002E-0015": { P20: "True" }, "0002E-0016": { S4: ["12", "6"] } }   (pack sizes in turn, size by size)
+  const GIVE = [
+    [/\/api\/Login\/Login(_2)?$/i, () => P.give.config, (j, g) => {
+      const c = j && j.Config; if (!c) return false;
+      if (g.otp != null) { c.ShouldConfirmOrderWithOTP = !!g.otp; if (g.otp && !j.ConfigOTP) j.ConfigOTP = "4826"; }
+      if (g.p20 != null) c.UseP20 = !!g.p20;
+      if (g.pack != null) { c.Pack_Based_Buying = !!g.pack; c.AppSummaryOptions = { ...(c.AppSummaryOptions || {}), Pack_Based_Buying: !!g.pack }; }
+      P.given.config = { ...g }; return true;
+    }],
+    [/\/api\/product\/GetProductsWithSizes(V2)?$/i, () => P.give.products, (j, g) => {
+      const list = Array.isArray(j) ? j : Object.values(j || {}).find((v) => Array.isArray(v) && v.length && v[0] && "Option" in v[0]); if (!list) return false;
+      P.given.products = {};
+      for (const p of list) {
+        const w = g[p.Option]; if (!w) continue;
+        const sizes = (p.AvailableSizesWithDeactivated || p.AvailableSizes || []).map((x) => ({ size: String(x.Size), off: !!(x.IsDeactevated ?? x.IsDeactivated) }));
+        if (w.P20 != null) p.P20 = String(w.P20);
+        if (w.S4) { const keys = Object.keys(p.SizeWiseS4 || {}).length ? Object.keys(p.SizeWiseS4) : sizes.map((x) => x.size); p.SizeWiseS4 = Object.fromEntries(keys.map((k, i) => [k, String(w.S4[i % w.S4.length])])); }
+        P.given.products[p.Option] = { P20: p.P20, S4: p.SizeWiseS4 || {}, sizes: sizes.filter((x) => !x.off).map((x) => x.size) };
+      }
+      return true;
+    }],
+  ];
+  const giver = (url, base) => { const p = path(url, base).path, r = GIVE.find(([re, on]) => re.test(p) && on()); return r ? (text) => { const j = JSON.parse(text); return r[2](j, r[1]()) ? JSON.stringify(j) : text; } : null; };
+  // the app reads the answer as bytes or as text: both say the same
+  function giveTo(win, x, fn) {
+    const XP = win.XMLHttpRequest.prototype, raw = Object.getOwnPropertyDescriptor(XP, "response").get; let text = null, bytes = null;
+    const changed = (r) => { if (text == null) { const t = typeof r === "string" ? r : new win.TextDecoder().decode(r); try { text = fn(t); } catch (e) { console.error("test values: " + (e && e.message)); text = t; } } return text; };
+    Object.defineProperty(x, "response", { configurable: true, get() { const r = raw.call(x); if (x.readyState !== 4 || !r || (typeof r !== "string" && r.byteLength == null)) return r; if (typeof r === "string") return changed(r); return (bytes ||= new win.TextEncoder().encode(changed(r)).buffer); } });
+    Object.defineProperty(x, "responseText", { configurable: true, get() { return x.response; } });
+  }
 
   // ---------- the internet ----------
   function settle(c, end) { if (c.end == null) { c.end = end; c.ms = Date.now() - c.at; } P.live.delete(c); }
@@ -45,6 +82,7 @@ export function phoneEnv(frame) {
         x.addEventListener("loadend", (e) => { if (!e.__q) settle(c, x.status); });
         P.live.add(c); xs.apply(x, args);
       };
+      const gv = giver(q.u, base()); if (gv) giveTo(win, x, gv);
       const r = rule(c);
       if (r && r.at === "before") { wsleep(30).then(() => { c.fail("cut before it was sent"); after(r); }); return; }
       if (r && r.at === "after") {                 // the server gets it and answers, the answer never reaches the phone
@@ -144,7 +182,7 @@ export function phoneEnv(frame) {
     frame.onload = null;
   };
   // a phone the app was never opened on
-  P.wipe = () => { P.steady(); P.rules.length = 0; P.calls.length = 0; P.prefs.clear(); P.disk.clear(); P.clock = 0; P.sync = false; P.delay = 0; };
+  P.wipe = () => { P.steady(); P.rules.length = 0; P.calls.length = 0; P.prefs.clear(); P.disk.clear(); P.clock = 0; P.sync = false; P.delay = 0; P.give = { config: null, products: null }; P.given = {}; };
   // the phone of every other test again
   P.release = () => { P.wipe(); delete frame.__qBoot; delete frame.__qPhone; };
 
