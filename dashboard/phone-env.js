@@ -6,8 +6,8 @@ import { wsleep } from "./wtimer.js";
 
 // what a phone would send over the internet. The app's own files (/app/...) are part of the installed app, and the test log
 // (supabase) is ours: both always work.
-const path = (u) => { try { const x = new URL(String(u), location.origin); return { host: x.host, path: x.pathname, same: x.origin === location.origin }; } catch { return { host: "", path: String(u), same: false }; } };
-const outside = (u) => { const p = path(u); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(\/|$)/.test(p.path)); };
+const path = (u, base) => { try { const x = new URL(String(u), base || location.origin); return { host: x.host, path: x.pathname, same: x.origin === location.origin }; } catch { return { host: "", path: String(u), same: false }; } };
+const outside = (u, base) => { const p = path(u, base); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(\/|$)/.test(p.path)); };
 const isCall = (p) => /\/api\//i.test(p);
 
 export function phoneEnv(frame) {
@@ -27,13 +27,14 @@ export function phoneEnv(frame) {
   const after = (r) => { if (r.then === "off") P.internet("off"); if (r.done) r.done(); };
 
   function wire(win) {
+    const base = () => { try { return win.document.baseURI; } catch { return location.origin + "/app/"; } };   // "assets/..." belongs to the app's own folder
     const XP = win.XMLHttpRequest.prototype, xo = XP.open, xs = XP.send, xh = XP.setRequestHeader, xa = XP.abort;
     const mine = (type) => { const e = new win.ProgressEvent(type); e.__q = true; return e; };
     XP.open = function (m, u) { this.__q = { m, u: String(u), h: [] }; this.__qdead = false; return xo.apply(this, arguments); };
     XP.setRequestHeader = function (k, v) { if (this.__q) this.__q.h.push([k, v]); return xh.apply(this, arguments); };
     XP.send = function (body) {
       const x = this, q = x.__q || { m: "GET", u: "", h: [] }, args = arguments;
-      if (!outside(q.u)) return xs.apply(x, args);
+      if (!outside(q.u, base())) return xs.apply(x, args);
       const c = note(q.m, q.u);
       // from now on the app hears only what we let through
       if (!x.__qguard) { x.__qguard = true; for (const t of ["readystatechange", "progress", "load", "loadend", "error", "abort", "timeout"]) x.addEventListener(t, (e) => { if (x.__qdead && !e.__q) e.stopImmediatePropagation(); }, true); }
@@ -58,7 +59,7 @@ export function phoneEnv(frame) {
     const f0 = win.fetch;
     win.fetch = function (r, o) {
       const url = typeof r === "string" ? r : (r && r.url) || String(r), args = arguments;
-      if (!outside(url)) return f0.apply(win, args);
+      if (!outside(url, base())) return f0.apply(win, args);
       const c = note((o && o.method) || (r && r.method), url), no = () => new win.TypeError("Failed to fetch");
       return new win.Promise((ok, bad) => {
         c.fail = (why) => { settle(c, why || "no internet"); bad(no()); };
