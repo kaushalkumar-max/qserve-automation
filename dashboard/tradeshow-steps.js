@@ -19,6 +19,7 @@ export const TS_BLOCKS = {
   ts_next: { label: "Tradeshow: next retailer on the same phone", params: {} },
   ts_clock: { label: "Tradeshow: the phone's clock is wrong", params: { hours: int(-72, 72, -24, "hours off (0 = right)") } },
   ts_deactivate: { label: "Tradeshow: portal deactivates options of the cart", params: { options: int(1, 10, 1, "options") } },
+  ts_deact_check: { label: "Tradeshow: Live Orders after the deactivation", params: {} },
   ts_activate: { label: "Tradeshow: portal activates them again", params: {} },
   ts_setting: { label: "Tradeshow: portal setting for this test", params: { setting: choice(["Confirm order with OTP", "Pack based buying", "P20 (Book All)"], "Confirm order with OTP", "setting"), on: choice(["On", "Off"], "On", "switch") } },
   ts_otp: { label: "Tradeshow: submit with the OTP page", params: { how: choice(["Wrong number first, then the numeric password", "Internet off on the OTP page"], "Wrong number first, then the numeric password", "how") } },
@@ -38,6 +39,7 @@ export function tsNames(b) {
     case "ts_next": return ["Next retailer on the same phone: nothing of the last one is left"];
     case "ts_clock": return [b.hours ? `The phone's clock is ${Math.abs(b.hours)} hours ${b.hours < 0 ? "behind" : "ahead"}` : "The phone's clock is right again"];
     case "ts_deactivate": return [`Portal: deactivate ${b.options} option${b.options === 1 ? "" : "s"} of the cart during the show`];
+    case "ts_deact_check": return ["Live Orders after the deactivation: the app's pieces, and is the deactivated option counted?"];
     case "ts_activate": return ["Portal: activate them again"];
     case "ts_setting": return [`Portal: Client Config - "${b.setting}" ${b.on.toLowerCase()}`];
     case "ts_otp": return [/^wrong/i.test(b.how) ? "SAVE > OTP page: a wrong number is refused, the numeric password saves the order" : "SAVE > OTP page without internet, then with internet", "App logs out after confirming"];

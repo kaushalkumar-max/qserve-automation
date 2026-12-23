@@ -190,7 +190,7 @@ export function tradeshow(o) {
         return { ...(plainly(r.said) ? { warning: true } : {}), note: `without internet the app said "${short(r.said, 100)}"${plainly(r.said)} · the catalogue (${after} options) and the cart (${c1.qty} pcs) are still there` };
       }
       if (!n) throw new StepFailed("App bug: after Refresh the catalogue is empty");
-      const c1 = await cart(); const gone = c0.qty - c1.qty; st.expected = c1.qty; st.options = c1.options; if (gone > 0) st.deleted = (st.deleted || 0) + gone;
+      const c1 = await cart(); const gone = c0.qty - c1.qty; st.expected = c1.qty; st.options = c1.options; if (gone > 0) { st.deleted = (st.deleted || 0) + gone; T.left_cart = true; }
       return { qty: c1.qty, note: `refreshed in ${secs(r.ms)}: ${n} options in the catalogue, cart ${c1.qty} pcs in ${c1.options} options${gone ? ` - it was ${c0.qty} pcs in ${c0.options}: what the portal deactivated has left the cart` : ""}` };
     },
     async ts_phone(b) {
@@ -205,6 +205,7 @@ export function tradeshow(o) {
       if (!Object.keys(want).length) throw new StepFailed(own ? "Live Orders was not compared with a cart before this step" : "nothing was submitted before this step");
       const l = await doLogin(false), rows = await D().cartOptionQtys(), got = Object.fromEntries(rows.map((r) => [r.code, r.qty])), all = Object.keys(want);
       const miss = all.filter((k) => !(k in got)), other = all.filter((k) => k in got && got[k] !== want[k]), more = Object.keys(got).filter((k) => !(k in want));
+      const lost = (T.back?.codes || []).filter((k) => !(k in got)); if (lost.length) throw new StepFailed(`${lost.join(", ")} is active again, but not in the cart after the new login (cart ${l.cart} pcs)`);
       if (miss.length) throw new StepFailed(`${miss.length} option(s) are missing after the new login: ${miss.slice(0, 5).map((k) => `${k} (${want[k]} pcs)`).join(", ")} - cart ${l.cart} pcs`);
       if (other.length) throw new StepFailed(`${other.length} option(s) have other pieces: ${other.slice(0, 5).map((k) => `${k} ${got[k]} instead of ${want[k]}`).join(", ")}`);
       const q = live ? await liveQty().catch(() => null) : null;
@@ -214,7 +215,7 @@ export function tradeshow(o) {
         if (net != null && net !== T.pieces) throw new StepFailed(`Live Orders shows ${net} pieces (net), the app ${T.pieces}`);
         return { qty: l.cart, note: `after the new login: cart ${l.cart} packs = ${n.pcs} pcs, as booked${net != null ? ` · Live Orders ${q} packs = ${net} pcs` : ""}` };
       }
-      return { qty: l.cart, note: `cart after the new login: ${l.cart} pcs in ${rows.length} options = everything ${own ? "the app had saved by itself" : "booked"}${more.length ? ` (${more.length} of them from before)` : ""}${q != null ? ` · Live Orders ${q} pcs` : ""}` };
+      return { qty: l.cart, note: `cart after the new login: ${l.cart} pcs in ${rows.length} options = everything ${own ? "the app had saved by itself" : "booked"}${T.back ? ` · ${T.back.codes.join(", ")} is back in the cart with its pieces` : more.length ? ` (${more.length} of them from before)` : ""}${q != null ? ` · Live Orders ${q} pcs` : ""}` };
     },
     async ts_next() {
       if (st.loggedIn) throw new StepFailed("log out first - the next retailer comes after the last one has logged out");
@@ -351,6 +352,17 @@ export function tradeshow(o) {
       if (!/InsertionComplete/i.test(r.status || "")) throw new StepFailed(`the product upload is still "${r.status}" on the portal`);
       T.off = { codes: pick.map((x) => x.code), pcs: pick.reduce((a, x) => a + x.qty, 0) }; T.undo.push(async function activate() { if (T.off) await run.ts_activate(); });
       const c1 = await cart(); return { options: T.off.codes, note: `deactivated ${T.off.codes.join(", ")} (${T.off.pcs} pcs) · the retailer who is logged in still sees ${c1.qty} pcs in ${c1.options} options${c1.qty === c0.qty ? ", nothing changes before Refresh" : ""}` };
+    },
+    // after the retailer has submitted: the server keeps the pieces of a deactivated option. Whether the portal counts them is a
+    // Client Config switch (Product Deactivation for the Dashboard), so both are right - and which one it is, is said
+    async ts_deact_check() {
+      if (!T.off) throw new StepFailed("nothing is deactivated in this test"); if (st.loggedIn) throw new StepFailed("log out (submit) first");
+      const app = st.lastQty, both = T.left_cart ? app + T.off.pcs : app; let q = null;
+      for (let i = 0; i < 5; i++) { q = await liveQty().catch(() => null); if (q === app || q === both) break; await wsleep(3000); }
+      if (q !== app && q !== both) throw new StepFailed(`Live Orders shows ${q} pcs, the app submitted ${app}${both !== app ? ` (${both} with the deactivated option)` : ""}`);
+      const gone = T.off.codes.join(", ");
+      return { quantity: q, note: !T.left_cart ? `the app submitted ${app} pcs = Live Orders ${q} · ${gone} was in it: a phone that has not refreshed can still order a deactivated option, and the portal takes it`
+        : q === app ? `the app submitted ${app} pcs = Live Orders ${q}, ${gone} is not counted` : `the app submitted ${app} pcs, Live Orders shows ${q}: it still counts ${gone} (${T.off.pcs} pcs) - Client Config "Product Deactivation (Dashboard)" is on` };
     },
     async ts_activate() {
       if (!T.off) throw new StepFailed("nothing was deactivated in this test");

@@ -161,7 +161,8 @@ ts_same {expect}           - log in again and compare the cart, option by option
                              on phone 2). Needs the app logged out; it logs in itself.
 ts_next                    - after a logout: a new retailer logs in on the same phone; nothing of the last one may be left.
 ts_clock {hours}           - the phone's clock is this many hours off (-72 to 72, 0 = right again).
-ts_deactivate {options}    - the portal deactivates options that are in the cart (debug or QA; takes a few minutes). ts_activate puts them back.
+ts_deactivate {options}    - the portal deactivates options that are in the cart (debug or QA; takes a few minutes). ts_activate puts them back. After the
+                             logout use ts_deact_check (not portal_check), then ts_activate.
 ts_setting {setting, on}   - Client Config on the portal, before login; it is put back after the test. setting: "Confirm order with OTP" |
                              "Pack based buying" | "P20 (Book All)". on: "On" | "Off".
 ts_otp {how}               - submit with the OTP page (needs ts_setting OTP before login; debug portal). It logs out by itself.
