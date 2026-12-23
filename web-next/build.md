@@ -7,7 +7,7 @@
   - lib/utils/slack_logger.dart: Slack logger off on the web (4 methods)
   - Slack webhook addresses blanked: 6
   - files mentioning hooks.slack.com: 1 (lib/utils/slack_logger.dart)
-  - lib/view/splash/splash_screen.dart: QR screen skipped, debug server, ID/password login
+  - lib/view/splash/splash_screen.dart: QR screen skipped, debug server, ID/password login - unless the dashboard's phone still has a login (tradeshow tests)
   - lib/view/splash/splash_screen.dart: QR panel opens the ID/password login (debug server)
   - ../open_portal_qstream_for_qserve/lib/lib/helpers/res_id.dart: Edit Size buttons (edit_size*) keep their tap in the browser
   - step logs made visible on the web: 33 files
@@ -37,5 +37,5 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- trial published: https://qserve-webapp-d51r4v23e-kaushalkumar-max.vercel.app
+- trial published: https://qserve-webapp-blowfm0u0-kaushalkumar-max.vercel.app
 - trial address: https://qserve-webapp-next.vercel.app
