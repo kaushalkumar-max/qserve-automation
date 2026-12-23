@@ -326,9 +326,15 @@ export function tradeshow(o) {
         if (!shown || +shown.label !== want) return { code, skip: `the sheet's Total shows ${shown ? shown.label : "nothing"}, not ${want} (${sizes} sizes × ${b.pcs} pcs × ${b.sets} sets)` };
         d.q().press(d.read().btn(/^Add to cart$/i).id);
         const w = await d.until((x) => { const g = x.dialog(); if (g && !busyBox(g)) return "said"; return page(x) && !sel(x) && x.route.kind !== "sheet" ? "closed" : null; }, 60000, "the product page after Book All"); if (w === "said") return { code, skip: `the app said "${short(await closeMessage(), 80)}"` };
-        await d.rest(1500); s = d.read(); const ov = +(s.text(/^Overall qty/i)?.label.match(/([\d,]+)\s*$/) || [])[1]?.replace(/,/g, "") || 0, items = d.optionItems(s), off = items.filter((x) => x.qty !== want);
-        if (ov !== n * want) wrong.push(`${title}: "Overall qty" shows ${ov}, ${n} options × ${want} pcs = ${n * want}`); else if (off.length) wrong.push(`${title}: ${off.slice(0, 3).map((x) => `${x.code} has ${x.qty}`).join(", ")} instead of ${want} pcs`);
-        count += n; pcs += n * want; names.push(`${title}: ${n} options × ${want} pcs`); return { code: code || title, pcs: n * want };
+        await d.rest(1500); s = d.read(); const ov = +(s.text(/^Overall qty/i)?.label.match(/([\d,]+)\s*$/) || [])[1]?.replace(/,/g, "") || 0, items = d.optionItems(s), few = [];
+        // the sheet has the sizes of all the options together; an option gets only the sizes it really has: its own sheet shows them
+        for (const it of items.filter((x) => x.qty !== want).slice(0, 6)) {
+          const now = d.optionItems(d.read()).find((x) => x.code === it.code); if (!now) continue; d.q().press(now.btn.id); await d.sheetReady(it.code); await d.rest(600);
+          const has = (d.sheetOf(d.read())?.boxes || []).filter((x) => x.enabled).length; await d.goBack(); await d.soon((x) => page(x) && !d.sheetOf(x), 8000); await d.rest(500);
+          if (it.qty === has * b.pcs * b.sets && has < sizes) few.push(`${it.code} has only ${has} of the ${sizes} sizes`); else wrong.push(`${it.code} has ${it.qty} pcs after Book All, its ${has} sizes × ${b.pcs} pcs × ${b.sets} sets = ${has * b.pcs * b.sets}`);
+        }
+        if (items.length === n && items.reduce((a, x) => a + x.qty, 0) !== ov) wrong.push(`${title}: "Overall qty" shows ${ov}, the options together ${items.reduce((a, x) => a + x.qty, 0)}`); else if (!few.length && items.length === n && ov !== n * want) wrong.push(`${title}: "Overall qty" shows ${ov}, ${n} options × ${want} pcs = ${n * want}`);
+        count += n; pcs += ov; names.push(`${title}: ${n} options, ${ov} pcs${few.length ? ` (${few.join(", ")})` : ` (${want} each)`}`); return { code: code || title, pcs: ov };
       };
       const why = '"Book All" is not on the product\'s page - is "Use P20 for RaymondHome" on, and did the retailer log in after it was switched on?';
       const r = await d.walk(b.brand || "Men", b.products, (T.allMem ||= {}), async (t) => { if (missing) throw new StepFailed("stop"); return fn(t); }, say, "booked with Book All").catch((e) => { if (missing) throw new StepFailed(why); throw e; });
