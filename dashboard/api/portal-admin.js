@@ -651,7 +651,7 @@ async function rewriteSheet(entry, onRow, small) {
     }
     rest = rest.slice(from);
   };
-  const inf = zlib.createInflateRaw({ chunkSize: 1 << 18 }); inf.end(entry.data);
+  const inf = entry.m === 0 ? [entry.data] : zlib.createInflateRaw({ chunkSize: 1 << 18 }); if (entry.m !== 0) inf.end(entry.data);
   for await (const c of inf) { feed(dec.write(c)); if (full) { full = false; await once(def, "drain"); } }
   feed(dec.end()); write(onRow(null)); write(rest);
   if (small) return kept.join("");
