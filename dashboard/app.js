@@ -409,11 +409,10 @@ function setPhoneMode(mode) {
   if (mode === "real") {
     fitReal();
     f.src = "/app/";
-    renderLive();
   } else if (!/\/debug-app/.test(f.src)) {
     f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
   }
-  renderRunner();                                                  // the header names the phone that is open
+  renderRunner(); renderLive();                                    // the header and the line above the phone name the phone that is open
 }
 
 // The real app is a phone-sized web page: lay it out at a real phone width (412 px, like a Pixel-class

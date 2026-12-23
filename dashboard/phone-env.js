@@ -4,10 +4,10 @@
 // for it - the phone of every other test stays exactly as it is.
 import { wsleep } from "./wtimer.js";
 
-// what a phone would send over the internet. The app's own files (/app/...) are part of the installed app, and the test log
+// what a phone would send over the internet. The app's own files (/app/..., the simulator's /app-assets/...) are installed, and the test log
 // (supabase) is ours: both always work.
 const path = (u, base) => { try { const x = new URL(String(u), base || location.origin); return { host: x.host, path: x.pathname, same: x.origin === location.origin }; } catch { return { host: "", path: String(u), same: false }; } };
-const outside = (u, base) => { const p = path(u, base); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(\/|$)/.test(p.path)); };
+const outside = (u, base) => { const p = path(u, base); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(-assets)?(\/|$)/.test(p.path)); };
 const isCall = (p) => /\/api\//i.test(p);
 
 export function phoneEnv(frame) {
