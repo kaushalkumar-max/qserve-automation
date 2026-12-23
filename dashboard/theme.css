@@ -198,10 +198,23 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .phone .batt { width: calc(var(--pw) * .068); height: calc(var(--pw) * .034); border-width: max(.8px, calc(var(--pw) * .004)); border-radius: calc(var(--pw) * .0115); box-sizing: border-box; padding: max(.6px, calc(var(--pw) * .0032)); }
 .phone .batt::after { right: calc(var(--pw) * -.0118); top: 28%; width: calc(var(--pw) * .0052); height: 44%; }
 .phone .batt i { border-radius: calc(var(--pw) * .005); }
-/* the two switches share one line, which leaves the phone more height */
-.modes { display: grid; grid-template-columns: 1.25fr 1fr; gap: 8px; margin: 0 0 14px; }
+/* the three switches share one line, which leaves the phone more height */
+.modes { display: grid; grid-template-columns: 1.25fr .85fr auto; gap: 8px; margin: 0 0 14px; }
 .modes .phone-mode { width: auto; max-width: none; margin: 0; }
 .modes .phone-mode button { padding: 6px 4px; font-size: 12.5px; white-space: nowrap; }
+/* the phone's internet: a switch for testing by hand */
+.net { display: inline-flex; align-items: center; gap: 7px; padding: 0 9px; background: var(--card2); border: 1px solid var(--line); border-radius: 10px;
+  color: var(--text); font: 500 12.5px var(--sans); cursor: pointer; }
+.net i { position: relative; width: 28px; height: 16px; border-radius: 99px; background: #12805c; transition: background .15s; }
+.net i::after { content: ""; position: absolute; top: 2px; left: 14px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(35,31,32,.3); transition: left .15s; }
+.net[aria-checked="false"] { color: var(--brand); border-color: rgba(239,65,54,.35); background: rgba(239,65,54,.06); }
+.net[aria-checked="false"] i { background: #b3adae; }
+.net[aria-checked="false"] i::after { left: 2px; }
+.net:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.phone .sb-i .no { display: none; stroke: #fff; stroke-width: 1.5; stroke-linecap: round; }
+.phone.nonet .sb-i .no { display: block; }
+.phone.nonet .sb-i rect, .phone.nonet .sb-i path:not(.no) { opacity: .35; }
+@media (max-width: 420px) { .modes { grid-template-columns: 1.25fr 1fr; } .net { grid-column: 1 / -1; justify-content: space-between; padding: 8px 12px; } }
 .live-t { font-weight: 600; margin-bottom: 12px; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .live-t span { font-weight: 400; color: var(--muted); }
 .phone { --pw: min(300px, calc((100vh - 222px) / 2.11)); }

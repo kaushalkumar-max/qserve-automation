@@ -12,6 +12,25 @@ const isCall = (p) => /\/api\//i.test(p);
 
 export function phoneEnv(frame) {
   if (frame.__qPhone) return frame.__qPhone;
+  const P = phone(frame, false); frame.__qBoot = P.boot;
+  return (frame.__qPhone = P);
+}
+
+// The internet switch beside the phone, for testing by hand: the phone stays as it is (its login, its cart), only its internet
+// goes off and on. arm() is called when no test runs, so what the app is loading at that moment is cut too.
+export function handNet(frame) {
+  const P = phone(frame, true), start = (w) => { w.__qHand = true; P.boot(w); };
+  const H = {
+    arm() {
+      try { const w = frame.contentWindow; if (frame.__qPhone || w.__qHand || !w.document.body) return; start(w); if (P.offline) w.dispatchEvent(new w.Event("offline")); } catch { /* a page of another site */ }
+    },
+    off: () => P.offline,
+    set(on) { H.arm(); P.internet(on ? "on" : "off"); if (!on) frame.__qBoot = start; else if (frame.__qBoot === start) delete frame.__qBoot; },   // opened again without internet: off from the first line
+  };
+  return H;
+}
+
+function phone(frame, hand) {
   const P = {
     prefs: new Map(), disk: new Map(),            // what the phone keeps when the app is closed: settings and login, products and cart
     offline: false, silent: false, delay: 0,      // wifi off · wifi on but no answer · slow
@@ -108,6 +127,8 @@ export function phoneEnv(frame) {
     if (!P.silent) for (const go of P.held.splice(0)) { try { go(); } catch { /* gone */ } }
     // a phone tells its apps at once when the wifi goes off or on; a wifi without internet looks connected
     if (w && how !== "silent" && was !== off) { try { w.dispatchEvent(new w.Event(off ? "offline" : "online")); } catch { /* the app is closed */ } }
+    if (P.shown) P.shown();
+    frame.dispatchEvent(new CustomEvent("qnet", { detail: how }));   // the switch on the dashboard shows it
   };
   // a weak wifi: on for a few seconds, off for a few seconds, until it is switched on again
   P.weakWifi = (onMs = 7000, offMs = 5000) => {
@@ -118,6 +139,16 @@ export function phoneEnv(frame) {
   P.steady = () => { const n = P.weak ? P.weak.drops : 0; if (P.weak) P.weak.stop = true; P.weak = null; P.internet("on"); return n; };
   // the next call that matches is cut: "before" it leaves the phone, or "after" the server has handled it
   P.cut = (when, at, then = "off", skip = 0) => { const r = { when, at, then, skip, left: 1, hit: null }; r.wait = new Promise((ok) => { r.done = ok; }); P.rules.push(r); return r; };
+
+  // by hand: a picture this phone has not shown yet does not arrive without internet either (the simulator writes its pictures
+  // as HTML, the app sets their address)
+  function pictures(win) {
+    const I = win.HTMLImageElement.prototype, d = Object.getOwnPropertyDescriptor(I, "src"), seen = new Set(), doc = win.document;
+    Object.defineProperty(I, "src", { ...d, set(u) { const a = String(u); if (P.offline && !seen.has(a) && outside(a, doc.baseURI)) { d.set.call(this, "data:,"); return; } seen.add(a); d.set.call(this, u); } });
+    const wait = (el) => { if (el.nodeType !== 1) return; for (const i of [el, ...el.querySelectorAll("img[src]")]) if (i.tagName === "IMG" && !i.complete && outside(i.getAttribute("src"), doc.baseURI)) { i.setAttribute("data-later", i.getAttribute("src")); i.removeAttribute("src"); } };
+    new win.MutationObserver((l) => { if (P.offline) for (const m of l) m.addedNodes.forEach(wait); }).observe(doc, { childList: true, subtree: true });
+    P.shown = () => { try { if (P.offline) wait(doc.documentElement); else doc.querySelectorAll("img[data-later]").forEach((i) => { i.setAttribute("src", i.getAttribute("data-later")); i.removeAttribute("data-later"); }); } catch { /* the app is closed */ } };
+  }
 
   // ---------- the phone's memory ----------
   function storage(win) {
@@ -147,10 +178,12 @@ export function phoneEnv(frame) {
   // called by the app's page as its very first line, every time the app is opened
   P.boot = (win) => {
     P.win = win; P.live.clear(); P.held.length = 0;
-    win.__qOffline = P.offline || P.silent; win.__qSyncOn = P.sync;
+    win.__qOffline = P.offline || P.silent;
+    try { Object.defineProperty(win.navigator, "onLine", { configurable: true, get: () => !P.offline }); } catch { /* fixed in this browser */ }
+    if (hand) { wire(win); pictures(win); return; }              // everything else on the phone stays as it is
+    win.__qSyncOn = P.sync;
     { const now = win.Date.now.bind(win.Date); win.Date.now = () => now() + P.clock; }
     const kept = storage(win); Object.defineProperty(win, "sessionStorage", { configurable: true, get: () => kept });
-    try { Object.defineProperty(win.navigator, "onLine", { configurable: true, get: () => !P.offline }); } catch { /* fixed in this browser */ }
     win.qDisk = disk; wire(win);
   };
   P.autoSave = (on) => { P.sync = !!on; try { if (P.win) P.win.__qSyncOn = P.sync; } catch { /* the app is closed */ } };
@@ -173,6 +206,5 @@ export function phoneEnv(frame) {
   // the phone of every other test again
   P.release = () => { P.wipe(); delete frame.__qBoot; delete frame.__qPhone; };
 
-  frame.__qPhone = P; frame.__qBoot = P.boot;
   return P;
 }
