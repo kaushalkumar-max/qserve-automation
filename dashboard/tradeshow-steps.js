@@ -15,7 +15,7 @@ export const TS_BLOCKS = {
   ts_submit: { label: "Tradeshow: Submit with trouble, then finish", params: { what: choice(TROUBLE, "Internet goes off while saving", "what happens") } },
   ts_refresh: { label: "Tradeshow: app menu > Refresh", params: {} },
   ts_phone: { label: "Tradeshow: take phone 1 / phone 2", params: { phone: choice(["Phone 1", "Phone 2"], "Phone 2", "phone") } },
-  ts_same: { label: "Tradeshow: the server's cart after a new login", params: { expect: choice(["Both phones together", "What was submitted last"], "Both phones together", "must hold") } },
+  ts_same: { label: "Tradeshow: the server's cart after a new login", params: { expect: choice(["Both phones together", "What was submitted last", "What the app saved by itself"], "Both phones together", "must hold") } },
   ts_next: { label: "Tradeshow: next retailer on the same phone", params: {} },
   ts_clock: { label: "Tradeshow: the phone's clock is wrong", params: { hours: int(-72, 72, -24, "hours off (0 = right)") } },
   ts_deactivate: { label: "Tradeshow: portal deactivates options of the cart", params: { options: int(1, 10, 1, "options") } },
@@ -34,7 +34,7 @@ export function tsNames(b) {
     case "ts_submit": return [`Submit - ${b.what.toLowerCase().replace(/^app/, "the app").replace(/^wifi/, "wifi").replace(/^internet/, "internet")}, then finish it`, "App logs out after confirming"];
     case "ts_refresh": return ["App: menu > Refresh"];
     case "ts_phone": return [`Take ${b.phone.toLowerCase()} (same retailer)`];
-    case "ts_same": return [b.expect === "Both phones together" ? "Log in again: the cart holds what both phones booked" : "Log in again: the cart holds what was submitted last"];
+    case "ts_same": return [b.expect === "Both phones together" ? "Log in again: the cart holds what both phones booked" : /by itself/.test(b.expect) ? "Log in: the cart holds what the app had saved by itself" : "Log in again: the cart holds what was submitted last"];
     case "ts_next": return ["Next retailer on the same phone: nothing of the last one is left"];
     case "ts_clock": return [b.hours ? `The phone's clock is ${Math.abs(b.hours)} hours ${b.hours < 0 ? "behind" : "ahead"}` : "The phone's clock is right again"];
     case "ts_deactivate": return [`Portal: deactivate ${b.options} option${b.options === 1 ? "" : "s"} of the cart during the show`];

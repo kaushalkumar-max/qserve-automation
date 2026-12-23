@@ -176,6 +176,7 @@ export function tradeshow(o) {
         if (Date.now() > end) throw new StepFailed(`after ${b.minutes} minutes Live Orders shows ${q} pcs, the app's cart has ${want}`);
         say(`Live Orders ${q} pcs, cart ${want} pcs`); await wsleep(6000);
       }
+      if (o.compare) { T.saved = Object.fromEntries((await D().cartOptionQtys()).map((r) => [r.code, r.qty])); await D().toTabs(); }
       const from = T.mark ? `${secs(Date.now() - T.mark)} after ${T.markWhat}` : `after ${secs(Date.now() - t0)}`;
       return { quantity: q, note: `Live Orders ${q} pcs = the app's cart, ${from}, without logging out${first !== q ? ` (it was ${first} pcs)` : ""}` };
     },
@@ -200,8 +201,8 @@ export function tradeshow(o) {
     // a new login reads the order back from the server: that is what the portal and everybody else have
     async ts_same(b) {
       if (st.loggedIn) throw new StepFailed("log out first - this step logs in again");
-      const want = {}; for (const p of T.sent || []) for (const [k, q] of Object.entries(p.items)) want[k] = q;      // the same option on both phones: the last Submit counts
-      if (!Object.keys(want).length) throw new StepFailed("nothing was submitted before this step");
+      const own = /by itself/i.test(b.expect), want = own ? { ...T.saved } : {}; if (!own) for (const p of T.sent || []) for (const [k, q] of Object.entries(p.items)) want[k] = q;      // the same option on both phones: the last Submit counts
+      if (!Object.keys(want).length) throw new StepFailed(own ? "Live Orders was not compared with a cart before this step" : "nothing was submitted before this step");
       const l = await doLogin(false), rows = await D().cartOptionQtys(), got = Object.fromEntries(rows.map((r) => [r.code, r.qty])), all = Object.keys(want);
       const miss = all.filter((k) => !(k in got)), other = all.filter((k) => k in got && got[k] !== want[k]), more = Object.keys(got).filter((k) => !(k in want));
       if (miss.length) throw new StepFailed(`${miss.length} option(s) are missing after the new login: ${miss.slice(0, 5).map((k) => `${k} (${want[k]} pcs)`).join(", ")} - cart ${l.cart} pcs`);
@@ -213,7 +214,7 @@ export function tradeshow(o) {
         if (net != null && net !== T.pieces) throw new StepFailed(`Live Orders shows ${net} pieces (net), the app ${T.pieces}`);
         return { qty: l.cart, note: `after the new login: cart ${l.cart} packs = ${n.pcs} pcs, as booked${net != null ? ` · Live Orders ${q} packs = ${net} pcs` : ""}` };
       }
-      return { qty: l.cart, note: `cart after the new login: ${l.cart} pcs in ${rows.length} options = everything booked${more.length ? ` (${more.length} of them from before)` : ""}${q != null ? ` · Live Orders ${q} pcs` : ""}` };
+      return { qty: l.cart, note: `cart after the new login: ${l.cart} pcs in ${rows.length} options = everything ${own ? "the app had saved by itself" : "booked"}${more.length ? ` (${more.length} of them from before)` : ""}${q != null ? ` · Live Orders ${q} pcs` : ""}` };
     },
     async ts_next() {
       if (st.loggedIn) throw new StepFailed("log out first - the next retailer comes after the last one has logged out");
