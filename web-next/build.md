@@ -1,0 +1,41 @@
+# Web build (summary - details are encrypted)
+- app: oldCode @ 0a20d9d · version 8.10.002+810002 · Flutter 3.29.2
+- patches:
+  - pubspec: 6 web stand-ins in dependency_overrides
+  - lib/objectbox.g.dart: 287 64-bit ids set to 0
+  - ../open_portal_qstream_for_qserve/lib/objectbox.g.dart: 166 64-bit ids set to 0
+  - lib/utils/slack_logger.dart: Slack logger off on the web (4 methods)
+  - Slack webhook addresses blanked: 6
+  - files mentioning hooks.slack.com: 1 (lib/utils/slack_logger.dart)
+  - lib/view/splash/splash_screen.dart: QR screen skipped, debug server, ID/password login
+  - lib/view/splash/splash_screen.dart: QR panel opens the ID/password login (debug server)
+  - ../open_portal_qstream_for_qserve/lib/lib/helpers/res_id.dart: Edit Size buttons (edit_size*) keep their tap in the browser
+  - step logs made visible on the web: 33 files
+  - connect timeouts raised to 3 min for the web: 3
+  - catalogue error stack printed: 1
+  - phone-type checks answered as Android on the web: 13
+  - internet checks answered online on the web: 2 (lookups not covered: 0)
+  - offline checks follow the dashboard's internet switch: 2
+  - login page (i) button moved in from the rounded corner: 1
+  - network watcher starts online on the web: 6
+  - device folder/file objects made browser-safe: 19
+  - accessibility layer kept on for the test driver: yes
+  - test bridge (qtest: read / press the app's widgets, idle, animation speed): yes
+  - background sync held during a dashboard test: yes · status bar safe area: yes
+  - safe area at the app root: 1 runApp (lib/main.dart) · MaterialApp count 2
+  - background saves off in the dashboard's phone: 2 repeating timer(s), 0 sync function(s) (lib/main.dart, ../open_portal_qstream_for_qserve/lib/lib/main.dart) · 6 short timer(s) left alone
+  - saved orders keep only stored fields (delete / edit of server orders works as on the phone): 7 place(s)
+  - export cart: Excel handed to the page in 1 place(s) (lib/services/json_export_service.dart; files with an Excel: 1)
+  - app version: 8.10.010+810010 (source code version 8.10.002+810002)
+  - web/index.html: timers and frames keep running in a background tab
+  - web/index.html: each dashboard tab keeps its own app storage
+  - web/index.html: hook for the dashboard's phone set-up (own storage, internet switch, clock)
+  - web/index.html: debug API calls routed to same-origin /api: yes · test bridge page part: yes
+  - js_diag: null-check class not found
+- entry point: lib/main_qserve.dart
+- pub get exit: 0
+- build web exit: 0
+- error lines: 0
+- size of build/web: 41M
+- trial published: https://qserve-webapp-d51r4v23e-kaushalkumar-max.vercel.app
+- trial address: https://qserve-webapp-next.vercel.app
