@@ -870,7 +870,8 @@ export function idDriver(frame, old) {
     await openRetailers();
     const L = () => read().lists.find((l) => !l.grid && l.count > 0), out = [];
     for (let i = 0; i < (L()?.count || 0); i++) {
-      if (!read().item(L().i, i).length) { q().showItem(L().i, i); await rest(400); }
+      if (!read().item(L().i, i).length && i > (L().last ?? 0)) { q().showItem(L().i, i); await rest(400); }
+      if (!read().item(L().i, i).some((n) => n.kind === "text")) continue;          // the gap between two cards
       await soon((s) => s.item(L()?.i, i).some((n) => /Total Quantity/i.test(n.label)), 10000);
       const it = read().item(L().i, i), T = it.filter((n) => n.kind === "text").map((n) => n.label.trim());
       out.push({ i, code: T.find((t) => /^[A-Z0-9]{3,12}$/i.test(t) && /\d/.test(t)) || "", name: T.find((t) => /[A-Za-z]{3}/.test(t) && !/Total Quantity|Save and Exit/i.test(t)) || "", qty: num(T.find((t) => /Total Quantity/i.test(t))) });
@@ -882,7 +883,7 @@ export function idDriver(frame, old) {
     const card = (await retailerCards()).find((c) => c.code === String(code)); if (!card) throw new StepFailed(`${code} is not one of the app's retailers`);
     const L = read().lists.find((l) => !l.grid && l.count > 0);
     if (!read().item(L.i, card.i).length) { q().showItem(L.i, card.i); await rest(400); }
-    const n = read().item(L.i, card.i).filter((x) => x.kind === "button" && !/Save and Exit/i.test(x.label)).sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!n) throw new StepFailed(`${code}'s card cannot be tapped`);
+    const n = read().item(L.i, card.i).filter((x) => x.kind === "button" && x.label.includes(String(code))).sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!n) throw new StepFailed(`${code}'s card cannot be tapped`);   // the card itself, never its "Save and Exit"
     press(n.id); await rest(1000); await homeArrow();
     if (!read().has(new RegExp("^" + code + "$"))) await goTab(0);
   }
