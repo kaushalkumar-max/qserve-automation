@@ -25,6 +25,7 @@
   - safe area at the app root: 1 runApp (lib/main.dart) · MaterialApp count 2
   - background saves off in the dashboard's phone: 2 repeating timer(s), 0 sync function(s) (lib/main.dart, ../open_portal_qstream_for_qserve/lib/lib/main.dart) · 6 short timer(s) left alone
   - saved orders keep only stored fields (delete / edit of server orders works as on the phone): 7 place(s)
+  - export cart: Excel handed to the page in 1 place(s) (lib/services/json_export_service.dart; files with an Excel: 1)
   - app version: 8.10.010+810010 (source code version 8.10.002+810002)
   - web/index.html: timers and frames keep running in a background tab
   - web/index.html: each dashboard tab keeps its own app storage
@@ -35,4 +36,4 @@
 - build web exit: 0
 - error lines: 0
 - size of build/web: 41M
-- published: yes · https://qserve-webapp-nfs2xswc3-kaushalkumar-max.vercel.app · dashboard /app
+- published: yes · https://qserve-webapp-jud1ozbio-kaushalkumar-max.vercel.app · dashboard /app
