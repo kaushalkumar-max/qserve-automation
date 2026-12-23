@@ -22,8 +22,8 @@ export const TS_BLOCKS = {
   ts_activate: { label: "Tradeshow: portal activates them again", params: {} },
   ts_setting: { label: "Tradeshow: portal setting for this test", params: { setting: choice(["Confirm order with OTP", "Pack based buying", "P20 (Book All)"], "Confirm order with OTP", "setting"), on: choice(["On", "Off"], "On", "switch") } },
   ts_otp: { label: "Tradeshow: submit with the OTP page", params: { how: choice(["Wrong number first, then the numeric password", "Internet off on the OTP page"], "Wrong number first, then the numeric password", "how") } },
-  ts_pack: { label: "Tradeshow: pack buying - book and check the pieces", params: { options: int(1, 20, 2, "options"), packs: int(1, 9, 2, "packs per size") } },
-  ts_bookall: { label: "Tradeshow: Book All (P20)", params: { products: int(1, 20, 2, "products"), pcs: int(1, 9, 1, "pcs per size"), sets: int(1, 5, 1, "sets") } },
+  ts_pack: { label: "Tradeshow: pack buying - book and check the pieces", params: { brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category with pack sizes", "Mens-Bottoms"), options: int(1, 20, 2, "options"), packs: int(1, 9, 2, "packs per size") } },
+  ts_bookall: { label: "Tradeshow: Book All (P20)", params: { brand: { type: "brand", default: "Men", label: "brand" }, products: int(1, 20, 2, "products"), pcs: int(1, 9, 1, "pcs per size"), sets: int(1, 5, 1, "sets") } },
 };
 export function tsNames(b) {
   switch (b.type) {
@@ -41,8 +41,8 @@ export function tsNames(b) {
     case "ts_activate": return ["Portal: activate them again"];
     case "ts_setting": return [`Portal: Client Config - "${b.setting}" ${b.on.toLowerCase()}`];
     case "ts_otp": return [/^wrong/i.test(b.how) ? "SAVE > OTP page: a wrong number is refused, the numeric password saves the order" : "SAVE > OTP page without internet, then with internet", "App logs out after confirming"];
-    case "ts_pack": return [`Pack buying: book ${b.options} option${b.options === 1 ? "" : "s"}, ${b.packs} packs per size - packs and pieces are right`];
-    case "ts_bookall": return [`P20: Book All on ${b.products} product${b.products === 1 ? "" : "s"} (${b.pcs} pc per size, ${b.sets} set)`];
+    case "ts_pack": return [`Pack buying: book ${b.options} option${b.options === 1 ? "" : "s"} - ${b.brand} (2 sizes × ${b.packs} packs) - packs and pieces are right`];
+    case "ts_bookall": return [`P20: Book All on ${b.products} product${b.products === 1 ? "" : "s"} - ${b.brand} (${b.pcs} pc per size, ${b.sets} set)`];
     default: return [TS_BLOCKS[b.type]?.label || b.type];
   }
 }

@@ -207,6 +207,12 @@ export function tradeshow(o) {
       if (miss.length) throw new StepFailed(`${miss.length} option(s) are missing after the new login: ${miss.slice(0, 5).map((k) => `${k} (${want[k]} pcs)`).join(", ")} - cart ${l.cart} pcs`);
       if (other.length) throw new StepFailed(`${other.length} option(s) have other pieces: ${other.slice(0, 5).map((k) => `${k} ${got[k]} instead of ${want[k]}`).join(", ")}`);
       const q = live ? await liveQty().catch(() => null) : null;
+      if (T.pieces != null) {
+        await D().cartTotals({ expect: l.cart }); const n = netTotals(), x = live ? await live(who.code).catch(() => null) : null, net = x?.row?.net_quantity ?? null;
+        if (!n || n.pcs !== T.pieces) throw new StepFailed(`App bug: after the new login the cart shows ${n ? n.pcs : "no"} pieces (Net Qty), before it was ${T.pieces}`);
+        if (net != null && net !== T.pieces) throw new StepFailed(`Live Orders shows ${net} pieces (net), the app ${T.pieces}`);
+        return { qty: l.cart, note: `after the new login: cart ${l.cart} packs = ${n.pcs} pcs, as booked${net != null ? ` · Live Orders ${q} packs = ${net} pcs` : ""}` };
+      }
       return { qty: l.cart, note: `cart after the new login: ${l.cart} pcs in ${rows.length} options = everything booked${more.length ? ` (${more.length} of them from before)` : ""}${q != null ? ` · Live Orders ${q} pcs` : ""}` };
     },
     async ts_next() {
@@ -227,6 +233,7 @@ export function tradeshow(o) {
       if (st.loggedIn) throw new StepFailed("log out first - the app reads the portal's settings at login");
       const name = /otp/i.test(b.setting) ? "otp" : /pack based/i.test(b.setting) ? "pack" : "p20", portal = window.__qPortal || "debug", on = b.on !== "Off";
       const r = await setting(name, on, portal);
+      if (name === "pack") r.changed = (r.changed || []).filter((x) => !/ShowNetQtyOrS4Qty$/.test(x));      // this list is on the page only while pack buying is on
       if (r.changed?.length) throw new StepFailed(`saving "${r.name}" also changed ${r.changed.join(", ")} on the portal`);
       if (r.was !== r.now) { if (!openOnes().some((x) => x.name === name && x.portal === portal)) remember([...openOnes(), { name, was: r.was, portal }]); if (!T.undo.some((f) => f.name === "putBack")) T.undo.push(async function putBack() { await restoreSettings(); if (openOnes().length) throw new Error(`"${openOnes().map((x) => SETTING[x.name]).join('", "')}" could not be put back on the portal`); }); }
       return { note: `"${r.name}" is ${r.now ? "on" : "off"} on ${portal}${r.was === r.now ? " (it already was)" : `, it was ${r.was ? "on" : "off"} and is put back after the test`} · the other ${r.fields - 1} fields are unchanged` };
@@ -254,6 +261,81 @@ export function tradeshow(o) {
       if (w === "message") throw new StepFailed(`Confirm To Save: the app said "${short(await closeMessage(), 150)}"`);
       out.push("the numeric password: submitted"); e.steady(); sentAll(); st.lastQty = want; st.submitted = { code: who.code, qty: want, op: st.op };
       return { cart_qty: want, ...(out.some((x) => /⚠/.test(x)) ? { warning: true } : {}), note: `${want} pcs · ${out.join(" · ")}` };
+    },
+    // Client Config "Pack_Based_Buying": a size takes packs, the product master (S4) says how many pieces a pack has. The
+    // sheet, the cart and Live Orders show both. Booked the way a retailer does: packs in the sizes, "Save" at the first month.
+    async ts_pack(b) {
+      must(); const d = D(), out = [], wrong = []; let noSave = false, early = null, picked = 0;
+      const c0 = await d.cartTotals({ expect: st.expected }), n0 = netTotals(); await d.toTabs();
+      const boxes = () => d.sheetOf(d.read())?.boxes || [], save = () => d.read().nodes.filter((n) => n.kind === "button" && /^(Save|Saved)$/.test(n.label)).sort((a, z) => a.y - z.y)[0];
+      const under = (x) => { const t = d.read().nodes.filter((n) => n.kind === "text" && /^\d+$/.test(n.label) && n.y > x.y + x.h - 6 && n.y < x.y + x.h + 34 && Math.abs(n.x + n.w / 2 - x.x - x.w / 2) < 34).sort((a, z) => a.y - z.y)[0]; return t ? +t.label : 0; };
+      const total = () => { const m = texts().match(/Total\s*:?\s*\|?\s*\((\d+)\)(\d+)/i); return m ? { packs: +m[1], pcs: +m[2] } : null; };
+      const type = async (id, v) => { d.q().setText(id, String(v)); await wsleep(40); };
+      const fn = async () => {
+        const sh = d.sheetOf(d.read()), code = sh.code; if (!save()) { noSave = true; return { code, skip: "no Save at the month" }; }
+        if (sh.booked) return { code, skip: "in the cart", inCart: true };
+        const k = Math.min(2, sh.boxes.length); for (let i = 0; i < k; i++) await type(boxes()[i].id, b.packs);
+        await d.rest(700); const each = []; for (let i = 0; i < k; i++) each.push(under(boxes()[i])); const pcs = each.reduce((a, x) => a + x, 0), packs = k * b.packs;
+        if (!pcs) return { code, skip: "the product master has no pack size (S4) for it" };
+        if (each.some((x) => x % b.packs)) wrong.push(`${code}: ${b.packs} packs show ${each.join(" and ")} pieces - not a multiple of the packs`);
+        if (early == null && boxes().length > k) {                     // the other sizes are still empty: can the month be saved?
+          try { d.q().press(save().id); } catch { /* the app's own error */ }
+          await d.rest(1200); early = save()?.label === "Saved" ? "ok" : "nothing";
+        }
+        for (const x of boxes().slice(k)) if (!/^\d+$/.test(String(x.value || ""))) await type(x.id, 0);
+        await d.rest(500);
+        for (let i = 0; i < 3 && save()?.label !== "Saved"; i++) { try { d.q().press(save().id); } catch { /* seen below */ } await d.soon(() => save()?.label === "Saved", 3000); }
+        if (save()?.label !== "Saved") return { code, skip: 'the month\'s "Save" does nothing, although every size has a number' };
+        const t = total(); if (!t || t.packs !== packs || t.pcs !== pcs) wrong.push(`${code}: the sheet's Total shows ${t ? `(${t.packs})${t.pcs}` : "nothing"}, typed ${packs} packs = ${pcs} pcs`);
+        const add = d.read().btn(/^Add to cart$/i); if (!add) return { code, skip: "Add to cart is not on the sheet" };
+        d.q().press(add.id); if (!(await d.soon((s) => !d.sheetOf(s), 30000))) return { code, skip: "Add to cart did nothing" };
+        picked += pcs; return { code, pcs: packs, pieces: pcs, each: each.map((x) => x / b.packs) };
+      };
+      const r = await d.walk(b.brand || "Men", b.options, (T.packMem ||= {}), async (t) => { if (noSave) throw new StepFailed("stop"); return fn(t); }, say, "booked", b.category || "Mens-Bottoms").catch((e) => { if (noSave) throw new StepFailed('the booking sheet has no "Save" at its offer months - is "Pack_Based_Buying" on, and did the retailer log in after it was switched on?'); throw e; });
+      if (noSave) throw new StepFailed('the booking sheet has no "Save" at its offer months - is "Pack_Based_Buying" on, and did the retailer log in after it was switched on?');
+      out.push(...r.out); const packs = out.reduce((a, x) => a + x.pcs, 0);
+      if (wrong.length) throw new StepFailed(`App bug: ${wrong.slice(0, 3).join(" · ")}`);
+      if (out.length < b.options) throw new StepFailed(`booked only ${out.length} of ${b.options} options with a pack size (${r.problems.slice(0, 3).map((x) => `${x.code}: ${x.skip}`).join(", ") || r.note || "no more options"})`);
+      st.expected += packs; st.options += out.length; st.bookedPcs = (st.bookedPcs || 0) + packs; moved("the last booking");
+      const c1 = await d.cartTotals({ expect: st.expected }), n1 = netTotals(), was = n0?.pcs || 0;
+      if (c1.qty !== c0.qty + packs) throw new StepFailed(`App bug: the cart shows ${c1.qty} packs, ${c0.qty} + ${packs} were booked`);
+      if (!n1 || n1.pcs !== was + picked) throw new StepFailed(`App bug: the cart's Net Qty shows ${n1 ? n1.pcs : "nothing"}, the sheets showed ${was + picked} pcs`);
+      T.pieces = n1.pcs;
+      return { qty: c1.qty, ...(early === "nothing" ? { warning: true } : {}), note: `${out.map((x) => `${x.code}: ${x.pcs} packs = ${x.pieces} pcs (pack of ${[...new Set(x.each)].join(" / ")})`).join(" · ")} · cart ${c1.qty} packs = ${n1.pcs} pcs` + (early === "nothing" ? ' · ⚠ App bug: the month\'s "Save" does nothing and says nothing while a size is empty - every size needs a number, also 0' : "") };
+    },
+    // Client Config "Use P20": a product's page has "Book All" - one sheet of sizes and sets for all its options
+    async ts_bookall(b) {
+      must(); const d = D(), wrong = [], names = []; let missing = false, count = 0, pcs = 0;
+      const c0 = await d.cartTotals({ expect: st.expected }); await d.toTabs();
+      const page = (s) => s.text(/Options? \(Tap to book\)/i), nums = (s) => s.nodes.filter((n) => n.kind === "text" && /^\d+$/.test(n.label));
+      const fn = async () => {
+        const code = d.sheetOf(d.read())?.code || ""; if (d.sheetOf(d.read())) { await d.goBack(); }
+        if (!(await d.soon((s) => page(s) && !d.sheetOf(s) && s.route.settled !== false, 8000))) return { code, skip: "its product page did not show" };
+        await d.rest(900); let s = d.read(); const all = +(page(s).label.match(/^(\d+)/) || [])[1] || 0, title = s.nodes.filter((n) => n.kind === "text" && n.y < 110 && /\d/.test(n.label)).map((n) => n.label.trim())[0] || code;
+        if (d.optionItems(s).some((x) => x.qty > 0)) return { code, skip: "in the cart", inCart: true };
+        const go = s.btn(/^Book All$/i); if (!go) { missing = true; return { code, skip: 'no "Book All"' }; }
+        d.q().press(go.id); const sel = (x) => x.text(/^\d+ Products? Selected$/i);
+        if (!(await d.soon((x) => sel(x) && +sel(x).label.match(/\d+/)[0] > 0 && x.inputs().length, 15000))) return { code, skip: "the Book All sheet did not open" };
+        await d.rest(700); s = d.read(); const n = +sel(s).label.match(/\d+/)[0], sizes = s.inputs().length; if (n !== all) wrong.push(`${title}: the page has ${all} options, Book All takes ${n}`);
+        for (let k = 0; k < 12; k++) { const bad = d.read().inputs().filter((x) => String(x.value) !== String(b.pcs)); if (!bad.length) break; for (const x of bad) d.q().setText(x.id, String(b.pcs)); await d.rest(350); }
+        // minus - number - plus between the sizes and "Total:"
+        const T0 = () => d.read().text(/^Total\s*:$/i), counter = () => { const x = d.read(), tt = T0(), low = Math.max(...x.inputs().map((i) => i.y + i.h)), v = nums(x).filter((m) => m.y > low - 4 && m.y < tt.y - 8).sort((a, z) => a.y - z.y)[0]; if (!v) return null; const l = x.line(v, 14).filter((m) => m.kind === "button"); return { v: +v.label, minus: l.filter((m) => m.x < v.x).sort((a, z) => z.x - a.x)[0], plus: l.filter((m) => m.x > v.x).sort((a, z) => a.x - z.x)[0] }; };
+        for (let k = 0; k < 40; k++) { const c = counter(); if (!c) break; if (c.v === b.sets) break; const g = c.v < b.sets ? c.plus : c.minus; if (!g) break; d.q().press(g.id); await d.rest(300); }
+        const want = sizes * b.pcs * b.sets, tt = T0(), shown = tt && nums(d.read()).filter((m) => m.y > tt.y && m.y < tt.y + 60 && Math.abs(m.x + m.w / 2 - tt.x - tt.w / 2) < 60)[0];
+        if (!shown || +shown.label !== want) return { code, skip: `the sheet's Total shows ${shown ? shown.label : "nothing"}, not ${want} (${sizes} sizes × ${b.pcs} pcs × ${b.sets} sets)` };
+        d.q().press(d.read().btn(/^Add to cart$/i).id);
+        const w = await d.until((x) => { const g = x.dialog(); if (g && !busyBox(g)) return "said"; return page(x) && !sel(x) && x.route.kind !== "sheet" ? "closed" : null; }, 60000, "the product page after Book All"); if (w === "said") return { code, skip: `the app said "${short(await closeMessage(), 80)}"` };
+        await d.rest(1500); s = d.read(); const ov = +(s.text(/^Overall qty/i)?.label.match(/([\d,]+)\s*$/) || [])[1]?.replace(/,/g, "") || 0, items = d.optionItems(s), off = items.filter((x) => x.qty !== want);
+        if (ov !== n * want) wrong.push(`${title}: "Overall qty" shows ${ov}, ${n} options × ${want} pcs = ${n * want}`); else if (off.length) wrong.push(`${title}: ${off.slice(0, 3).map((x) => `${x.code} has ${x.qty}`).join(", ")} instead of ${want} pcs`);
+        count += n; pcs += n * want; names.push(`${title}: ${n} options × ${want} pcs`); return { code: code || title, pcs: n * want };
+      };
+      const why = '"Book All" is not on the product\'s page - is "Use P20 for RaymondHome" on, and did the retailer log in after it was switched on?';
+      const r = await d.walk(b.brand || "Men", b.products, (T.allMem ||= {}), async (t) => { if (missing) throw new StepFailed("stop"); return fn(t); }, say, "booked with Book All").catch((e) => { if (missing) throw new StepFailed(why); throw e; });
+      if (missing && !r.out.length) throw new StepFailed(why); if (wrong.length) throw new StepFailed(`App bug: ${wrong.slice(0, 3).join(" · ")}`);
+      if (r.out.length < b.products) throw new StepFailed(`Book All worked on ${r.out.length} of ${b.products} products (${r.problems.slice(0, 3).map((x) => `${x.code}: ${x.skip}`).join(", ") || "no more products"})`);
+      st.expected += pcs; st.options += count; st.bookedPcs = (st.bookedPcs || 0) + pcs; moved("the last booking");
+      const c1 = await d.cartTotals({ expect: st.expected }); if (c1.qty !== c0.qty + pcs || c1.options !== c0.options + count) throw new StepFailed(`App bug: the cart shows ${c1.qty} pcs in ${c1.options} options, expected ${c0.qty + pcs} in ${c0.options + count}`);
+      return { qty: c1.qty, note: `${names.join(" · ")} · cart ${c1.qty} pcs in ${c1.options} options` };
     },
     // the portal deactivates options while the retailer has them in the cart
     async ts_deactivate(b) {
@@ -312,6 +394,8 @@ export function tradeshow(o) {
       return { cart_qty: want, ...(out.some((x) => /⚠/.test(x)) ? { warning: true } : {}), note: `${want} pcs · ${out.join(" · ")}` };
     },
   };
+  // pack buying: the cart's tables have packs (Qty) and pieces (Net Qty). null = a normal cart
+  function netTotals() { const m = [...texts().matchAll(/Total\s*:\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|\s*([\d,]+)\s*\|\s*[\d,.]+/g)], n = (x) => +x.replace(/,/g, ""); return m.length ? { options: m.reduce((a, x) => a + n(x[1]), 0), packs: m.reduce((a, x) => a + n(x[2]), 0), pcs: m.reduce((a, x) => a + n(x[3]), 0) } : null; }
   const padOpen = (s) => !!(s.btn(/^Clear$/) && s.btn(/^Submit$/));
   async function toSign() {
     const d = D(), SAVE = /^(SAVE|CONFIRM ORDER)$/i; await d.goTab(4); const b = await d.until((s) => s.btn(SAVE), 15000, "the cart's SAVE button"); d.q().press(b.id);
