@@ -272,7 +272,8 @@ export function tradeshow(o) {
         const sh = d.sheetOf(d.read()); if (sh.booked || sh.badge > 0 || save().label === "Saved") return { code, skip: "it is in the cart already" };
         const S4 = packsOf(cat.find((p) => p.Option === code)), k = Math.min(2, sh.boxes.length), pick = () => boxes().slice(0, k), names = pick().map((x) => x.label.trim()), size = names.map((z) => S4[z] || 0), packs = k * b.packs, pcs = size.reduce((a, x) => a + x * b.packs, 0);
         if (size.some((x) => !x)) return { code, skip: `the product master has no pack size (S4) for ${names.join(" / ")}` };
-        const empty = pick().map(under); if (empty.some((x, i) => x !== size[i] && x !== 0)) wrong.push(`${code}: under the empty boxes ${names.join(" / ")} stands ${empty.join(" / ")}, a pack has ${size.join(" / ")} pieces`);
+        // before typing: an empty box shows its pack size; the app fills in what was typed last for this size, then it is packs × pack size
+        pick().forEach((x, i) => { const v = +x.value || 0, u = under(x); if (u !== size[i] * (v || 1) && !(u === 0 && !v)) wrong.push(`${code} ${names[i]}: ${v ? `${v} packs filled in by the app` : "the empty box"} show${v ? "" : "s"} ${u} pieces, a pack has ${size[i]}`); });
         for (let i = 0; i < k; i++) await type(boxes()[i].id, b.packs);
         await d.rest(700); const each = pick().map(under); each.forEach((x, i) => { if (x !== size[i] * b.packs) wrong.push(`${code} ${names[i]}: ${b.packs} packs of ${size[i]} show ${x} pieces`); });
         if (early == null && boxes().length > k) {                     // the other sizes were never touched: does "Save" work?
