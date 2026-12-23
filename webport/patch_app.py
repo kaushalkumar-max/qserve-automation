@@ -29,7 +29,7 @@ def root_of(f):
     return max((r for r in ROOTS if f.startswith(r + os.sep)), key=len)
 
 # 1. pubspec: web stand-ins via dependency_overrides
-SHIMS = ["objectbox", "objectbox_flutter_libs", "path_provider", "firebase_crashlytics", "cloud_firestore"]
+SHIMS = ["objectbox", "flat_buffers", "objectbox_flutter_libs", "path_provider", "firebase_crashlytics", "cloud_firestore"]
 p = os.path.join(app, "pubspec.yaml")
 y = open(p).read()
 lines = y.split("\n")
@@ -92,11 +92,18 @@ report.append(f"files mentioning hooks.slack.com: {len(hooks)} ({', '.join(hooks
 n_qr = 0
 CHECK = re.compile(r"(\w+)\(\)\.retailerCode\.isNotEmpty\s*&&\s*\1\(\)\.(?:retailerPassword|password)\.isNotEmpty")
 FORCE = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return true; })() /* web test build: no QR screen, debug only */'
+# a tradeshow test closes the app and opens it again: with a phone that keeps its data (window.qDisk) and a retailer still
+# logged in, or an order just submitted, the app goes on by its own rules (home / "submitted" page), as on a phone
+KEEP = '(() { ApiList.setBaseURL = "https://debug.qartsolutions.com"; return !(qtest_keep.qtestKept() && (RetailerDatabase().getCurrentRetailer() != null || (QVenueHelper.prefs.getBool(Const.afterConfirmation) ?? false))); })() /* web test build: no QR screen, debug only */'
 for f in dart_files():
     s = open(f, errors="ignore").read()
     if "class DeepLinkHandler" in s or not CHECK.search(s):
         continue
-    s2, n = CHECK.subn(FORCE, s, count=1)
+    own_rules = all(x in s for x in ("RetailerDatabase()", "QVenueHelper.prefs", "Const.afterConfirmation"))
+    s2, n = CHECK.subn(KEEP if own_rules else FORCE, s, count=1)
+    if own_rules:
+        _p = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
+        s2 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_p}/qtest_bridge.dart' as qtest_keep;\n", s2, count=1)
     if not re.search(r"import [^;]*api_list\.dart", s2):
         defs = [g for g in dart_files()
                 if re.search(r"class\s+ApiList\b", open(g, errors="ignore").read())]
@@ -106,7 +113,7 @@ for f in dart_files():
             s2 = re.sub(r"^(import [^\n]*;\n)", "\\1import 'package:%s/%s';\n" % (pkg, rel), s2, count=1, flags=re.M)
     open(f, "w").write(s2)
     n_qr += 1
-    report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login")
+    report.append(f"{os.path.relpath(f, app)}: QR screen skipped, debug server, ID/password login" + (" - unless the dashboard's phone still has a login (tradeshow tests)" if own_rules else ""))
 if not n_qr:
     report.append("QR screen: start-up check NOT found - QR screen still shown")
     # excerpt for the encrypted report only (PATCH_DIAG), never printed to the public log
@@ -243,6 +250,7 @@ report.append(f"phone-type checks answered as Android on the web: {n_pf}")
 # 3h. Internet checks via InternetAddress.lookup (DNS) cannot run in a browser and always say "offline".
 #     In the web build the enclosing Future<bool> check returns true (a real outage still fails the API call).
 n_net, n_left = 0, 0
+_mainpkg = re.search(r"^name:\s*(\S+)", open(os.path.join(app, "pubspec.yaml")).read(), re.M).group(1)
 HDR = re.compile(r"Future<bool>\s+\w+\s*\([^)]*\)\s*async\s*\{")
 for f in dart_files():
     s0 = open(f, errors="ignore").read()
@@ -257,8 +265,9 @@ for f in dart_files():
             n_left += 1
     s1 = s0
     for pos in sorted(ins, reverse=True):
-        s1 = s1[:pos] + "\n    if (identical(0, 0.0)) return true; // web test build: no DNS lookups in a browser\n" + s1[pos:]
+        s1 = s1[:pos] + "\n    if (identical(0, 0.0)) return !qtest_net.qtestOffline(); // web test build: no DNS lookups in a browser; the dashboard's internet switch\n" + s1[pos:]
     if ins:
+        s1 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_mainpkg}/qtest_bridge.dart' as qtest_net;\n", s1, count=1)
         open(f, "w").write(s1); n_net += len(ins)
 report.append(f"internet checks answered online on the web: {n_net} (lookups not covered: {n_left})")
 
@@ -269,11 +278,12 @@ for f in dart_files():
     s0 = open(f, errors="ignore").read()
     if "NetworkStatus.Offline" not in s0 or re.search(r"enum\s+NetworkStatus", s0):
         continue
-    s1, n1 = re.subn(r"([\w.?!()]+)\s*==\s*NetworkStatus\.Offline", r"(!identical(0, 0.0) && \1 == NetworkStatus.Offline)", s0)
-    s1, n2 = re.subn(r"([\w.?!()]+)\s*!=\s*NetworkStatus\.Online", r"(!identical(0, 0.0) && \1 != NetworkStatus.Online)", s1)
+    s1, n1 = re.subn(r"([\w.?!()]+)\s*==\s*NetworkStatus\.Offline", r"((!identical(0, 0.0) || qtest_off.qtestOffline()) && \1 == NetworkStatus.Offline)", s0)
+    s1, n2 = re.subn(r"([\w.?!()]+)\s*!=\s*NetworkStatus\.Online", r"((!identical(0, 0.0) || qtest_off.qtestOffline()) && \1 != NetworkStatus.Online)", s1)
     if n1 + n2:
+        s1 = re.sub(r"(?m)^(import [^\n]*;\n)", lambda m: m.group(1) + f"import 'package:{_mainpkg}/qtest_bridge.dart' as qtest_off;\n", s1, count=1)
         open(f, "w").write(s1); n_off += n1 + n2
-report.append(f"offline checks off on the web: {n_off}")
+report.append(f"offline checks follow the dashboard's internet switch: {n_off}")
 
 # 3i1. The login page's (i) button sits in the very corner of the screen, where a rounded phone screen cuts it: moved in.
 n_i = 0
@@ -301,12 +311,30 @@ report.append(f"network watcher starts online on the web: {n_on}")
 #     In the web build they become path-only stand-ins: exists -> false, create/delete/write -> no-op.
 WEB_IO = ("""// web test build: browser-safe Directory/File
 import 'dart:io' as io;
+import 'dart:js_interop' as js;
+import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 io.Directory webDirectory(String path) => identical(0, 0.0) ? _WebDir(path) : io.Directory(path);
 io.File webFile(String path) => identical(0, 0.0) ? _WebFile(path) : io.File(path);
 
+// the folder of the app's saved data, when the dashboard keeps it (window.qDisk): logging out deletes it, as on a phone
+bool _kept(Object self, String what) {
+  if (self is! _WebDir) return false;
+  try {
+    final js.JSAny? d = globalContext['qDisk'];
+    if (d == null) return false;
+    final js.JSAny? r = (d as js.JSObject).callMethod<js.JSAny?>(what.toJS, self.path.toJS);
+    return r != null && r.dartify() == true;
+  } catch (_) {
+    return false;
+  }
+}
+
 dynamic _common(Object self, Invocation i) {
   final n = i.memberName.toString();
+  if (n.contains('exists') && _kept(self, 'has')) return n.contains('Sync') ? true : Future.value(true);
+  if (n.contains('delete')) _kept(self, 'drop');
   if (n.contains('exists')) return n.contains('Sync') ? false : Future.value(false);
   if (n.contains('Sync')) return null;
   if (n.contains('create') || n.contains('delete') || n.contains('write') || n.contains('rename') || n.contains('copy')) {
@@ -550,6 +578,11 @@ if os.path.exists(idx):
         h = re.sub(r"<head>", lambda m: "<head>\n<script>\n  // own storage per tab: this tab's phone keeps its own saved settings (two tabs never mix)\n"
             "  try { Object.defineProperty(window, 'localStorage', { configurable: true, get: function () { return window.sessionStorage; } }); window.__qOwnStore = true; } catch (e) {}\n</script>", h, count=1)
         report.append("web/index.html: each dashboard tab keeps its own app storage")
+    # the dashboard's own hook, the very first thing of the page: a tradeshow test gives this phone its own storage,
+    # an internet switch and its own clock before the app starts. Without it nothing changes.
+    if "__qBoot" not in h:
+        h = re.sub(r"<head>", lambda m: "<head>\n<script>\n  (function () { var e = null; try { e = window.frameElement; } catch (x) {} if (e && typeof e.__qBoot === 'function') { try { e.__qBoot(window); } catch (x) { console.error('phone set-up: ' + (x && x.stack || x)); } } })();\n</script>", h, count=1)
+        report.append("web/index.html: hook for the dashboard's phone set-up (own storage, internet switch, clock)")
     js = """<script>
   // QServe web test build: debug-server API calls go through this site's /api proxy (same origin, no CORS)
   (function () {

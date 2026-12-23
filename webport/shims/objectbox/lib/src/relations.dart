@@ -11,6 +11,7 @@ class RelInfo<SourceEntityT> {
   const RelInfo.toMany(this.id, this.objectId) : type = RelType.toMany;
   const RelInfo.toManyBacklink(this.id, this.objectId) : type = RelType.toManyBacklink;
   const RelInfo.toOneBacklink(this.id, this.objectId, [Object? srcFieldCondition]) : type = RelType.toOneBacklink;
+  Type get sourceType => SourceEntityT;
   @override
   bool operator ==(Object other) => other is RelInfo && other.type == type && other.id == id && other.objectId == objectId;
   @override
@@ -123,7 +124,25 @@ class ToMany<EntityT> extends ListBase<EntityT> {
 
   void applyToDb({PutMode mode = PutMode.put, Object? tx}) {
     final s = _store ?? Store.lastOpened;
-    if (s != null) putItems(s);
+    if (s == null) return;
+    s.saving(() {
+      putItems(s);
+      final r = _rel;
+      if (r != null && r.objectId != 0) s.touch(r.sourceType, r.objectId);
+    });
+  }
+
+  /// the ids of what this list holds, as saved on the phone
+  List<int> itemIds(Store store) => [for (final e in _items) store.idOf<EntityT>(e) ?? 0].where((i) => i != 0).toList();
+
+  /// the app was opened again: the list gets its saved items back
+  void restoreItems(Store store, List<int> ids) {
+    _store = store;
+    _items.clear();
+    for (final id in ids) {
+      final EntityT? e = store.box<EntityT>().get(id);
+      if (e != null) _items.add(e);
+    }
   }
 
   void putItems(Store store) => obxGuard('ToMany<$EntityT> save items', () => _putItems(store));

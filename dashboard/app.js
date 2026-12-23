@@ -8,6 +8,8 @@ import jsQR from "https://esm.sh/jsqr@1.4.0";
 import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, stepNames, runCustom } from "./sim.js";
 import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
+import { isTs } from "./tradeshow-steps.js";
+import { restoreSettings } from "./tradeshow.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 // Nobody signs in here, so the database client needs no session. By default it asks the browser for a lock that all tabs of
@@ -133,6 +135,7 @@ const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - 
 
 // ---------------- main screen ----------------
 async function startMain() {
+  restoreSettings().catch(() => {});   // a portal setting a closed tab had left switched on
   app.innerHTML = `<div class="boot">Loading dashboard…</div>`;
   // a call that never answers must not leave the page on "Loading": it is asked again, then the reason is shown
   for (let i = 0; i < 3 && !S.cases.length; i++) {
@@ -199,8 +202,9 @@ function renderCards() {
       <select id="casePick" class="select">
         ${(() => {
           const opt = (c) => `<option value="${esc(c.key)}" ${S.selected.size === 1 && S.selected.has(c.key) ? "selected" : ""}>${esc(c.name)}</option>`;
-          const wop = S.cases.filter((c) => !isOpCase(c)), op = S.cases.filter(isOpCase);
+          const show = S.cases.filter(isShowCase), wop = S.cases.filter((c) => !isOpCase(c) && !isShowCase(c)), op = S.cases.filter((c) => isOpCase(c) && !isShowCase(c));
           return (wop.length ? `<optgroup label="Without Open Portal">${wop.map(opt).join("")}</optgroup>` : "")
+            + (show.length ? `<optgroup label="Tradeshow situations">${show.map(opt).join("")}</optgroup>` : "")
             + (op.length ? `<optgroup label="Open Portal">${op.map(opt).join("")}</optgroup>` : "")
             + `<option value="__all" ${S.selected.size > 1 ? "selected" : ""}>All test cases (${allCases().length})</option>`;
         })()}
@@ -336,11 +340,13 @@ function giftPictures(w) {
 
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
-// The list has two groups: Without Open Portal / Open Portal.
+// The list has three groups: Without Open Portal / Tradeshow situations / Open Portal.
 const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
-const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
+const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
+// what goes wrong at a tradeshow (internet, a closed app, two phones ...): a group of its own
+const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
@@ -738,7 +744,7 @@ async function runOne(c, batch, q, appVersion) {
     fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
-      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload });
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload, frame: S.frame });
     } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
       portalLive, caseName: c.name, progress,
       upload,
@@ -912,7 +918,7 @@ function renderCaseList() {
           ${ownCase(c) ? `<button class="st-del" data-act="studio-del" data-key="${esc(c.key)}" title="Delete this test case" ${S.local.running ? "disabled" : ""}>×</button>` : ""}</div>`;
   const group = (title, l) => (l.length ? `<div class="st-g">${title}<i>${l.length}</i></div>${l.map(row).join("")}` : "");
   const top = box.scrollTop;
-  box.innerHTML = hit.length ? group("Without Open Portal", hit.filter((c) => !isOpCase(c))) + group("Open Portal", hit.filter(isOpCase)) : `<div class="muted st-empty">${S.cases.length ? "No test case matches." : "No test cases yet."}</div>`;
+  box.innerHTML = hit.length ? group("Without Open Portal", hit.filter((c) => !isOpCase(c) && !isShowCase(c))) + group("Tradeshow situations", hit.filter(isShowCase)) + group("Open Portal", hit.filter((c) => isOpCase(c) && !isShowCase(c))) : `<div class="muted st-empty">${S.cases.length ? "No test case matches." : "No test cases yet."}</div>`;
   box.scrollTop = top; $("#stCount").textContent = S.cases.length;
   $("#stFoot").innerHTML = `${S.bld.keepDraft ? `<button class="linkbtn" data-act="studio-draft">✎ Continue the draft</button>` : ""}
         <button class="linkbtn" data-act="studio-hand">Build steps by hand →</button>`;

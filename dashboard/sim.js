@@ -9,6 +9,7 @@ export class StepFailed extends Error {}
 export class NotHere extends StepFailed { constructor(m) { super(m); this.nothere = true; } }
 export const noReport = (name, shown) => new NotHere(`⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${name}" report (the client settings hide it) - nothing to check here. It shows: ${(shown || []).join(", ") || "none"}`);
 import { wsleep } from "./wtimer.js";
+import { TS_BLOCKS, tsNames, isTs } from "./tradeshow-steps.js";
 const sleep = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const APP_VERSION_API = 809023;
 // QArt server calls from the dashboard go to this tab's portal: /api = debug, /qa/api = QA (vercel.json)
@@ -817,6 +818,8 @@ export const BLOCKS = {
   rtb_portal: { label: "Portal: NSM wise RTB Dump has this retailer's RTB lines", params: {} },
 };
 
+Object.assign(BLOCKS, TS_BLOCKS);   // tradeshow situations (Real app only)
+
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
 export function normalizeSteps(steps) {
   return (Array.isArray(steps) ? steps : []).slice(0, 60).map((s) => {
@@ -882,7 +885,7 @@ export function blockSteps(b) {
       const does = [b.change ? `${b.change > 9000 ? "every option" : pl(b.change, "option")} to ${b.qty} pcs` : "", b.zero ? `${pl(b.zero, "option")} to 0` : "", b.add ? `${pl(b.add, "new option")}` : ""].filter(Boolean).join(", ");
       return [`Portal: Order Module ${b.format.toLowerCase()} - download, type ${does || "nothing"}, upload${/^row/i.test(b.format) ? " only these rows" : ""}`];
     }
-    default: return [BLOCKS[b.type]?.label || b.type];
+    default: return isTs(b.type) ? tsNames(b) : [BLOCKS[b.type]?.label || b.type];
   }
 }
 export const stepNames = (steps) => normalizeSteps(steps).flatMap(blockSteps);
@@ -913,7 +916,7 @@ export async function portalAdmin(action, body) {
   }
 }
 // a long portal action that says what it is doing while it works (one JSON line each, the result last)
-async function portalStream(action, body, say) {
+export async function portalStream(action, body, say) {
   let out = null;
   try {
     const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });

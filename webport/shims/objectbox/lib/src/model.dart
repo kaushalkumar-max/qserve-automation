@@ -93,6 +93,11 @@ class EntityDefinition<T> {
       required this.getId, required this.setId, required this.objectToFB, required this.objectFromFB});
 
   Type type() => T;
+
+  // the phone's storage (disk.dart), with this entity's own type
+  void saveRows(Store store, Iterable<int> ids) => store.box<T>().saveRows(ids);
+  void restoreRows(Store store, List rows) => store.box<T>().restoreRows(rows);
+  void relinkRows(Store store, List rows) => store.box<T>().relinkRows(rows);
 }
 
 class ModelDefinition {

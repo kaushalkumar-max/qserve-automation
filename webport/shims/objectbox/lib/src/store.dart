@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flat_buffers/flat_buffers.dart' as fb;
 
+import 'disk.dart';
 import 'model.dart';
 import 'query.dart';
 import 'relations.dart';
@@ -138,6 +141,10 @@ class Store {
   final Map<Type, Map<int, _Row>> _data = {};
   final Map<Type, int> _nextId = {};
   bool _closed = false;
+  // the phone's storage (see disk.dart): what a save touched is written when that save is done
+  final bool _disk = QDisk.on;
+  final Map<Type, Set<int>> _touched = {};
+  int _depth = 0;
 
   Store(ModelDefinition modelDefinition,
       {String? directory,
@@ -154,6 +161,46 @@ class Store {
     _open[directoryPath] = this;
     lastOpened = this;
     obxTrace('open store $directoryPath');
+    if (_disk) obxGuard('read the saved data of $directoryPath', _restore);
+  }
+
+  /// the app was closed and is opened again: every saved record comes back, then the lists that belong to it
+  void _restore() {
+    final String saved = QDisk.load(directoryPath);
+    if (saved.isEmpty) return;
+    final Map<String, EntityDefinition> byName = {for (final d in _defs.bindings.values) d.model.name: d};
+    final List all = jsonDecode(saved) as List;
+    for (final e in all) {
+      byName[(e as List)[0]]?.restoreRows(this, e[1] as List);
+    }
+    for (final e in all) {
+      byName[(e as List)[0]]?.relinkRows(this, e[1] as List);
+    }
+    obxTrace('saved data is back: ${all.map((e) => '${(e as List)[0]} x${(e[1] as List).length}').join(', ')}');
+  }
+
+  void touch(Type t, int id) {
+    if (!_disk) return;
+    (_touched[t] ??= <int>{}).add(id);
+    if (_depth == 0) _flush();
+  }
+
+  /// one save of the app: everything it touches is written together at its end
+  R saving<R>(R Function() f) {
+    if (!_disk) return f();
+    _depth++;
+    try {
+      return f();
+    } finally {
+      if (--_depth == 0) _flush();
+    }
+  }
+
+  void _flush() {
+    if (_touched.isEmpty) return;
+    final Map<Type, Set<int>> now = Map.of(_touched);
+    _touched.clear();
+    now.forEach((t, ids) => _defs.bindings[t]?.saveRows(this, ids));
   }
 
   factory Store.attach(ModelDefinition modelDefinition, String? directoryPath,
@@ -206,7 +253,7 @@ class Store {
 
   Map<int, _Row> _rows<T>() => _data[T] ??= <int, _Row>{};
 
-  R runInTransaction<R>(TxMode mode, R Function() fn) => fn();
+  R runInTransaction<R>(TxMode mode, R Function() fn) => saving(fn);
 
   Future<R> runInTransactionAsync<R, P>(TxMode mode, FutureOr<R> Function(Store, P) callback, P param) async =>
       await callback(this, param);
@@ -246,7 +293,7 @@ class Box<T> {
   }
 
   int put(T object, {PutMode mode = PutMode.put}) {
-    final id = obxGuard('put ${_def.model.name}', () => _put(object, mode));
+    final id = obxGuard('put ${_def.model.name}', () => _store.saving(() => _put(object, mode)));
     if (_def.model.name == 'OrderItem' && !_bulk) {
       try {
         final rels = _def.toManyRelations(object).values.map((m) => m.debugItems(_store)).join(' | ');
@@ -284,7 +331,57 @@ class Box<T> {
       InternalToManyAccess.setRelInfo<T>(m, _store, RelInfo<T>.toMany(0, id));
     }
     _rows[id] = _Row<T>(object, _snapshot(object));
+    _store.touch(T, id);
     return id;
+  }
+
+  // ---- the phone's storage (disk.dart) ----
+  static String _relKey(RelInfo r) => '${r.type.index}:${r.id}';
+
+  void saveRows(Iterable<int> ids) {
+    final def = _def;
+    final List out = [];
+    for (final id in ids) {
+      final row = _rows[id];
+      if (row == null) continue;
+      final List flat = [];
+      row.fields.forEach((slot, v) {
+        if (v != null) flat..add(slot)..add(v);
+      });
+      final Map<String, List<int>> rels = {};
+      def.toManyRelations(row.object as T).forEach((r, m) => rels[_relKey(r)] = m.itemIds(_store));
+      out.add(rels.isEmpty ? [id, flat] : [id, flat, rels]);
+    }
+    if (out.isNotEmpty) QDisk.put(_store.directoryPath, def.model.name, jsonEncode(out));
+  }
+
+  void restoreRows(List rows) {
+    final def = _def;
+    for (final r in rows) {
+      final int id = ((r as List)[0] as num).toInt();
+      final List flat = r[1] as List;
+      final Map<int, Object?> fields = {for (var i = 0; i + 1 < flat.length; i += 2) (flat[i] as num).toInt(): flat[i + 1]};
+      fb.BufferContext.next = fields;
+      final T object = def.objectFromFB(_store, ByteData(0));
+      fb.BufferContext.next = null;
+      def.setId(object, id);
+      _rows[id] = _Row<T>(object, fields);
+      if ((_store._nextId[T] ?? 0) < id) _store._nextId[T] = id;
+    }
+  }
+
+  void relinkRows(List rows) {
+    final def = _def;
+    for (final r in rows) {
+      if ((r as List).length < 3) continue;
+      final row = _rows[(r[0] as num).toInt()];
+      if (row == null) continue;
+      final Map rels = r[2] as Map;
+      def.toManyRelations(row.object as T).forEach((rel, m) {
+        final Object? ids = rels[_relKey(rel)];
+        if (ids is List) m.restoreItems(_store, [for (final i in ids) (i as num).toInt()]);
+      });
+    }
   }
 
   Future<int> putAsync(T object, {PutMode mode = PutMode.put}) async => put(object, mode: mode);
@@ -298,7 +395,7 @@ class Box<T> {
   List<int> putMany(List<T> objects, {PutMode mode = PutMode.put}) {
     _bulk = true;
     final List<int> ids;
-    try { ids = [for (final o in objects) put(o, mode: mode)]; } finally { _bulk = false; }
+    try { ids = _store.saving(() => [for (final o in objects) put(o, mode: mode)]); } finally { _bulk = false; }
     obxTrace('putMany ${_def.model.name} x${objects.length} -> ${_rows.length} rows (store ${_store.directoryPath})');
     return ids;
   }
@@ -326,13 +423,18 @@ class Box<T> {
   int count({int limit = 0}) => limit > 0 && _rows.length > limit ? limit : _rows.length;
   bool isEmpty() => _rows.isEmpty;
 
-  bool remove(int id) => _rows.remove(id) != null;
+  bool remove(int id) {
+    final bool had = _rows.remove(id) != null;
+    if (had && _store._disk) QDisk.remove(_store.directoryPath, _def.model.name, id);
+    return had;
+  }
   Future<bool> removeAsync(int id) async => remove(id);
   int removeMany(List<int> ids) => ids.where(remove).length;
   Future<int> removeManyAsync(List<int> ids) async => removeMany(ids);
   int removeAll() {
     final n = _rows.length;
     _rows.clear();
+    if (_store._disk) QDisk.clear(_store.directoryPath, _def.model.name);
     obxTrace('removeAll ${_def.model.name}: $n rows cleared (store ${_store.directoryPath})');
     return n;
   }
