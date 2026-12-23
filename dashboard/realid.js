@@ -848,6 +848,111 @@ export function idDriver(frame, old) {
     return walk(brand, options, mem, async () => { const r = await mixSheet(mem.mixNo, mem); if (!r.skip) mem.mixNo++; return r; }, progress, "booked", category);
   }
 
+  // ---------- one option by its code: Home > Search by product code > its row > the booking sheet ----------
+  async function openOption(code) {
+    await toTabs(); await goTab(0);
+    await act((s) => s.btn(/^Search by product code/i), (s) => s.inputs().length > 0 && s.nav().length !== 5, "the search page", { wait: 3000 });
+    const f = await until((s) => s.inputs()[0] || null, 6000, "the search box");
+    q().setText(f.id, code); await drawn(2);
+    const row = await soon((s) => s.btn(new RegExp("OP:\\s*" + code.replace(/[^\w-]/g, ".") + "\\b", "i")), 6000); if (!row) return false;
+    press(row.id); await drawn(1); return true;
+  }
+
+  // ---------- several retailers in one app (menu > Add Retailers) ----------
+  const addPage = (s) => s.has(/^\+\s*Add Retailer$/i);
+  async function openRetailers() {
+    if (addPage(read())) return;
+    await openMenu(); await act((s) => s.btn(/^Add Retailers$/i), addPage, "Add Retailers", { wait: 3000 }); await rest(1200);
+  }
+  const homeArrow = async () => { await act((s) => s.nodes.filter((n) => n.kind === "button" && n.y < 130 && n.x < 60).sort((a, b) => a.x - b.x)[0], (s) => s.nav().length === 5, "the back arrow", { wait: 3000 }); await rest(800); };
+  // the cards of that page: every retailer of this phone with its Total Quantity
+  async function retailerCards() {
+    await openRetailers();
+    const L = () => read().lists.find((l) => !l.grid && l.count > 0), out = [];
+    for (let i = 0; i < (L()?.count || 0); i++) {
+      if (!read().item(L().i, i).length) { q().showItem(L().i, i); await rest(400); }
+      await soon((s) => s.item(L()?.i, i).some((n) => /Total Quantity/i.test(n.label)), 10000);
+      const it = read().item(L().i, i), T = it.filter((n) => n.kind === "text").map((n) => n.label.trim());
+      out.push({ i, code: T.find((t) => /^[A-Z0-9]{3,12}$/i.test(t) && /\d/.test(t)) || "", name: T.find((t) => /[A-Za-z]{3}/.test(t) && !/Total Quantity|Save and Exit/i.test(t)) || "", qty: num(T.find((t) => /Total Quantity/i.test(t))) });
+    }
+    return out;
+  }
+  // tap a retailer's card: the app then shows that retailer's cart and reports
+  async function switchRetailer(code) {
+    const card = (await retailerCards()).find((c) => c.code === String(code)); if (!card) throw new StepFailed(`${code} is not one of the app's retailers`);
+    const L = read().lists.find((l) => !l.grid && l.count > 0);
+    if (!read().item(L.i, card.i).length) { q().showItem(L.i, card.i); await rest(400); }
+    const n = read().item(L.i, card.i).filter((x) => x.kind === "button" && !/Save and Exit/i.test(x.label)).sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!n) throw new StepFailed(`${code}'s card cannot be tapped`);
+    press(n.id); await rest(1000); await homeArrow();
+    if (!read().has(new RegExp("^" + code + "$"))) await goTab(0);
+  }
+  async function addRetailer(code, pw) {
+    await openRetailers();
+    await act((s) => s.btn(/^\+\s*Add Retailer$/i), (s) => loginPage(s), "+ Add Retailer", { wait: 4000 });
+    const good = (s) => /logged in successfully/i.test(`${s.dialog()?.text || ""} ${s.toast}`);
+    for (let t = 0; t < 4; t++) {
+      for (let k = 0, held = 0; k < 60 && held < 2; k++) {
+        const l = read().inputs().sort((x, y) => x.y - y.y), c = l.find((n) => /code/i.test(n.label)) || l[0], p = l.find((n) => /password/i.test(n.label)) || l[1];
+        if (!c || !p) { await pause(200); continue; }
+        if (c.value === String(code) && p.value === String(pw)) { held++; await drawn(1); continue; }
+        held = 0; q().setText(c.id, String(code)); q().setText(p.id, String(pw)); await drawn(1); await pause(120);
+      }
+      const n = read().btn(/^log ?in$/i); if (n) press(n.id);
+      let said = ""; await drawn(1);
+      await soon((s) => { if (good(s)) return true; const d = s.dialog(); if (d && !(PROGRESS.test(d.text) && d.text.length < 80)) { said = d.text; return true; } return s.nav().length === 5 && !s.busy(); }, 90000);
+      if (good(read()) || (!said && read().nav().length === 5)) { if (read().dialog()) await dismiss(); await rest(1500); return; }
+      await dismiss();
+      if (!/No Internet|timed? ?out|try again|something went wrong|server|5\d\d|connection/i.test(said)) throw new StepFailed(`adding ${code}: the app said ${short(said, 160)}`);
+      await wsleep(2500);
+    }
+    throw new StepFailed(`${code} could not be added to the app (screen: ${read().brief()})`);
+  }
+  // the booking sheet with a column per retailer: { codes, sizes: [{ size, boxes }], totals, months: [{ name, cells: [{ value, plus, minus }] }], add }
+  function multiSheet(s) {
+    const add = s.btn(ADD), t = add && s.tables().find((x) => x.rows.filter((r) => (r.inputs || []).filter(Boolean).length > 1).length); if (!t) return null;
+    const col = (r, c) => r.inputs?.[c] || null, cols = Math.max(...t.rows.map((r) => (r.inputs || []).length));
+    const codes = []; for (let c = 1; c < cols; c++) codes.push((String(t.rows[0]?.cells[c] || "").match(/\b(?=[A-Z]*\d)[A-Z0-9]{3,12}\b/i) || [""])[0]);
+    const sizes = t.rows.filter((r) => (r.inputs || []).filter(Boolean).length).map((r) => ({ size: String(r.cells[0] || "").trim(), boxes: codes.map((_, j) => col(r, j + 1)) }));
+    const tot = t.rows.find((r) => /^Total$/i.test(String(r.cells[0] || "").trim())), low = Math.max(...s.nodes.filter((n) => n.table === t.table).map((n) => n.y + n.h));
+    const cx = (n) => n.x + n.w / 2, cy = (n) => n.y + n.h / 2, T = s.nodes.filter((n) => n.kind === "text" && n.table == null && n.y > low - 4), B = s.nodes.filter((n) => n.kind === "button" && n.table == null && n.y > low - 40 && !/[A-Za-z0-9]/.test(n.label));
+    const near = (v, up) => B.filter((b) => Math.abs(cx(b) - cx(v)) < 16 && (up ? cy(b) < cy(v) - 4 : cy(b) > cy(v) + 4) && Math.abs(cy(b) - cy(v)) < 70).sort((a, b) => Math.abs(cy(a) - cy(v)) - Math.abs(cy(b) - cy(v)))[0] || null;
+    const months = T.filter((n) => n.x < 70 && /^[A-Za-z][A-Za-z0-9 .'-]{2,}$/.test(n.label.trim())).map((m) => ({ name: m.label.trim(), cells: T.filter((v) => /^\d+$/.test(v.label) && v.x > m.x + 24 && Math.abs(cy(v) - cy(m)) < 34).sort((a, b) => a.x - b.x).map((v) => ({ value: +v.label, plus: near(v, true), minus: near(v, false) })) })).filter((m) => m.cells.length === codes.length);
+    return { codes, sizes, totals: codes.map((_, j) => num(tot?.cells[j + 1])), months, add };
+  }
+  // book options for all retailers of the phone, each with its own sizes, pieces and offer months: planOf(option no, retailer
+  // no, sizes, months) -> { sizes, months } (both empty = this retailer leaves the option out). mem.multi[code][option] = what was typed
+  async function multiMany(options, want, planOf, mem, progress) {
+    mem.multi ||= {}; const out = [], problems = []; let bad = 0;
+    for (const opt of options) {
+      if (out.length >= want) break;
+      try {
+        if (!(await openOption(opt))) { problems.push({ code: opt, skip: "the app's search does not find it" }); continue; }
+        const up = await soon((s) => multiSheet(s) || (s.dialog() && !PROGRESS.test(s.dialog().text) ? "said" : null), 12000);
+        if (!up || up === "said") { const said = read().dialog()?.text || ""; if (said) await dismiss(); throw new StepFailed(said ? `the app said: ${short(said, 90)}` : "the booking sheet for all retailers did not open"); }
+        await rest(500);
+        let m = multiSheet(read()); const k = out.length, on = m.sizes.filter((z) => z.boxes.every((b) => b && b.enabled)).map((z) => z.size), plan = m.codes.map((_, j) => planOf(k, j, on, m.months.map((x) => x.name)));
+        for (let t = 0; t < 5; t++) {
+          m = multiSheet(read()); const wrong = m.sizes.flatMap((z) => z.boxes.map((b, j) => [b, plan[j].sizes[z.size] || 0])).filter(([b, v]) => b && b.enabled && (+b.value || 0) !== v); if (!wrong.length) break;
+          for (const [b, v] of wrong) q().setText(b.id, v ? String(v) : ""); await rest(300);
+        }
+        for (let t = 0; t < 8; t++) {
+          m = multiSheet(read()); let n = 0;
+          for (const x of m.months) x.cells.forEach((c, j) => { const v = plan[j].months[x.name] || 0; for (let p = c.value; p < v && c.plus; p++) { q().press(c.plus.id); n++; } for (let p = c.value; p > v && c.minus; p--) { q().press(c.minus.id); n++; } });
+          if (!n) break; await rest(350);
+        }
+        const sum = (o) => Object.values(o).reduce((x, v) => x + v, 0), T = plan.map((p) => sum(p.sizes) * sum(p.months));
+        const ok = await soon((s) => { const x = multiSheet(s); return x && T.every((v, j) => x.totals[j] === v); }, 3000); m = multiSheet(read());
+        if (!ok) throw new StepFailed(`the sheet's Total row shows ${m?.totals.join(", ")}, not ${T.join(", ")}`);
+        press(m.add.id); await drawn(1);
+        if (!(await soon((s) => !multiSheet(s), 20000))) throw new StepFailed("Add to cart did nothing");
+        await rest(500); if (read().dialog()) { const said = read().dialog().text; await dismiss(); throw new StepFailed(`the app said: ${short(said, 90)}`); }
+        m.codes.forEach((c, j) => { if (T[j]) (mem.multi[c] ||= {})[opt] = plan[j]; });
+        out.push({ code: opt, pcs: T.reduce((x, v) => x + v, 0), each: T }); bad = 0; if (progress) progress(`${out.length} of ${want} options booked for ${m.codes.length} retailers`);
+      } catch (e) { problems.push({ code: opt, skip: short(e.message || e, 120) }); if (++bad >= 6) throw new StepFailed(`6 options in a row could not be booked for all retailers - last: ${problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`); }
+    }
+    await toTabs(); return { out, problems };
+  }
+
   // ---------- Export cart ----------
   const openMenu = async () => {
     await goTab(0);
@@ -883,7 +988,8 @@ export function idDriver(frame, old) {
     }, progress, "rated", category);
   }
   // book by grade: the grade fills the sizes from the conversion table, then the sets. conf = { "Brand|Category": { grade: { size: ratio } } }
-  async function rtbMany({ brand, options, sets }, conf, mem, progress) {
+  // mix = every option in its own offer months (1 to 3 of them, 1 or 2 sets), else all sets in the first month
+  async function rtbMany({ brand, options, sets, mix }, conf, mem, progress) {
     mem.rtb ||= {}; let n = Object.keys(mem.rtb).length;
     return walk(brand, options, mem, async () => {
       let sh = sheetOf(read()); const code = sh.code;
@@ -892,12 +998,18 @@ export function idDriver(frame, old) {
       if (sh.badge > 0 || sh.booked || sh.months.some((m) => m.value > 0)) return { code, skip: "in the cart", inCart: true };
       const g = sh.grades[n % sh.grades.length].label;
       press(sh.grades.find((x) => x.label === g).id); await rest(500);
-      await setMonths(sets); await rest(300);
+      const months = {}, M = sh.months;
+      if (mix && M.length) {
+        for (let j = 0; j < Math.min(M.length, 1 + (n % 3)); j++) months[M[(n + j) % M.length].name] = 1 + ((n + j) % 2);
+        for (let t = 0; t < 60; t++) { const bad = (sheetOf(read())?.months || []).find((m) => m.value !== (months[m.name] || 0)); if (!bad) break; press((bad.value < (months[bad.name] || 0) ? bad.plus : bad.minus).id); await rest(200); }
+        sets = Object.values(months).reduce((a, v) => a + v, 0);
+      } else { await setMonths(sets); if (M.length) months[M[0].name] = sets; }
+      await rest(300);
       sh = sheetOf(read()); const total = sh?.total || 0;
       const match = Object.entries(conf).find(([, t]) => t[g] && Object.values(t[g]).reduce((a, v) => a + v, 0) * sets === total);
       if (!total || !match) return { code, skip: "already handled in this test", why: "its category is not in the conversion table" };
       const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
-      mem.rtb[code] = { grade: g, ratios: match[1][g], sets, qty: total, category: match[0].split("|")[1] };
+      mem.rtb[code] = { grade: g, ratios: match[1][g], sets, months, qty: total, category: match[0].split("|")[1] };
       n++; return { code, grade: g, pcs: total };
     }, progress);
   }
@@ -1038,5 +1150,5 @@ export function idDriver(frame, old) {
   }
 
   return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
-    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }

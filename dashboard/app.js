@@ -198,7 +198,7 @@ function renderCards() {
         const sel = S.cases.filter((c) => S.selected.has(c.key));
         if (sel.length > 1) return `<div class="pick-d">Runs all ${sel.length} cases one after another.</div>`;
         const c = sel[0]; if (!c) return "";
-        return `<div class="pick-d">${c.custom ? `<span class="tag">custom</span> ` : ""}${isQaCase(c) ? `<span class="tag">QA portal only</span> ` : ""}${esc(c.description || "")}</div>
+        return `<div class="pick-d">${c.custom ? `<span class="tag">custom</span> ` : ""}${isQaCase(c) ? `<span class="tag">QA portal only</span> ` : ""}${isDebugCase(c) ? `<span class="tag">Debug portal only</span> ` : ""}${esc(c.description || "")}</div>
           ${c.custom ? `<div class="pick-act"><button class="linkbtn" data-act="edit-case">Edit</button><button class="linkbtn danger" data-act="del-case">Delete</button></div>` : ""}
           <div class="pick-steps">${(c.step_names || []).map((n) => `<span>${esc(n)}</span>`).join("")}</div>`;
       })()}
@@ -330,7 +330,9 @@ const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x)
 const modeCases = () => S.cases.filter((c) => isRealCase(c) === (S.phoneMode === "real"));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
-const allCases = () => modeCases().filter((c) => S.portal === "qa" || !isQaCase(c));
+// and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
+const isDebugCase = (c) => /_debugonly$/.test(c.key);
+const allCases = () => modeCases().filter((c) => (S.portal === "qa" ? !isDebugCase(c) : !isQaCase(c)));
 function fitPortal() {
   if (S.portal === "qa" || S.local.running || !S.cases.some((c) => S.selected.has(c.key) && isQaCase(c))) return false;
   setPortal("qa"); toast("This test is for the QA portal - switched to QA"); return true;
@@ -351,7 +353,8 @@ function markPhoneMode(mode) {
 function setPortal(p) {
   if (!PORTALS[p] || p === S.portal) return;
   S.portal = p;
-  if (p !== "qa") { for (const c of S.cases) if (S.selected.has(c.key) && isQaCase(c)) S.selected.delete(c.key); fitSelection(); }
+  for (const c of S.cases) if (S.selected.has(c.key) && (p === "qa" ? isDebugCase(c) : isQaCase(c))) S.selected.delete(c.key);
+  fitSelection();
   try { localStorage.setItem("qportal", p); } catch { /* */ }
   setPortalCookie(p);
   try { sessionStorage.clear(); } catch { /* */ }   // the phone's own storage (per tab)
@@ -618,6 +621,7 @@ async function runTests(override, opts = {}) {
   setPortalCookie(S.portal);
   const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   if (!cases.length) return;
+  if (S.portal === "qa" && cases.some(isDebugCase)) { setPortal("debug"); toast("This test is for the debug portal - switched to Debug"); await wsleep(1500); }
   if (S.portal !== "qa" && cases.some(isQaCase)) { setPortal("qa"); toast("This test is for the QA portal - switched to QA"); await wsleep(1500); }
   let q;
   S.busy = true; S.error = ""; renderRunbar(); keepPace(true);

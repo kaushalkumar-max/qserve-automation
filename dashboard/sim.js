@@ -773,6 +773,8 @@ export const BLOCKS = {
     brand: { type: "brand", default: "Men", label: "brand" },
     options: int(1, 9999, 10, "options"), sizes: int(1, 6, 2, "sizes each"),
     pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
+  multi_mix: { label: "Book options for all retailers, each with its own sizes, pieces and offer months", params: {
+    brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"), options: int(1, 9999, 15, "options") } },
   multi_check: { label: "Every retailer's cart matches what was booked", params: {} },
   multi_confirm: { label: "Submit for all retailers, then Logout", params: {} },
   multi_portal_check: { label: "Portal Live Orders match for every retailer", params: {} },
@@ -794,7 +796,7 @@ export const BLOCKS = {
   rtb_config: { label: "RTB: fill Rating to Qty Conversion for categories and Save", params: {
     brand: { type: "brand", default: "Collection", label: "brand" }, categories: int(1, 20, 4, "categories") } },
   rtb_book: { label: "RTB: book options by grade (grade fills the sizes, + sets)", params: {
-    options: int(1, 9999, 25, "options"), sets: int(1, 20, 1, "sets") } },
+    options: int(1, 9999, 25, "options"), sets: int(1, 20, 1, "sets"), months: choice(["First month", "Different months"], "First month", "offer months") } },
   // Export cart (the app's menu, the icon beside the version): the app's own Excel of the order. Real app only.
   book_mix: { label: "Book options in different sizes and offer months", params: {
     brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"), options: int(1, 9999, 40, "options") } },
@@ -829,7 +831,7 @@ export function blockSteps(b) {
     case "qps_check": return [`App: QPS report - ${b.scheme || "every scheme"} ${b.levels >= 0 ? `shows ${pl(b.levels, "level")} reached` : "shows the right level"}`];
     case "rate": return [`Rate ${pl(b.options, "option")} - ${b.brand}${b.category && !/^all$/i.test(b.category) ? ` ${b.category}` : ""} (grades in turn)`];
     case "rtb_config": return [`RTB: Rating to Qty Conversion - fill and Save ${pl(b.categories, "category")} of ${b.brand}`];
-    case "rtb_book": return [`RTB: book ${pl(b.options, "option")} by grade (grade fills the sizes, +${b.sets} set)`];
+    case "rtb_book": return [`RTB: book ${pl(b.options, "option")} by grade (grade fills the sizes, ${/different/i.test(b.months || "") ? "different offer months" : `+${b.sets} set`})`];
     case "rating_portal": return ["Portal: rating Excel (Manage Retailers) has every rated option and grade"];
     case "rtb_portal": return ["Portal: Dump Downloads > NSM wise RTB Dump has this retailer's lines"];
     case "book_mix": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category && !/^all$/i.test(b.category) ? ` ${b.category}` : ""} (different sizes, pieces and offer months)`];
@@ -856,6 +858,7 @@ export function blockSteps(b) {
     case "app_report": return [`App: ${b.name} report matches the cart`];
     case "add_retailer": return ["App: add a new Booking retailer (Add Retailers)"];
     case "multi_book": return [`Book ${pl(b.options, "option")} - ${b.brand} for all retailers (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")} each)`];
+    case "multi_mix": return [`Book ${pl(b.options, "option")} - ${b.brand} for all retailers, each with its own sizes, pieces and offer months`];
     case "multi_check": return ["Every retailer's cart matches what was booked"];
     case "multi_confirm": return ["Save, sign and submit for all retailers", "Logout (all retailers), timed"];
     case "multi_portal_check": return ["Portal Live Orders match for every retailer"];
@@ -1880,7 +1883,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "rate": await step(name, async () => { const r = await rate(b); if (st.omQty) st.omQty.lastRated = true; return r; }); break;
       case "rtb_config": await step(name, () => rtbConfig(b)); break;
       case "rtb_book": await step(name, () => rtbBook(b)); break;
-      case "book_mix": case "export_cart": case "export_check": await step(name, async () => { throw new StepFailed("Export cart is a feature of the app itself - run this test on the Real app"); }); break;
+      case "book_mix": case "multi_mix": case "export_cart": case "export_check": await step(name, async () => { throw new StepFailed("Export cart is a feature of the app itself - run this test on the Real app"); }); break;
       case "rating_portal": await step(name, () => ratingPortal()); break;
       case "rtb_portal": await step(name, () => rtbPortal()); break;
       case "set_last_year": await step(name, () => setLastYear(b)); break;

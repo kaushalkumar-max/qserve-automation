@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
+import { StepFailed, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 import { readExport, dashboardExcel, compare, compareGrades, listDiff, total, lineCount, toBase64, XLSX_TYPE } from "./cart-export.js";
@@ -909,7 +909,7 @@ export function realDriver(frame) {
 
 // the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
 export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
-  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check"]);
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check"]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
@@ -926,7 +926,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   });
   const qr = { code, pw };
   const who = { code, pw };
-  const switchTo = (r) => { if (r.code !== who.code) { st.walk = {}; st.tried = {}; st.rated = {}; st.mix = null; st.gone = []; } who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
+  const switchTo = (r) => { st.multi = null; if (r.code !== who.code) { st.walk = {}; st.tried = {}; st.rated = {}; st.mix = null; st.gone = []; } who.code = r.code; who.pw = r.password; facts.retailer_code = r.code; facts.retailer_password = r.password; };
   const liveQty = (x) => (x ? (x.listed ? x.quantity : 0) : null);
   const st = { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {}, walk: {} };
   const byId = () => !!(d.byId && d.byId());                       // the web build tells every element by ID (realid.js)
@@ -980,7 +980,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const conf = st.rtbConf || {}; if (!Object.keys(conf).length) throw new StepFailed("fill Rating to Qty Conversion first (rtb_config in this test)");
     const brand = Object.keys(conf)[0].split("|")[0];
     st.walk.rtb = st.rtbBooked ||= {};
-    const r = await d.rtbMany({ brand, options: b.options, sets: b.sets }, conf, st.walk, say);
+    const r = await d.rtbMany({ brand, options: b.options, sets: b.sets, mix: /different/i.test(b.months || "") }, conf, st.walk, say);
     const pcs = r.out.reduce((a, x) => a + x.pcs, 0), got = r.out.length;
     st.expected += pcs; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.options += got; st.bookedOpts = (st.bookedOpts || 0) + got;
     if (!got) throw new StepFailed(`no option could be booked by grade${r.problems.length ? `: ${r.problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}` : ""}`);
@@ -1014,13 +1014,69 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     return { brand: r.brand, booked: got, pcs, options: r.out.map((x) => x.code), ...(w.length ? { warning: true } : {}),
       note: `${r.brand}: ${got} option(s), ${pcs} pcs · sizes ${sizes.join(", ")} · offer months ${months.join(", ")}` + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
   }
+  // ---- several retailers in one app: add them (menu > Add Retailers), book for all in the shared sheet ----
+  async function addOne(b) {
+    if (!byId()) throw new StepFailed("Add Retailers needs the current web build of the app");
+    const all = (st.multi ||= [{ code: who.code, name: "", mix: {} }]);
+    if (all.length >= 6) throw new StepFailed("6 retailers are already in the app - it takes no more");
+    const r = await portalAdmin("create_retailer", { type: "Booking", name: b.name || retailerName(env.caseName, String(all.length + 1)) });
+    await d.addRetailer(r.code, r.password);
+    const cards = await d.retailerCards(); await d.homeArrow();
+    if (!cards.some((c) => c.code === r.code)) throw new StepFailed(`${r.code} logged in, but Add Retailers shows ${cards.map((c) => c.code).join(", ")}`);
+    all.push({ code: r.code, name: r.name, mix: {} }); (facts.retailers ||= []).push({ code: r.code, name: r.name });
+    return { retailer: r.code, name: r.name, retailers: cards.length, note: `Created ${r.code} · ${r.name} in the portal and added it in the app - ${cards.length} retailers logged in` };
+  }
+  // the options the shared sheet is opened for: from every category of the brand in turn
+  async function optionsOf(brand, category, count) {
+    const all = (await catalogueFor(who.code)).filter((p) => !p.Deactivated && (p.AvailableSizesWithDeactivated || []).filter((z) => !z.IsDeactevated).length > 1), name = brandIn(all, brand);
+    const done = new Set(Object.keys(st.multiDone || {})), list = all.filter((p) => p.Brand === name && !done.has(p.Option) && (!category || /^all$/i.test(category) || String(p.Category).trim().toLowerCase() === category.toLowerCase())), by = {};
+    list.forEach((p) => (by[p.Category] ||= []).push(p.Option));
+    const out = []; for (let i = 0; out.length < count && i < 5000; i++) { let any = false; for (const l of Object.values(by)) if (l[i]) { any = true; out.push(l[i]); } if (!any) break; }
+    if (!out.length) throw new StepFailed(`${name || brand} has no option to book`);
+    return { name, out };
+  }
+  async function multiBook(b, mix) {
+    if (!st.multi || st.multi.length < 2) throw new StepFailed("only one retailer is in the app - add retailers first");
+    const { name, out: codes } = await optionsOf(b.brand, b.category, b.options + 25);
+    const plan = mix
+      // retailer j on option k: its own sizes, pieces and months; one retailer in turn leaves the option out
+      ? (k, j, sizes, months) => { if ((k + j) % st.multi.length === st.multi.length - 1) return { sizes: {}, months: {} };
+          const i = k * 5 + j * 3, z = {}, m = {}; for (let x = 0; x < 1 + (i % Math.min(3, sizes.length)); x++) z[sizes[(i + x) % sizes.length]] = 1 + ((i * 2 + x * 3 + j) % 9);
+          for (let x = 0; x < Math.min(months.length, 1 + (i % 2)); x++) m[months[(i + x) % months.length]] = 1 + ((k + x) % 2); return { sizes: z, months: m }; }
+      : (k, j, sizes, months) => ({ sizes: Object.fromEntries(sizes.slice(0, b.sizes).map((z) => [z, b.pcs])), months: { [months[0]]: b.sets } });
+    const mem = { multi: {} }, r = await d.multiMany(codes, b.options, plan, mem, say);
+    for (const [c, l] of Object.entries(mem.multi)) { const x = st.multi.find((y) => y.code === c); if (!x) throw new StepFailed(`the booking sheet has a column for "${c}", which is not one of the test's retailers`); Object.assign(x.mix, l); }
+    r.out.forEach((x) => { (st.multiDone ||= {})[x.code] = true; });
+    if (!r.out.length) throw new StepFailed(`no option could be booked for all retailers: ${r.problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`);
+    const w = []; if (r.out.length < b.options) w.push(`only ${r.out.length} of ${b.options} options could be booked`); if (r.problems.length) w.push(`${r.problems.length} passed over: ${r.problems.slice(0, 3).map((p) => `${p.code} (${p.skip})`).join("; ")}`);
+    return { booked: r.out.length, ...(w.length ? { warning: true } : {}), note: `${r.out.length} ${name} options for ${st.multi.length} retailers · ` + st.multi.map((x) => { const t = linesOf(x.mix); return `${x.code}: ${Object.keys(t).length} options, ${total(t)} pcs`; }).join(" · ") + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
+  }
+  async function multiCheck() {
+    if (!st.multi) throw new StepFailed("only one retailer is in the app - add retailers first");
+    const cards = await d.retailerCards(); await d.homeArrow();
+    const bad = st.multi.filter((x) => (cards.find((c) => c.code === x.code)?.qty ?? null) !== total(linesOf(x.mix)));
+    if (bad.length) throw new StepFailed(bad.map((x) => `${x.code} shows ${cards.find((c) => c.code === x.code)?.qty ?? "no"} pcs, ${total(linesOf(x.mix))} were booked`).join("; "));
+    st.expected = total(linesOf(st.multi.find((x) => x.code === who.code)?.mix || {}));
+    return { retailers: cards.length, note: cards.map((c) => `${c.code}: ${c.qty} pcs`).join(" · ") };
+  }
+  async function multiPortal() {
+    const want = st.multiSent || {}; if (!env.portalLive || !Object.keys(want).length) throw new StepFailed("nothing was submitted for several retailers in this test");
+    const bad = [], out = [];
+    for (const [c, exp] of Object.entries(want)) { let q = null; for (let i = 0; i < 6; i++) { q = liveQty(await env.portalLive(c).catch(() => null)); if (q === exp) break; await d.sleep(3000); } out.push(`${c}: ${q} pcs`); if (q !== exp) bad.push(`${c}: Live Orders ${q} pcs, the app booked ${exp} pcs`); }
+    if (bad.length) throw new StepFailed(bad.join("; "));
+    return { retailers: out.length, note: "Live Orders = app booking for every retailer · " + out.join(" · ") };
+  }
+
   // what was typed in this test, as the lines the Excel must hold: { option: { qty, lines: { "May L": 3 } } }
-  const typedLines = () => Object.fromEntries(Object.entries(st.mix || {}).map(([o, t]) => { const lines = {}; let qty = 0;
+  const linesOf = (mix) => Object.fromEntries(Object.entries(mix || {}).map(([o, t]) => { const lines = {}; let qty = 0;
     for (const [m, k] of Object.entries(t.months)) for (const [z, n] of Object.entries(t.sizes)) { lines[`${m} ${z}`] = n * k; qty += n * k; } return [o, { qty, lines }]; }));
   async function exportCart() {
+    // several retailers: it is exported from any one of them, so not from the one that logged in first
+    let from = who.code; if (st.multi && st.multi.length > 1) { from = st.multi[Math.floor(st.multi.length / 2)].code; await d.switchRetailer(from); st.expected = total(linesOf(st.multi.find((r) => r.code === from).mix)); }
     const t = await d.cartTotals({ expect: st.expected }), graded = !t.qty && d.ratingCart ? await d.ratingCart().catch(() => null) : null;
     const x = await d.exportCart(), all = await readExport(x.bytes), codes = Object.keys(all);
     st.export = { all, bytes: x.bytes };
+    if (st.multi) return exportOfAll(x, all, codes, from, t);
     const file = env.upload ? await env.upload(`cart_export_${who.code}.xlsx`, toBase64(x.bytes), XLSX_TYPE).catch(() => null) : null;
     const mine = all[who.code]; if (!mine) throw new StepFailed(`the exported Excel has no sheet for ${who.code} (sheets: ${codes.join(", ") || "none"})`);
     const n = Object.keys(mine.active).length, pcs = total(mine.active), out = { file, filename: x.name, retailers: codes, options: n, pcs, deleted_rows: mine.deleted.length };
@@ -1028,13 +1084,29 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     if (pcs !== t.qty) bad.push(`the cart has ${t.qty} pcs, the export ${pcs}`);
     if (!graded && t.options && n !== t.options) bad.push(`the cart has ${t.options} options, the export ${n}`);
     const left = (st.gone || []).filter((o) => mine.active[o]); if (left.length) bad.push(`${left.length} deleted option(s) are still in the export as booked: ${left.slice(0, 4).join(", ")}`);
-    const c = st.mix ? compare(Object.fromEntries(Object.entries(mine.active).filter(([o]) => st.mix[o])), typedLines(), "what was typed") : null;
+    const own = st.mix || (st.rtbBooked && Object.keys(st.rtbBooked).length && Object.values(st.rtbBooked).every((y) => y.months) ? Object.fromEntries(Object.entries(st.rtbBooked).map(([o, y]) => [o, { sizes: y.ratios, months: y.months }])) : null);
+    const c = own ? compare(Object.fromEntries(Object.entries(mine.active).filter(([o]) => own[o])), linesOf(own), "what was typed") : null;
     if (c && c.diff.length) bad.push(`${c.diff.length} option(s) differ from what was typed: ${listDiff(c.diff)}`);
     if (st.rated && Object.keys(st.rated).length) { const g = compareGrades(mine.active, Object.entries(st.rated).map(([option, rating]) => ({ option, rating })), "what was rated"); if (g.diff.length) bad.push(`${g.diff.length} grade(s) differ: ${listDiff(g.diff)}`); }
+    if (st.rtbBooked && Object.keys(st.rtbBooked).length) { const g = compareGrades(mine.active, Object.entries(st.rtbBooked).map(([option, y]) => ({ option, rating: y.grade })), "what was tapped"); if (g.diff.length) bad.push(`${g.diff.length} grade(s) differ: ${listDiff(g.diff)}`); }
     if (bad.length) throw Object.assign(new StepFailed(`the exported Excel is not the cart: ${bad.join(" · ")}`), { details: out });
     const what = pcs ? `${n} options, ${pcs} pcs` : `${n} rated options`;
     return { ...out, note: `Excel with ${codes.length} sheet(s) (${codes.join(", ")}) · ${what}${pcs ? ` in ${lineCount(mine.active)} size/month lines` : ""} = the cart${c ? " and what was typed" : ""}` +
       (mine.deleted.length ? ` · ${mine.deleted.length} option(s) with Deleted = TRUE left out` : " · no deleted rows") + (mine.empty.length ? ` · ${mine.empty.length} empty option(s) left out` : "") };
+  }
+  // the combined file: a sheet for every retailer of the app, each with that retailer's own order
+  async function exportOfAll(x, all, codes, from, t) {
+    const file = env.upload ? await env.upload("cart_export_all_retailers.xlsx", toBase64(x.bytes), XLSX_TYPE).catch(() => null) : null, bad = [], said = [];
+    for (const r of st.multi) {
+      const own = all[r.code]; if (!own) { bad.push(`no sheet for ${r.code}`); continue; }
+      const c = compare(own.active, linesOf(r.mix), "what was typed");
+      if (c.diff.length) bad.push(`${r.code}: ${c.diff.length} option(s) differ from what was typed - ${listDiff(c.diff)}`); else said.push(`${own.sheet}: ${Object.keys(own.active).length} options, ${total(own.active)} pcs`);
+    }
+    const more = codes.filter((c) => !st.multi.some((r) => r.code === c)); if (more.length) bad.push(`it also has sheets of ${more.join(", ")}`);
+    if (all[from] && total(all[from].active) !== t.qty) bad.push(`${from}'s cart has ${t.qty} pcs, its sheet ${total(all[from].active)}`);
+    const out = { file, filename: "cart_all_retailers.xlsx", retailers: codes, exported_from: from };
+    if (bad.length) throw Object.assign(new StepFailed(`the exported Excel is not what was booked: ${bad.join(" · ")}`), { details: out });
+    return { ...out, note: `Exported from ${from}: one Excel with ${codes.length} sheets, one per retailer, each = what was typed for it · ${said.join(" · ")}` };
   }
   // after the logout: the same order in the dashboard's own Excel, line by line
   async function exportCheck() {
@@ -1261,7 +1333,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
-  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "export_cart"]);
+  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "export_cart", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm"]);
   for (const b of steps) {
     const [name, second] = blockSteps(b);
     stepNo = steps.indexOf(b);
@@ -1270,6 +1342,11 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
       case "book_mix": await step(name, () => bookMix(b)); break;
+      case "add_retailer": await step(name, () => addOne(b)); break;
+      case "multi_book": await step(name, () => multiBook(b, false)); break;
+      case "multi_mix": await step(name, () => multiBook(b, true)); break;
+      case "multi_check": await step(name, () => multiCheck()); break;
+      case "multi_portal_check": await step(name, () => multiPortal()); break;
       case "export_cart": await step(name, () => exportCart()); break;
       case "export_check": await step(name, () => exportCheck()); break;
       case "rate": await step(name, async () => { const r = await rate(b); if (st.omQty) st.omQty.lastRated = true; return r; }); break;
@@ -1319,12 +1396,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         throw new StepFailed(`cart shows ${t.qty} pcs${optsTxt} (read from ${t.how}), expected ${st.expected} = ${st.loginCart || 0} at login + ${booked} booked` + (named || more) +
           (server != null ? ` · the server had ${server} pcs before` : "") + (hit ? ` · likely: ${hit[1]}` : ""));
       }); break;
-      case "confirm":
+      case "confirm": case "multi_confirm":
       case "logout": {
         const t0 = { v: null };
         await step(name, async () => {
           const t = await d.cartTotals(byId() ? { expect: st.expected } : {}); t0.v = t;
           const r = await d.confirmOrder(say);
+          if (st.multi) { st.multiSent = Object.fromEntries(st.multi.map((x) => [x.code, total(linesOf(x.mix))])); st.multi = null; }   // one Submit confirms every retailer of the app
           st.lastQty = t.qty; st.submitted = { code: who.code, qty: t.qty, op: st.op };
           const w = r.notes || []; let lo = "";
           if (st.deferPortal && env.portalLive) {
@@ -1334,9 +1412,9 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
             if (!lo) throw new StepFailed(`after Submit Live Orders shows ${q} pcs for ${who.code}, the app submitted ${t.qty} pcs`);
           }
           return { cart_qty: t.qty, amount: t.amount, ...(w.length ? { warning: true } : {}),
-            note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${t.qty} pcs${r.seconds != null ? ` · the app took ${r.seconds}s` : ""}${lo}` + (w.length ? ` · ⚠ on the way: ${w.join(" · ")} - pressed again, then it went through` : "") };
+            note: `${r.how} → signed → Submit: "Booking has been submitted successfully" · ${st.multiSent ? `${Object.keys(st.multiSent).length} retailers, ${Object.values(st.multiSent).reduce((a, n) => a + n, 0)} pcs` : `${t.qty} pcs`}${r.seconds != null ? ` · the app took ${r.seconds}s` : ""}${lo}` + (w.length ? ` · ⚠ on the way: ${w.join(" · ")} - pressed again, then it went through` : "") };
         });
-        if (b.type === "confirm") await step(second, () => d.logoutAfterSubmit());
+        if (b.type !== "logout") await step(second, () => d.logoutAfterSubmit());
         else await d.logoutAfterSubmit();
         st.loggedIn = false; st.expected = 0; st.options = 0; st.rtbSyncedAt = Date.now() - 5000; break;
       }
