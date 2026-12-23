@@ -1,0 +1,152 @@
+// The phone around the Real app, for tradeshow tests: internet off / on / weak / slow, the app closed and opened again with
+// everything a phone keeps, and a second phone. The app itself is not touched: this only plays the phone and the wifi.
+// It is switched on per phone (frame.__qBoot, called by the app's page before the app starts) and only by tests that ask
+// for it - the phone of every other test stays exactly as it is.
+import { wsleep } from "./wtimer.js";
+
+// what a phone would send over the internet. The app's own files (/app/...) are part of the installed app, and the test log
+// (supabase) is ours: both always work.
+const path = (u) => { try { const x = new URL(String(u), location.origin); return { host: x.host, path: x.pathname, same: x.origin === location.origin }; } catch { return { host: "", path: String(u), same: false }; } };
+const outside = (u) => { const p = path(u); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(\/|$)/.test(p.path)); };
+const isCall = (p) => /\/api\//i.test(p);
+
+export function phoneEnv(frame) {
+  if (frame.__qPhone) return frame.__qPhone;
+  const P = {
+    prefs: new Map(), disk: new Map(),            // what the phone keeps when the app is closed: settings and login, products and cart
+    offline: false, silent: false, delay: 0,      // wifi off · wifi on but no answer · slow
+    sync: false,                                  // the app's own save every 5 minutes
+    clock: 0,                                     // how far the phone's clock is off (ms)
+    calls: [], live: new Set(), held: [], rules: [], win: null, weak: null, frame,
+  };
+
+  // ---------- the internet ----------
+  function settle(c, end) { if (c.end == null) { c.end = end; c.ms = Date.now() - c.at; } P.live.delete(c); }
+  function note(method, url) { const p = path(url); const c = { at: Date.now(), method: String(method || "GET").toUpperCase(), path: p.path, end: null }; if (isCall(p.path)) { P.calls.push(c); if (P.calls.length > 400) P.calls.shift(); } return c; }
+  const rule = (c) => { const i = P.rules.findIndex((r) => r.left > 0 && r.when.test(c.path)); if (i < 0) return null; const r = P.rules[i]; r.left--; r.hit = c; return r; };
+  const after = (r) => { if (r.then === "off") P.internet("off"); if (r.done) r.done(); };
+
+  function wire(win) {
+    const XP = win.XMLHttpRequest.prototype, xo = XP.open, xs = XP.send, xh = XP.setRequestHeader, xa = XP.abort;
+    const mine = (type) => { const e = new win.ProgressEvent(type); e.__q = true; return e; };
+    XP.open = function (m, u) { this.__q = { m, u: String(u), h: [] }; this.__qdead = false; return xo.apply(this, arguments); };
+    XP.setRequestHeader = function (k, v) { if (this.__q) this.__q.h.push([k, v]); return xh.apply(this, arguments); };
+    XP.send = function (body) {
+      const x = this, q = x.__q || { m: "GET", u: "", h: [] }, args = arguments;
+      if (!outside(q.u)) return xs.apply(x, args);
+      const c = note(q.m, q.u);
+      // from now on the app hears only what we let through
+      if (!x.__qguard) { x.__qguard = true; for (const t of ["readystatechange", "progress", "load", "loadend", "error", "abort", "timeout"]) x.addEventListener(t, (e) => { if (x.__qdead && !e.__q) e.stopImmediatePropagation(); }, true); }
+      c.fail = (why) => { if (x.__qdead) return; settle(c, why || "no internet"); x.__qdead = true; try { xa.call(x); } catch { /* not sent */ } x.dispatchEvent(mine("error")); x.dispatchEvent(mine("loadend")); };
+      const go = () => {
+        if (x.__qdead) return;
+        if (P.offline) return void wsleep(40).then(() => c.fail());
+        x.addEventListener("loadend", (e) => { if (!e.__q) settle(c, x.status); });
+        P.live.add(c); xs.apply(x, args);
+      };
+      const r = rule(c);
+      if (r && r.at === "before") { wsleep(30).then(() => { c.fail("cut before it was sent"); after(r); }); return; }
+      if (r && r.at === "after") {                 // the server gets it and answers, the answer never reaches the phone
+        const t = new win.XMLHttpRequest(); xo.call(t, q.m, q.u, true); for (const [k, v] of q.h) xh.call(t, k, v);
+        t.addEventListener("loadend", () => { c.server = t.status; after(r); c.fail(`the server said ${t.status}, the answer was lost`); });
+        P.live.add(c); xs.call(t, body); return;
+      }
+      if (P.silent) { P.live.add(c); P.held.push(go); return; }
+      if (P.delay) { P.live.add(c); wsleep(P.delay).then(go); return; }
+      go();
+    };
+    const f0 = win.fetch;
+    win.fetch = function (r, o) {
+      const url = typeof r === "string" ? r : (r && r.url) || String(r), args = arguments;
+      if (!outside(url)) return f0.apply(win, args);
+      const c = note((o && o.method) || (r && r.method), url), no = () => new win.TypeError("Failed to fetch");
+      return new win.Promise((ok, bad) => {
+        c.fail = (why) => { settle(c, why || "no internet"); bad(no()); };
+        const go = () => { if (c.end != null) return; if (P.offline) return void wsleep(40).then(() => c.fail()); P.live.add(c); f0.apply(win, args).then((x) => { settle(c, x.status); ok(x); }, (e) => { settle(c, "failed"); bad(e); }); };
+        const ru = rule(c);
+        if (ru && ru.at === "before") { wsleep(30).then(() => { c.fail("cut before it was sent"); after(ru); }); return; }
+        if (ru && ru.at === "after") { f0.apply(win, args).then((x) => { c.server = x.status; after(ru); c.fail(`the server said ${x.status}, the answer was lost`); }, () => c.fail()); return; }
+        if (P.silent) { P.live.add(c); P.held.push(go); return; }
+        if (P.delay) { P.live.add(c); wsleep(P.delay).then(go); return; }
+        go();
+      });
+    };
+  }
+  // "on" · "off" (wifi off) · "silent" (wifi on, nothing comes back) · "slow" (every answer takes some seconds longer)
+  P.internet = (how, ms = 6000) => {
+    const was = P.offline || P.silent;
+    P.offline = how === "off"; P.silent = how === "silent"; P.delay = how === "slow" ? ms : 0;
+    const w = P.win, off = P.offline || P.silent;
+    try { if (w) w.__qOffline = off; } catch { /* the app is closed */ }
+    if (P.offline) for (const c of [...P.live]) { try { c.fail(); } catch { /* gone */ } }
+    if (!P.silent) for (const go of P.held.splice(0)) { try { go(); } catch { /* gone */ } }
+    // a phone tells its apps at once when the wifi goes off or on; a wifi without internet looks connected
+    if (w && how !== "silent" && was !== off) { try { w.dispatchEvent(new w.Event(off ? "offline" : "online")); } catch { /* the app is closed */ } }
+  };
+  // a weak wifi: on for a few seconds, off for a few seconds, until it is switched on again
+  P.weakWifi = (onMs = 7000, offMs = 5000) => {
+    const me = (P.weak = { drops: 0, stop: false });
+    (async () => { while (!me.stop) { await wsleep(onMs * (0.6 + Math.random() * 0.8)); if (me.stop) break; P.internet("off"); me.drops++; await wsleep(offMs * (0.6 + Math.random() * 0.8)); if (me.stop) break; P.internet("on"); } })();
+    return me;
+  };
+  P.steady = () => { const n = P.weak ? P.weak.drops : 0; if (P.weak) P.weak.stop = true; P.weak = null; P.internet("on"); return n; };
+  // the next call that matches is cut: "before" it leaves the phone, or "after" the server has handled it
+  P.cut = (when, at, then = "off") => { const r = { when, at, then, left: 1, hit: null }; r.wait = new Promise((ok) => { r.done = ok; }); P.rules.push(r); return r; };
+
+  // ---------- the phone's memory ----------
+  function storage(win) {
+    const real = win.sessionStorage, m = P.prefs, base = win.Storage.prototype;
+    const api = { getItem: (k) => (m.has(String(k)) ? m.get(String(k)) : null), setItem: (k, v) => { m.set(String(k), String(v)); }, removeItem: (k) => { m.delete(String(k)); }, clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null };
+    return new Proxy(real, {
+      get(t, k) { if (k === "length") return m.size; if (typeof k === "string" && Object.prototype.hasOwnProperty.call(api, k)) return api[k]; if (typeof k === "string" && m.has(k)) return m.get(k); if (typeof k === "string" && !(k in base)) return undefined; const v = Reflect.get(t, k, t); return typeof v === "function" ? v.bind(t) : v; },
+      set(t, k, v) { m.set(String(k), String(v)); return true; },
+      has: (t, k) => m.has(String(k)) || k in base,
+      deleteProperty(t, k) { m.delete(String(k)); return true; },
+      ownKeys: () => [...m.keys()],
+      getOwnPropertyDescriptor: (t, k) => (m.has(String(k)) ? { value: m.get(String(k)), writable: true, enumerable: true, configurable: true } : undefined),
+    });
+  }
+  const table = (s, e) => { if (!P.disk.has(s)) P.disk.set(s, new Map()); const d = P.disk.get(s); if (!d.has(e)) d.set(e, new Map()); return d.get(e); };
+  const disk = {
+    put(s, e, j) { const t = table(s, e); for (const r of JSON.parse(j)) t.set(r[0], r); },
+    remove(s, e, id) { table(s, e).delete(id); },
+    clear(s, e) { table(s, e).clear(); },
+    load(s) { const d = P.disk.get(s); return d ? JSON.stringify([...d].filter(([, t]) => t.size).map(([e, t]) => [e, [...t.values()]])) : ""; },
+    has: (s) => P.disk.has(s),
+    drop: (s) => P.disk.delete(s),
+  };
+  // how many records of a kind the phone holds (Products, OrderItem, Retailer ...)
+  P.kept = (entity) => { let n = 0; for (const d of P.disk.values()) n += d.get(entity)?.size || 0; return n; };
+
+  // called by the app's page as its very first line, every time the app is opened
+  P.boot = (win) => {
+    P.win = win; P.live.clear(); P.held.length = 0;
+    win.__qOffline = P.offline || P.silent; win.__qSyncOn = P.sync;
+    if (P.clock) { const now = win.Date.now.bind(win.Date); win.Date.now = () => now() + P.clock; }
+    const kept = storage(win); Object.defineProperty(win, "sessionStorage", { configurable: true, get: () => kept });
+    try { Object.defineProperty(win.navigator, "onLine", { configurable: true, get: () => !P.offline }); } catch { /* fixed in this browser */ }
+    win.qDisk = disk; wire(win);
+  };
+  P.autoSave = (on) => { P.sync = !!on; try { if (P.win) P.win.__qSyncOn = P.sync; } catch { /* the app is closed */ } };
+
+  // ---------- the app ----------
+  P.isOpen = () => { try { return /^\/app/.test(frame.contentWindow.location.pathname); } catch { return false; } };
+  // the app is swiped away: what it was doing stops there and then
+  P.close = async () => {
+    P.win = null; P.live.clear(); P.held.length = 0;
+    await new Promise((ok) => { const t = setTimeout(ok, 4000); frame.onload = () => { clearTimeout(t); ok(); }; frame.src = "about:blank"; });
+    frame.onload = null;
+    try { const d = frame.contentDocument; d.body.style.cssText = "margin:0;height:100vh;display:flex;align-items:center;justify-content:center;background:#101426;color:#cfd4ee;font:600 17px/1.5 Inter,system-ui,sans-serif;text-align:center"; d.body.textContent = "The app is closed"; } catch { /* only for the eye */ }
+  };
+  P.open = async () => {
+    await new Promise((ok, bad) => { const t = setTimeout(() => bad(new Error("the app's page did not load")), 90000); frame.onload = () => { clearTimeout(t); ok(); }; frame.src = "/app/?t=" + Date.now(); });
+    frame.onload = null;
+  };
+  // a phone the app was never opened on
+  P.wipe = () => { P.steady(); P.rules.length = 0; P.calls.length = 0; P.prefs.clear(); P.disk.clear(); P.clock = 0; P.sync = false; P.delay = 0; };
+  // the phone of every other test again
+  P.release = () => { P.wipe(); delete frame.__qBoot; delete frame.__qPhone; };
+
+  frame.__qPhone = P; frame.__qBoot = P.boot;
+  return P;
+}
