@@ -422,7 +422,7 @@ export function idDriver(frame, old) {
   }
 
   // ---------- catalogue ----------
-  async function openBrand(want) {
+  async function openBrand(want, keepFilter) {
     if (!byId()) { return old.openBrand(want); }
     const rows = (s) => s.nodes.filter((n) => n.kind === "button" && BRAND.test(n.label)).map((n) => { const m = n.label.match(BRAND); return { n, name: m[1].trim(), count: num(m[2]) }; });
     await goTab(1);
@@ -437,8 +437,11 @@ export function idDriver(frame, old) {
     const total = list.find((r) => r.name === name).count;
     await act((s) => rows(s).find((r) => r.name === name)?.n || null, (s) => !!gridOf(s) || s.has(/No (core )?products found/i), `the ${name} brand`, { tries: 5, wait: 4000 });
     await rest(1200);
+    // the app remembers a brand's filter until its own back arrow is pressed: a filter left from before is cleared first
+    if (!keepFilter && filterOn(name)) await filterBy("", null);
     return { name, total, note };
   }
+  const filterOn = (name) => { try { const g = (k) => { const v = Win().sessionStorage.getItem("flutter." + k); return v == null ? null : JSON.parse(v); }; const f = g(name + "_filters"); return g("selected_brand") === name && f && Object.keys(JSON.parse(f)).some((k) => !/^(Brand|isCore)$/i.test(k)); } catch { return false; } };
   // the brand's product grid (two tiles a row), told apart from a product's own option grid
   const optionPage = (s) => !!s.text(/Options? \(Tap to book\)/i);
   function gridOf(s) {
@@ -648,7 +651,7 @@ export function idDriver(frame, old) {
     let cat = String(category || "").trim(); if (/^(all|any)$/i.test(cat)) cat = "";
     let catNote = "";
     const open = async (name) => {
-      const b = await openBrand(name); if (!cat) return b;
+      const b = await openBrand(name, !!cat); if (!cat) return b;
       const f = await filterBy("Category", cat); if (f.none) { catNote = `${b.name} has no "${cat}" category (it has ${f.none.slice(0, 10).join(", ")}) - all of them were used`; cat = ""; return b; }
       return { ...b, total: 0, label: `${b.name} ${f.value}` };
     };
@@ -685,6 +688,9 @@ export function idDriver(frame, old) {
     const onPage = (s) => !!s.btn(/^Apply Filters?$/i);
     await act((s) => (gridOf(s) ? s.nodes.filter((n) => n.kind === "button" && n.y < 110 && n.x > 300 && !/[A-Za-z0-9]/.test(n.label)).sort((a, b) => b.x - a.x)[0] : null), onPage, "the filter page", { wait: 3000 });
     await rest(800);
+    // what an earlier filter ticked is still ticked here: Clear All first, then only this value
+    const c = await soon((s) => s.btn(/^Clear All$/i), 4000); if (c) { press(c.id); await rest(1000); await soon((s) => s.nodes.some((n) => n.checked != null) && !s.nodes.some((n) => n.checked), 6000); }
+    if (value == null) { await act((s) => s.btn(/^Apply Filters?$/i), (s) => !onPage(s), "Apply Filters", { wait: 4000 }); await soon((s) => gridOf(s) || s.has(/No (core )?products found/i), 8000); await rest(1000); return { value: null }; }
     const f = read().btn(new RegExp("^" + facet + "$", "i")); if (f) { press(f.id); await rest(600); }
     const vals = () => { const s = read(); return s.lists.find((l) => !l.grid && s.nodes.some((n) => n.list === l.i && n.checked != null)) || null; };
     const seen = []; let hit = null; const want = String(value).trim().toLowerCase();

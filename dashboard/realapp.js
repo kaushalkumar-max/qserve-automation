@@ -1428,7 +1428,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const shown = await d.login(who.code, who.pw);
     const t = await d.cartTotals();
     st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0; st.deleted = 0; st.edited = 0;
-    st.op = !!d.find("CONFIRM ORDER");
+    st.op = !!d.find("CONFIRM ORDER"); st.catalogue = null;
     return { who: shown, retailer: who.code, cart: t.qty, ...(added || made ? { warning: true } : {}),
       note: made + (added ? "⚠ the test has no Log in step here - logged in first · " : "") + `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
   }
@@ -1539,7 +1539,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "remove": await step(name, async () => {
         const want = +b.count || 0;
         const r = await d.removeOptions(want, b.brand || "Any", say);
-        for (const c of r.options || []) { if (st.walk.typed) delete st.walk.typed[c]; st.walk.counted?.delete(c); if (st.mix) delete st.mix[c]; (st.gone ||= []).push(c); }
+        for (const c of r.options || []) { if (st.walk.typed) delete st.walk.typed[c]; st.walk.counted?.delete(c); if (st.mix) delete st.mix[c]; if (st.rtbBooked) delete st.rtbBooked[c]; (st.gone ||= []).push(c); }
         st.expected -= r.pcs; st.options -= r.removed; st.deleted = (st.deleted || 0) + r.pcs;
         // fewer in the cart than asked for: all of them are gone, which is said; options still listed would be a failure
         if (!r.removed || (want && r.removed < want)) {
