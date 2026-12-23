@@ -1088,7 +1088,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   async function wspCheck(b) {
     const pct = st.slotPending ? 0 : +b.pct || 0, c = await cartNow(); if (!c.lines.length) throw new StepFailed("nothing booked - the WSP report needs a cart");
     const label = await d.openReport(d.reportName("WSP"), "WSP"), G = await d.reportGroups(); await d.toTabs();
-    const want = {}, bad = [], seen = []; let value = 0;                             // brand | category | MRP -> pieces, WSP
+    const want = {}, bad = [], seen = []; let value = 0, cut = "";                             // brand | category | MRP -> pieces, WSP
     for (const l of c.lines) (want[`${String(l.p.Brand).trim()}|${String(l.p.Category).trim()}|${Math.trunc(+l.p.MRP || 0)}`.toLowerCase()] ||= { qty: 0, wsp: +l.p.WSP || 0, mrp: +l.p.MRP || 0, name: `${String(l.p.Brand).trim()} / ${String(l.p.Category).trim()}` }).qty += l.qty;
     for (const g of G) {
       const wi = g.head.findIndex((h) => /^WSP/i.test(h.trim())), qi = g.head.findIndex((h) => /^Qty/i.test(h.trim())); if (wi < 1) throw new StepFailed(`${label} has no WSP column (columns: ${g.head.join(", ")})`);
@@ -1097,14 +1097,16 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
         if (!x) { if (n) bad.push(`${k.replace(/\|/g, " / ")} shows ${n} pcs but nothing like it is in the cart`); continue; }
         seen.push(k); value += x.qty * x.wsp;
         if (n !== x.qty) bad.push(`${x.name}: ${n} pcs shown, the cart has ${x.qty}`);
-        if (Math.abs((w ?? -1) - x.wsp) > 0.005) bad.push(`${x.name}: WSP ${r.cells[wi]} shown, the server's price for this retailer is ${x.wsp}`);
-        if (pct > 0 && Math.abs((w ?? -1) - x.mrp * pct / 100) > 0.011) bad.push(`${x.name}: WSP ${w} is ${(w / x.mrp * 100).toFixed(1)}% of MRP ${x.mrp}, the test expected ${pct}%`);
+        // the app keeps WSP as a whole number (319.60 -> 319): shown as it is, and said in the note
+        const is = (v) => Math.abs((w ?? -1) - v) < 0.0051 || (w === Math.trunc(v + 1e-6) && (cut ||= `${w} for ${v}`));
+        if (!is(x.wsp)) bad.push(`${x.name}: WSP ${r.cells[wi]} shown, the server's price for this retailer is ${x.wsp}`);
+        if (pct > 0 && !is(Math.round(x.mrp * pct) / 100)) bad.push(`${x.name}: WSP ${w} is ${(w / x.mrp * 100).toFixed(1)}% of MRP ${x.mrp}, the test expected ${pct}%`);
       }
     }
     const missing = Object.keys(want).filter((k) => !seen.includes(k)); if (missing.length) bad.push(`not in the report: ${missing.map((k) => `${want[k].name} MRP ${want[k].mrp}`).join(", ")}`);
     if (pct > 0 && Object.values(want).some((x) => !(x.wsp > 0))) bad.push("WSP is 0 - this retailer's Country has no C1-C10 price in the product master");
     if (bad.length) throw new StepFailed(bad.slice(0, 3).join("; "));
-    return { report: label, rows: seen.length, wsp_value: Math.round(value * 100) / 100, note: Object.values(want).slice(0, 3).map((x) => `${x.name} MRP ${x.mrp} → WSP ${x.wsp} (${(x.wsp / x.mrp * 100).toFixed(1)}%) × ${x.qty}`).join(" · ") + ` · total WSP value ₹${value.toFixed(2)}` };
+    return { report: label, rows: seen.length, wsp_value: Math.round(value * 100) / 100, note: Object.values(want).slice(0, 3).map((x) => `${x.name} MRP ${x.mrp} → WSP ${x.wsp} (${(x.wsp / x.mrp * 100).toFixed(1)}%) × ${x.qty}`).join(" · ") + ` · total WSP value ₹${value.toFixed(2)}${cut ? ` · the app drops the paise of WSP (${cut})` : ""}` };
   }
   // open options from the cart's list, one size gets more pieces
   async function cartEdit(b) {

@@ -19,6 +19,8 @@ remove {count, brand}      - remove (delete) options from the cart. count 1-9999
                              brand: Men | Women | Collection | Any (Any = whichever are on top of the cart).
                              "delete the men options" -> brand Men; "delete everything" -> count 0, brand Any.
 sync                       - never use it: the app saves only with SAVE > sign > Submit (confirm / logout), nothing in the background.
+cart_edit {options, add}   - in the cart: open options from the cart's list, add this many pieces to a size, save. For "edit sizes in the
+                             cart", "change the quantity in the cart". Put check_cart after it.
 confirm                    - like a real user: cart SAVE > sign > Submit, wait however long the app takes, then the
                              "submitted" screen's Logout. Any error pop-up while saving or logging out fails the test.
 logout                     - the app's only Logout is after Submit, so this is the same as confirm when the cart has
