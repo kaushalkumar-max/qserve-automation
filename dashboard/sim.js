@@ -857,7 +857,7 @@ export function blockSteps(b) {
       : "Open Portal: order is Open for Post Venue Booking"];
     case "order_module": {
       const does = [b.change ? `${b.change > 9000 ? "every option" : pl(b.change, "option")} to ${b.qty} pcs` : "", b.zero ? `${pl(b.zero, "option")} to 0` : "", b.add ? `${pl(b.add, "new option")}` : ""].filter(Boolean).join(", ");
-      return [`Portal: Order Module ${b.format.toLowerCase()} - download, type ${does || "nothing"}, upload`];
+      return [`Portal: Order Module ${b.format.toLowerCase()} - download, type ${does || "nothing"}, upload${/^row/i.test(b.format) ? " only these rows" : ""}`];
     }
     default: return [BLOCKS[b.type]?.label || b.type];
   }
@@ -915,7 +915,7 @@ export async function ratingCartCheck(cart, code, r) {
     note: `${code} order #${r.order_id}: ${r.status_name} · current ${r.current_qty} pcs · app cart ${cart.options} option(s), ${cart.rated} rated = portal (the app shows a Rating retailer's grades, not its pieces)` };
 }
 // Portal: Retailer Status > Order Module (QA only). Download the order as Excel, type quantities into the cells the sheet leaves
-// open, upload it, refresh: Retailer Status and the server's order must hold exactly what the Excel holds. `rated` = the grades
+// open, upload it (row wise only the rows needed: the portal refuses files above about 15 MB), refresh: Retailer Status and the server's order must hold exactly what the Excel holds. `rated` = the grades
 // given in the app in this test, which must stand in the Excel's Partner Rating column.
 export async function portalOrderModule(b, who, st, say) {
   const rated = st.rated || {};
@@ -932,7 +932,7 @@ export async function portalOrderModule(b, who, st, say) {
   const apart = (s0.current_qty || 0) - o.excel_before;             // pieces of options that are not in the product master any more
   let now = null; const want = o.excel_after + apart;
   for (let i = 0; i < 24; i++) { now = await portalAdmin("order_status", { retailer: code }); if (now.current_qty === want) break; say?.(`Retailer Status shows ${now.current_qty} pcs, expected ${want} after the upload - looking again`); await sleep(5000); }
-  if (now.current_qty !== want) throw new StepFailed(`uploaded ("${o.answer}"), but Retailer Status still shows ${now.current_qty} pcs for ${code}, not ${want} (the Excel held ${o.excel_before} pcs, ${o.edits.length} quantities were typed, now it holds ${o.excel_after})`);
+  if (now.current_qty !== want) throw new StepFailed(`uploaded ("${o.answer}"), but Retailer Status still shows ${now.current_qty} pcs for ${code}, not ${want} (the Excel held ${o.excel_before} pcs, ${o.typed_cells} quantities were typed, now it holds ${o.excel_after})`);
   if (now.venue_qty !== s0.venue_qty) throw new StepFailed(`the venue quantity changed from ${s0.venue_qty} to ${now.venue_qty} pcs - the Order Module must only change the current quantity`);
   // the order itself, option by option, read the way the app reads it
   const sv = await snapshot(code, who.pw).catch(() => null); let lines = "";
@@ -943,10 +943,10 @@ export async function portalOrderModule(b, who, st, say) {
     lines = ` · server order: all ${Object.keys(o.order).length} option(s) match`;
   }
   st.omQty = { code, qty: want, lastRated: false };
-  if (o.refused) warn.push(`PORTAL BUG: QA refused the whole file (${o.refused.mb} MB) with "${o.refused.answer}" - it takes files up to 15 MB, but its page says "File Uploaded" anyway. Uploaded only this order's rows (${o.uploaded_mb} MB), which it took`);
-  const by = (how) => { const l = o.edits.filter((e) => e.how === how), k = new Set(l.map((e) => e.option)).size; return k ? `${k} ${how === "new" ? "new" : how === "to 0" ? "set to 0" : "changed"} (${l.slice(0, 2).map((e) => `${e.option}${e.rating ? ` [${e.rating}]` : ""} ${e.delivery} ${e.size}: ${e.from}→${e.to}`).join(", ")}${l.length > 2 ? "…" : ""})` : ""; };
-  return { retailer: code, order_id: o.order_id, excel: o.file, typed: o.edits.length, qty_before: s0.current_qty || 0, qty_after: want, venue_qty: now.venue_qty, ...(warn.length ? { warning: true } : {}),
-    note: `${o.format === "row" ? "Row" : "Column"} wise Excel ${o.mb} MB in ${Math.round(o.download_s)}s · typed ${o.edits.length} quantities: ${[by("changed"), by("to 0"), by("new")].filter(Boolean).join(" · ")} · "${o.answer}" · Retailer Status ${s0.current_qty || 0} → ${want} pcs = Excel, venue ${now.venue_qty} unchanged${lines}` + (warn.length ? ` · ⚠ ${warn.join(" · ")}` : "") };
+  const by = (how) => { const k = o.typed[how]; return k ? `${k.options} ${how === "new" ? "new" : how === "to 0" ? "set to 0" : "changed"} (${k.first.map((e) => `${e.option}${e.rating ? ` [${e.rating}]` : ""} ${e.delivery} ${e.size}: ${e.from}→${e.to}`).join(", ")}${k.cells > k.first.length ? "…" : ""})` : ""; };
+  const size = o.uploaded_kb < 1000 ? `${o.uploaded_kb} KB` : `${Math.round(o.uploaded_kb / 102.4) / 10} MB`;
+  return { retailer: code, order_id: o.order_id, excel: o.file, typed: o.typed_cells, rows_uploaded: o.rows_uploaded, qty_before: s0.current_qty || 0, qty_after: want, venue_qty: now.venue_qty, ...(warn.length ? { warning: true } : {}),
+    note: `${o.format === "row" ? "Row" : "Column"} wise Excel ${o.mb} MB in ${Math.round(o.download_s)}s · typed ${o.typed_cells} quantities: ${[by("changed"), by("to 0"), by("new")].filter(Boolean).join(" · ")} · uploaded ${o.format === "row" ? `only the ${o.rows_uploaded} rows needed` : "the file"} (${size}) in ${Math.round(o.upload_s)}s: "${o.answer}" · Retailer Status ${s0.current_qty || 0} → ${want} pcs = Excel, venue ${now.venue_qty} unchanged${lines}` + (warn.length ? ` · ⚠ ${warn.join(" · ")}` : "") };
 }
 // what the retailer used from step i on must be able to do (until the test changes to another one)
 export function retailerPlan(steps) {

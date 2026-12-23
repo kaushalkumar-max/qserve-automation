@@ -609,10 +609,12 @@ async function copyProducts(sTo, b, portalTo) {
 
 // ---- Order Module (QA portal: ASM page > Retailer Status > Order Module) ----
 // Download the retailer's order as Excel, type quantities into it and upload it again, as a person does. The sheet is
-// protected and only its quantity cells are open for typing, so only those are written: every other byte of the workbook
-// stays as the portal made it. Row wise = one row per option, delivery and size with a Quantity column (AK). Column wise =
-// one row per option and delivery with a column per size. The same file serves Booking, Rating and RTB retailers (the
-// grade stands in "Partner Rating").
+// protected and only its quantity cells are open for typing, so only those are written. Row wise = one row per option,
+// delivery and size with a Quantity column (AK). Column wise = one row per option and delivery with a column per size.
+// The same file serves Booking and Rating retailers (the grade stands in "Partner Rating").
+// The portal refuses files above about 15 MB and a row wise file is 18-24 MB. So the whole row wise file is never uploaded:
+// the rows that are needed (the order's and the typed ones) go into a small Excel under the same headings, as a person does
+// by copying them into a new one. Rows that are not in the file keep their quantity. Column wise (6 MB) is uploaded whole.
 const OM = { row: ["DownloadRowWise", "UploadOrderRowWise2"], column: ["DownloadColumnWiseAsync", "UploadOrderColumnWise2"] };
 function zipEntries(buf) {
   let eo = buf.length - 22; while (eo >= 0 && buf.readUInt32LE(eo) !== 0x06054b50) eo--;
@@ -629,12 +631,13 @@ function zipEntries(buf) {
 const entryText = (e) => (e.m === 0 ? e.data : zlib.inflateRawSync(e.data)).toString("utf8");
 // stream a sheet row by row (it is over 200 MB unpacked) into a new deflated copy; onRow gets each row's XML and gives back
 // what to write ("" = keep it for later), onRow(null) at the end gives back what is still kept
-async function rewriteSheet(entry, onRow) {
+// small = the few rows that are kept come back as text, not deflated
+async function rewriteSheet(entry, onRow, small) {
   const { StringDecoder } = require("string_decoder"), { once } = require("events");
-  const dec = new StringDecoder("utf8"), def = zlib.createDeflateRaw({ level: 6 }), comp = [];
+  const dec = new StringDecoder("utf8"), def = zlib.createDeflateRaw({ level: 6 }), comp = [], kept = [];
   let crc = 0, size = 0, full = false, rest = "", open = false;
   def.on("data", (c) => comp.push(c));
-  const write = (str) => { if (!str) return; const b = Buffer.from(str, "utf8"); crc = zlib.crc32(b, crc); size += b.length; if (!def.write(b)) full = true; };
+  const write = (str) => { if (!str) return; if (small) return void kept.push(str); const b = Buffer.from(str, "utf8"); crc = zlib.crc32(b, crc); size += b.length; if (!def.write(b)) full = true; };
   const feed = (t) => {
     rest += t;
     if (!open) { const a = rest.indexOf("<sheetData>"); if (a < 0) return; write(rest.slice(0, a + 11)); rest = rest.slice(a + 11); open = true; }
@@ -650,12 +653,14 @@ async function rewriteSheet(entry, onRow) {
   const inf = zlib.createInflateRaw({ chunkSize: 1 << 18 }); inf.end(entry.data);
   for await (const c of inf) { feed(dec.write(c)); if (full) { full = false; await once(def, "drain"); } }
   feed(dec.end()); write(onRow(null)); write(rest);
+  if (small) return kept.join("");
   const ended = once(def, "end"); def.end(); await ended;
   return { comp: Buffer.concat(comp), crc: crc >>> 0, size };
 }
 // plan: { change, zero, add, sizes, qty } - the first `change` options of the order get `qty` (in the sizes they hold; a graded
 // option without pieces in its first sizes), the next `zero` are typed to 0, and `add` options that are not in the order yet
-// get `qty` in their first sizes. Returns the new file and what was typed.
+// get `qty` in their first sizes. only = the new file holds just the headings, the order's rows and the typed ones, numbered
+// again from row 4. Returns the new file and what was typed.
 async function typeQuantities(buf, format, plan) {
   const entries = zipEntries(buf), find = (re) => entries.find((e) => re.test(e.name));
   const ssE = find(/^xl\/sharedStrings\.xml$/), sheetE = find(/^xl\/worksheets\/sheet\d+\.xml$/);
@@ -669,11 +674,15 @@ async function typeQuantities(buf, format, plan) {
     const e = x.indexOf("</c>", gt) + 4, v = (x.slice(gt + 1, e - 4).match(/<v>([^<]*)<\/v>/) || [])[1];
     return { a, e, v: v == null ? "" : / t="s"/.test(x.slice(a, gt)) ? ss[+v] ?? "" : decode(v) };
   };
-  const added = [];                                                   // a person's typing in a "Text" cell is stored as text
-  const asText = (n) => { let i = added.indexOf(String(n)); if (i < 0) i = added.push(String(n)) - 1; return ss.length + i; };
   const put = (x, ref, n) => {
     const c = cell(x, ref), st = (x.slice(c.a, x.indexOf(">", c.a)).match(/ s="\d+"/) || [""])[0];
-    return x.slice(0, c.a) + (plan.as === "text" ? `<c r="${ref}"${st} t="s"><v>${asText(n)}</v></c>` : `<c r="${ref}"${st}><v>${n}</v></c>`) + x.slice(c.e);
+    return x.slice(0, c.a) + `<c r="${ref}"${st}><v>${n}</v></c>` + x.slice(c.e);
+  };
+  let next = 4;                                                       // only: the next row number (1-3 are the headings)
+  const renumber = (x, to) => {
+    const no = x.match(/^<row[^>]*? r="(\d+)"/)[1]; if (+no === to) return x;
+    return x.replace(new RegExp(`( r="[A-Z]*)${no}"`, "g"), `$1${to}"`)
+      .replace(/<f>([^<"]*)<\/f>/g, (m, f) => `<f>${f.replace(new RegExp(`\\b([A-Z]{1,3})${no}\\b`, "g"), `$1${to}`)}</f>`);
   };
   let col = null, sizeCols = [], group = null, rows = 0, before = 0, after = 0; const edits = [], order = {}, was = {}, ratings = {}, seen = { options: 0, booked: 0, rated: 0 };
   const flush = () => {
@@ -692,7 +701,7 @@ async function typeQuantities(buf, format, plan) {
     const now = g.cells.reduce((a, c) => a + c.q, 0); after += now; if (now) order[g.option] = now;
     if (!plan.only) return g.rows.join("");
     const keep = new Set([...g.cells.filter((c) => c.q > 0), ...(todo || []).map(([c]) => c)].map((c) => c.i));   // the lines of the order and what was typed
-    return g.rows.filter((_, i) => keep.has(i)).join("");
+    return g.rows.filter((_, i) => keep.has(i)).map((x) => renumber(x, next++)).join("");
   };
   const sheet = await rewriteSheet(sheetE, (x) => {
     if (x === null) return flush();
@@ -704,19 +713,25 @@ async function typeQuantities(buf, format, plan) {
       } else sizeCols = [];
       return x;
     }
-    const option = String(cell(x, col.Option + no)?.v || "").trim(); if (!option) return flush() + x;
+    const option = String(cell(x, col.Option + no)?.v || "").trim(); if (!option) return flush() + (plan.only ? "" : x);
     let out = ""; if (!group || group.option !== option) { out = flush(); group = { option, rating: "", rows: [], cells: [] }; }
     rows++; const i = group.rows.push(x) - 1, delivery = String(cell(x, col.Delivery + no)?.v || "").trim();
     group.rating ||= String((col["Partner Rating"] && cell(x, col["Partner Rating"] + no)?.v) || "").trim();
     if (row) { const c = cell(x, col.Quantity + no); if (c) group.cells.push({ i, ref: col.Quantity + no, delivery, size: String(cell(x, col.Size + no)?.v || "").trim(), q: +c.v || 0 }); }
     else for (const [L, size] of sizeCols) { const c = cell(x, L + no); if (c && c.v !== "") group.cells.push({ i, ref: L + no, delivery, size, q: +c.v || 0 }); }
     return out;
-  });
+  }, plan.only);
   if (!col) throw new Error("the Order Module file has no Option / Delivery / Quantity headings");
-  const file = zip(entries.map((e) => [e.name, e === sheetE ? sheet
-    : e === ssE && added.length ? ssText.replace(/<\/sst>\s*$/, added.map((t) => `<si><t>${t}</t></si>`).join("") + "</sst>").replace(/(<sst[^>]*?) count="\d+" uniqueCount="\d+"/, `$1 count="${ss.length + added.length}" uniqueCount="${ss.length + added.length}"`)
-      : e.m === 8 ? { comp: e.data, crc: e.crc, size: e.size } : entryText(e)]));
-  return { file, rows, before, after, edits, order, was, ratings, seen };
+  let sheetOut = sheet, texts = null;
+  if (plan.only) {                                                    // and only the texts these rows use
+    const si = [...ssText.matchAll(/<si>[\s\S]*?<\/si>/g)].map((m) => m[0]), at = new Map(), last = Math.max(4, next - 1);
+    sheetOut = sheet.replace(/(<c [^>]*?t="s"[^>]*><v>)(\d+)(<\/v>)/g, (_, a, k, z) => { if (!at.has(k)) at.set(k, at.size); return a + at.get(k) + z; })
+      .replace(/(<dimension ref="[A-Z]+\d+:[A-Z]+)\d+"/, `$1${last}"`).replace(/( sqref="[A-Z]+\d+:[A-Z]+)\d+"/g, `$1${last}"`);
+    texts = `<?xml version="1.0" encoding="utf-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${at.size}" uniqueCount="${at.size}">${[...at.keys()].map((k) => si[+k]).join("")}</sst>`;
+  }
+  const file = zip(entries.map((e) => [e.name, e === sheetE ? sheetOut : e === ssE && texts ? texts
+    : e.m === 8 ? { comp: e.data, crc: e.crc, size: e.size } : entryText(e)]));
+  return { file, rows, kept: plan.only ? next - 4 : rows, before, after, edits, order, was, ratings, seen };
 }
 async function orderModule(s, b, portal, say = () => {}) {
   if (portal !== "qa") throw new Error("the Order Module is only on the QA portal - switch the dashboard to QA");
@@ -729,33 +744,23 @@ async function orderModule(s, b, portal, say = () => {}) {
   if (buf.length < 4 || buf.readUInt32LE(0) !== 0x04034b50) throw new Error(`the portal gave no Order Module file (${res.status}): ${pageMessage(buf.toString("utf8")).slice(0, 160)}`);
   const name = ((res.headers.get("content-disposition") || "").match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i) || [])[1] || `(${r.retailer})_Order_All_${format === "row" ? "RowWise" : "ColumnWise"}.xlsx`;
   const got = { retailer: r.retailer, order_id: r.order_id, format, file: name, mb: Math.round(buf.length / 104857.6) / 10, download_s: secs(t0), venue_qty: r.venue_qty, qty_before: r.current_qty };
-  say(`downloaded ${got.mb} MB in ${got.download_s}s - typing the quantities`);
-  b.as = format === "row" ? "text" : "number";                       // Quantity (AK) is a Text column: typing in it stores text
-  const t1 = Date.now(), f = await typeQuantities(buf, format, b);
-  Object.assign(got, { rows: f.rows, excel_before: f.before, excel_after: f.after, edits: f.edits.slice(0, 400), order: f.order, was: f.was, ratings: f.ratings, seen: f.seen, edit_s: secs(t1) });
+  say(`downloaded ${got.mb} MB in ${got.download_s}s - ${format === "row" ? "taking out the rows that are needed and " : ""}typing the quantities`);
+  const t1 = Date.now(), f = await typeQuantities(buf, format, { ...b, only: format === "row" });
+  const typed = {};                                                   // what was typed, by kind: options, quantities, two examples
+  for (const e of f.edits) { const k = (typed[e.how] ||= { options: new Set(), cells: 0, first: [] }); k.options.add(e.option); k.cells++; if (k.first.length < 2) k.first.push(e); }
+  for (const k of Object.values(typed)) k.options = k.options.size;
+  Object.assign(got, { rows: f.rows, rows_uploaded: f.kept, excel_before: f.before, excel_after: f.after, typed, typed_cells: f.edits.length, order: f.order, was: f.was, ratings: f.ratings, seen: f.seen, edit_s: secs(t1), uploaded_kb: Math.round(f.file.length / 1024) });
   if (b.dry) return got;
   if (!f.edits.length) throw new Error(`nothing to type: the file has ${f.seen.booked} booked and ${f.seen.rated} rated option(s)`);
-  const t2 = Date.now(), mb = (x) => Math.round(x.length / 104857.6) / 10;
-  const send = async (file) => {
-    const fd = new FormData();
-    fd.append("file", new Blob([file], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
-    fd.append("asmId", r.asm_id); fd.append("retailerCode", r.retailer);
-    const up = await s.go(P + put, { method: "POST", body: fd }), ans = text(await up.text()).replace(/^"|"$/g, "").slice(0, 300);
-    if (!up.ok) throw new Error(`the portal refused the uploaded Order Module (${up.status}): ${ans.slice(0, 200)}`);
-    return ans;
-  };
-  say(`typed ${f.edits.length} quantities - uploading the file (${mb(f.file)} MB)`);
-  got.uploaded_mb = mb(f.file); got.answer = await send(f.file);
-  // QA takes files up to 15 MB (14.2 MB passed, 14.9 MB did not); a whole row wise file is bigger. Then only the rows of this
-  // order are uploaded, and the refusal is reported.
-  if (/wrong with file|corrupt/i.test(got.answer) && f.file.length > 14e6) {
-    got.refused = { mb: got.uploaded_mb, answer: got.answer };
-    say(`the portal refused the whole file (${got.uploaded_mb} MB) - uploading the rows of this order only`);
-    const few = await typeQuantities(buf, format, { ...b, only: true });
-    got.uploaded_mb = mb(few.file); got.answer = await send(few.file);
-  }
+  const t2 = Date.now(), size = got.uploaded_kb < 1000 ? `${got.uploaded_kb} KB` : `${Math.round(got.uploaded_kb / 102.4) / 10} MB`;
+  say(`typed ${f.edits.length} quantities - uploading ${format === "row" ? `only their ${f.kept} rows` : "the file"} (${size})`);
+  const fd = new FormData();
+  fd.append("file", new Blob([f.file], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
+  fd.append("asmId", r.asm_id); fd.append("retailerCode", r.retailer);
+  const up = await s.go(P + put, { method: "POST", body: fd }); got.answer = text(await up.text()).replace(/^"|"$/g, "").slice(0, 300);
+  if (!up.ok) throw new Error(`the portal refused the uploaded Order Module (${up.status}): ${got.answer.slice(0, 200)}`);
   got.upload_s = secs(t2);
-  if (!/success/i.test(got.answer)) throw new Error(`the portal did not take the uploaded Order Module (${got.uploaded_mb} MB): "${got.answer.slice(0, 200)}"`);
+  if (!/success/i.test(got.answer)) throw new Error(`the portal did not take the uploaded Order Module (${size}): "${got.answer.slice(0, 200)}"`);
   say(`uploaded in ${got.upload_s}s - waiting for the new quantity on Retailer Status`);
   return got;
 }

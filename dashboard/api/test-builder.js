@@ -105,7 +105,7 @@ op_check {expect}          - Portal: the order status. expect "Open" = Open for 
 order_module {format, change, qty, add, zero, sizes}
                            - Portal, QA ONLY: Retailer Status > Order Module. Downloads the retailer's order as Excel, types quantities
                              into it, uploads it again and checks that Retailer Status and the server's order hold the new quantity
-                             (takes 1-3 minutes). format: Row wise | Column wise. change: how many options of the order get the new
+                             (takes 1-3 minutes, also with 500 or 600 options; row wise only the rows needed are uploaded). format: Row wise | Column wise. change: how many options of the order get the new
                              quantity (default 3, 9999 = every one; for a Rating retailer = rated options that get a quantity against their rating),
                              qty: pieces per size to type (0-999, default 5), add: options that are not in the order yet to
                              give a quantity (default 2), zero: options of the order to set to 0 (default 0), sizes: sizes to fill on
