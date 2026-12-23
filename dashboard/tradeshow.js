@@ -13,6 +13,18 @@ const BUSY = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait/
 // a message nobody at a tradeshow understands
 const TECHNICAL = /null check|exception|is not a subtype|NoSuchMethod|type '|stack|undefined|FormatException|RangeError/i;
 
+// ---------- a client setting of the portal, switched for a test and put back after it ----------
+const SETTING = { otp: "Should Confirm Order with OTP", pack: "Pack_Based_Buying", p20: "Use P20 for RaymondHome" };
+async function setting(name, on, portal = window.__qPortal || "debug") {
+  const r = await fetch("/api/portal-setting", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ setting: name, on, portal }) }), j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new StepFailed(`portal setting "${SETTING[name]}": ${j.error || `the portal helper answered ${r.status}`}`);
+  return j;
+}
+// kept in this browser until it is put back, so that a closed tab cannot leave a setting switched on
+const OPEN = "qts_settings", openOnes = () => { try { return JSON.parse(localStorage.getItem(OPEN) || "[]"); } catch { return []; } };
+const remember = (l) => { try { if (l.length) localStorage.setItem(OPEN, JSON.stringify(l)); else localStorage.removeItem(OPEN); } catch { /* private window */ } };
+export async function restoreSettings() { for (const x of openOnes()) { try { await setting(x.name, x.was, x.portal); remember(openOnes().filter((y) => y.name !== x.name || y.portal !== x.portal)); } catch { /* next time */ } } }
+
 export function tradeshow(o) {
   const { st, who, facts, say, live, doLogin, setDriver, sentAll } = o;
   const phones = { 1: { id: 1, frame: o.frame, env: null, d: o.d, st: null } }; let cur = phones[1];
@@ -121,7 +133,11 @@ export function tradeshow(o) {
       const c = await reopen("on"); let n = null;
       if (c === "home") n = await empty("opened again after it was closed while loading,"); else if (c === "message") { const m = await closeMessage(); out.push(`message: "${short(m, 90)}"`); }
       out.push(`opened again with internet: ${c === "home" ? `logged in, ${n} options` : "login page"}`);
-      let l = null; if (where() === "login") { l = await doLogin(false); n = await catalogue(); if (!n) throw new StepFailed("after a normal login the catalogue is empty"); out.push(`normal login: ${n} options, cart ${l.cart} pcs`); }
+      let l = null; if (where() === "login") { l = await doLogin(false); n = await catalogue(); if (!n) throw new StepFailed("after a normal login the catalogue is empty"); 
+        // the earlier order comes with every login: it must be in the cart once
+        const q = live ? await liveQty().catch(() => null) : null;
+        if (q && l.cart > q) throw new StepFailed(`App bug: after the failed login the cart shows ${l.cart} pcs, the portal's Live Orders ${q}${l.cart === 2 * q ? " - the earlier order is in the cart twice" : ""} (${out.join(" · ")})`);
+        out.push(`normal login: ${n} options, cart ${l.cart} pcs${q != null ? ` = Live Orders ${q}` : ""}`); }
       else { const t = await cart(); Object.assign(st, { expected: t.qty, options: t.options, loggedIn: true, loginCart: t.qty, bookedPcs: 0, deleted: 0, edited: 0 }); }
       return { ...(out.some((x) => /⚠/.test(x)) ? { warning: true } : {}), note: out.join(" · ") };
     },
@@ -205,6 +221,52 @@ export function tradeshow(o) {
     async ts_clock(b) {
       E().clock = b.hours * 3600000;
       return { note: b.hours ? `the phone now says ${new Date(Date.now() + E().clock).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "the phone shows the right time again" };
+    },
+    // the app reads the client settings when a retailer logs in
+    async ts_setting(b) {
+      if (st.loggedIn) throw new StepFailed("log out first - the app reads the portal's settings at login");
+      const name = /otp/i.test(b.setting) ? "otp" : /pack based/i.test(b.setting) ? "pack" : "p20", portal = window.__qPortal || "debug", on = b.on !== "Off";
+      const r = await setting(name, on, portal);
+      if (r.changed?.length) throw new StepFailed(`saving "${r.name}" also changed ${r.changed.join(", ")} on the portal`);
+      if (r.was !== r.now) { if (!openOnes().some((x) => x.name === name && x.portal === portal)) remember([...openOnes(), { name, was: r.was, portal }]); if (!T.undo.some((f) => f.name === "putBack")) T.undo.push(async function putBack() { await restoreSettings(); if (openOnes().length) throw new Error(`"${openOnes().map((x) => SETTING[x.name]).join('", "')}" could not be put back on the portal`); }); }
+      return { note: `"${r.name}" is ${r.now ? "on" : "off"} on ${portal}${r.was === r.now ? " (it already was)" : `, it was ${r.was ? "on" : "off"} and is put back after the test`} · the other ${r.fields - 1} fields are unchanged` };
+    },
+    // Client Config "Should Confirm Order with OTP": SAVE opens the OTP page in place of the signature
+    async ts_otp(b) {
+      must(); const d = D(), e = E(), t = await d.cartTotals({ expect: st.expected }), want = t.qty, out = []; if (!want) throw new StepFailed("the cart is empty - book something first");
+      if (o.compare) await keepSent();
+      const pw = (() => { try { return String(JSON.parse(e.prefs.get("flutter.configOTP") || '""')); } catch { return ""; } })();
+      const page = (s) => s.has(/^Confirm OTP$/), form = (s) => (page(s) && s.btn(/^Confirm To Save$/i) && s.inputs().length ? s : null);
+      const open = async () => { await d.goTab(4); const n = await d.until((s) => s.btn(/^(SAVE|CONFIRM ORDER)$/i), 15000, "the cart's SAVE button"); d.q().press(n.id); await d.until((s) => page(s) || (padOpen(s) ? "sign" : null), 20000, "the OTP page"); if (padOpen(d.read())) throw new StepFailed('SAVE opened the signature page, not the OTP page - is "Should Confirm Order with OTP" on, and did the retailer log in after it was switched on?'); };
+      if (/internet/i.test(b.how)) {
+        e.internet("off"); await wsleep(600); await open();
+        const f = await d.soon(form, 25000); out.push(f ? "the OTP page opens without internet" : "without internet the OTP page only shows its loading circle"); e.internet("on"); moved("the internet came back");
+        if (!f) { const g = await d.soon(form, 25000); if (g) out.push("with internet it goes on by itself"); else { out.push("⚠ it keeps loading also after the internet is back: the retailer has to go back and press SAVE again"); await d.goBack(); await d.rest(1200); await open(); await d.until(form, 60000, "the OTP box"); out.push("back and SAVE again: the box is there"); } }
+      } else { await open(); await d.until(form, 60000, "the OTP box"); }
+      const type = async (v) => { for (let k = 0; k < 20 && d.read().inputs()[0]?.value !== v; k++) { d.q().setText(d.read().inputs()[0].id, v); await wsleep(120); } pressBtn(/^Confirm To Save$/i); };
+      if (/^wrong/i.test(b.how)) {
+        const wrong = pw === "1357" ? "2468" : "1357"; await type(wrong); let told = "";
+        for (const t0 = Date.now(); Date.now() - t0 < 8000 && !told;) { const s = d.read(); if (submitted(s)) throw new StepFailed("App bug: a wrong number was accepted, the order is submitted"); told = (s.toast.match(/invalid otp/i) || s.dialog()?.text.match(/invalid otp/i) || [""])[0]; await wsleep(60); }
+        await d.rest(1500); if (submitted(d.read())) throw new StepFailed("App bug: a wrong number was accepted, the order is submitted"); if (!form(d.read())) await d.until(form, 15000, "the OTP box after a wrong number"); out.push(told ? 'a wrong number: "Invalid OTP"' : "a wrong number is refused");
+      }
+      if (!pw) throw new StepFailed('the portal has no "Order confirmation numeric password" - set one in Client Config, the test cannot read the OTP mail');
+      await type(pw); const w = await d.until((s) => { if (submitted(s)) return "submitted"; const g = s.dialog(); return g && !busyBox(g) ? "message" : null; }, 600000, "the app's answer to Confirm To Save");
+      if (w === "message") throw new StepFailed(`Confirm To Save: the app said "${short(await closeMessage(), 150)}"`);
+      out.push("the numeric password: submitted"); e.steady(); sentAll(); st.lastQty = want; st.submitted = { code: who.code, qty: want, op: st.op };
+      return { cart_qty: want, ...(out.some((x) => /⚠/.test(x)) ? { warning: true } : {}), note: `${want} pcs · ${out.join(" · ")}` };
+    },
+    // the portal deactivates options while the retailer has them in the cart
+    async ts_deactivate(b) {
+      must(); const d = D(), c0 = await cart(), rows = await d.cartOptionQtys(), pick = rows.slice(0, b.options); if (!pick.length) throw new StepFailed("the cart is empty - book something first"); await d.toTabs();
+      const r = await portalStream("deactivate", { options: pick.map((x) => ({ option: x.code, product: true })) }, say);
+      if (!/InsertionComplete/i.test(r.status || "")) throw new StepFailed(`the product upload is still "${r.status}" on the portal`);
+      T.off = { codes: pick.map((x) => x.code), pcs: pick.reduce((a, x) => a + x.qty, 0) }; T.undo.push(async function activate() { if (T.off) await run.ts_activate(); });
+      const c1 = await cart(); return { options: T.off.codes, note: `deactivated ${T.off.codes.join(", ")} (${T.off.pcs} pcs) · the retailer who is logged in still sees ${c1.qty} pcs in ${c1.options} options${c1.qty === c0.qty ? ", nothing changes before Refresh" : ""}` };
+    },
+    async ts_activate() {
+      if (!T.off) throw new StepFailed("nothing was deactivated in this test");
+      const r = await portalStream("deactivate", { options: T.off.codes.map((x) => ({ option: x, product: false })) }, say); if (!/InsertionComplete/i.test(r.status || "")) throw new StepFailed(`the product upload is still "${r.status}" on the portal`);
+      const was = T.off; T.off = null; T.back = was; return { note: `active again: ${was.codes.join(", ")}` };
     },
     // Submit goes wrong the way it does at a show, then the retailer tries again: one order, nothing lost, nothing double
     async ts_submit(b) {

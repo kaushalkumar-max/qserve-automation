@@ -9,6 +9,7 @@ import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, st
 import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { isTs } from "./tradeshow-steps.js";
+import { restoreSettings } from "./tradeshow.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 // Nobody signs in here, so the database client needs no session. By default it asks the browser for a lock that all tabs of
@@ -134,6 +135,7 @@ const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - 
 
 // ---------------- main screen ----------------
 async function startMain() {
+  restoreSettings().catch(() => {});   // a portal setting a closed tab had left switched on
   app.innerHTML = `<div class="boot">Loading dashboard…</div>`;
   // a call that never answers must not leave the page on "Loading": it is asked again, then the reason is shown
   for (let i = 0; i < 3 && !S.cases.length; i++) {
