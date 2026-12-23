@@ -190,8 +190,8 @@ export function tradeshow(o) {
         return { ...(plainly(r.said) ? { warning: true } : {}), note: `without internet the app said "${short(r.said, 100)}"${plainly(r.said)} · the catalogue (${after} options) and the cart (${c1.qty} pcs) are still there` };
       }
       if (!n) throw new StepFailed("App bug: after Refresh the catalogue is empty");
-      const c1 = await cart(); const gone = c0.qty - c1.qty; st.expected = c1.qty; st.options = c1.options; st.refreshed = { before: c0, after: c1 };
-      return { qty: c1.qty, note: `refreshed in ${secs(r.ms)}: ${n} options in the catalogue, cart ${c1.qty} pcs in ${c1.options} options${gone ? ` (it was ${c0.qty} pcs in ${c0.options})` : ""}` };
+      const c1 = await cart(); const gone = c0.qty - c1.qty; st.expected = c1.qty; st.options = c1.options; if (gone > 0) st.deleted = (st.deleted || 0) + gone;
+      return { qty: c1.qty, note: `refreshed in ${secs(r.ms)}: ${n} options in the catalogue, cart ${c1.qty} pcs in ${c1.options} options${gone ? ` - it was ${c0.qty} pcs in ${c0.options}: what the portal deactivated has left the cart` : ""}` };
     },
     async ts_phone(b) {
       const id = /2/.test(b.phone) ? 2 : 1; if (cur.id === id) return { note: `already on phone ${id}` };
