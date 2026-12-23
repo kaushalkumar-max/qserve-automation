@@ -9,6 +9,7 @@ import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, st
 import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { isTs } from "./tradeshow-steps.js";
+import { handNet } from "./phone-env.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 // Nobody signs in here, so the database client needs no session. By default it asks the browser for a lock that all tabs of
@@ -284,10 +285,11 @@ function ensureLiveShell() {
           <button data-portal="debug" class="${S.portal === "debug" ? "on" : ""}">Debug</button>
           <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA</button>
         </div>
+        <button class="net" id="netSwitch" role="switch" aria-checked="true">Internet<i></i></button>
       </div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <i class="pbtn pb1"></i><i class="pbtn pb2"></i><i class="pbtn pb3"></i><i class="pbtn pb4"></i>
-        <div class="sbar"><span class="sb-t" id="sbTime">9:41</span><span class="sb-i"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3A5 5 0 0 1 8 5.8zm0 3.6c.4 0 .8.2 1.1.4L8 11.1 6.9 9.8c.3-.2.7-.4 1.1-.4z"/></svg><span class="batt"><i></i></span></span></div>
+        <div class="sbar"><span class="sb-t" id="sbTime">9:41</span><span class="sb-i"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3A5 5 0 0 1 8 5.8zm0 3.6c.4 0 .8.2 1.1.4L8 11.1 6.9 9.8c.3-.2.7-.4 1.1-.4z"/><path class="no" d="M2 .8 14 11.2"/></svg><span class="batt"><i></i></span></span></div>
         <span class="island"></span>
         <div class="simclip" id="simClip"><iframe id="simFrame" title="QServe app" src="${(window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d")}?t=${Date.now()}"></iframe></div>
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
@@ -301,9 +303,15 @@ function ensureLiveShell() {
       if (/\/debug-app/.test(f.src) && S.phoneMode === "real" && !S.local.running) markPhoneMode("sim");
       if (S.phoneMode === "real" && !S.simReady) { S.simReady = true; renderRunner(); }
       patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000);
+      if (!S.local.running) S.hand.arm();
     });
     window.addEventListener("resize", fitSim);
-    S.frame = f;
+    S.frame = f; S.hand = handNet(f);
+    f.addEventListener("qnet", (e) => showNet(e.detail)); showNet("on");
+    $("#netSwitch").addEventListener("click", () => {
+      if (S.local.running) { toast("A test is running - it switches the internet by itself"); return; }
+      S.hand.set(S.hand.off());
+    });
     window.__qTop = 47;   // before the app's first frame; fitReal() measures it
     const tick = () => { const el = $("#sbTime"); if (el) { const d = new Date(); el.textContent = `${d.getHours() % 12 || 12}:${String(d.getMinutes()).padStart(2, "0")}`; } };
     tick(); setInterval(tick, 20000);
@@ -323,6 +331,15 @@ function ensureLiveShell() {
     });
   }
   return el;
+}
+
+// The phone's internet, beside the phone: switched by hand to try the app without it. During a tradeshow test it shows what the
+// test does with the internet.
+function showNet(how) {
+  const off = how === "off" || how === "silent", b = $("#netSwitch"); S.net = how;
+  b.setAttribute("aria-checked", String(!off)); $("#phoneSlot").classList.toggle("nonet", how === "off");
+  b.title = off ? "The phone has no internet. Press to switch it on again." : "The phone's internet. Switch it off to try the app without it.";
+  if (!S.run) renderLive();
 }
 
 // The web build of the app asks for pictures in a way the picture storage refuses to a browser (no CORS), so the QPS report
@@ -392,11 +409,10 @@ function setPhoneMode(mode) {
   if (mode === "real") {
     fitReal();
     f.src = "/app/";
-    renderLive();
   } else if (!/\/debug-app/.test(f.src)) {
     f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
   }
-  renderRunner();                                                  // the header names the phone that is open
+  renderRunner(); renderLive();                                    // the header and the line above the phone name the phone that is open
 }
 
 // The real app is a phone-sized web page: lay it out at a real phone width (412 px, like a Pixel-class
@@ -450,7 +466,7 @@ function renderLive() {
   if (!r) {
     $("#liveTop").innerHTML = `<div class="live-h"><div class="eyebrow">● Live phone</div><span class="badge b-idle">ready</span></div>
       <div class="live-t">QServe ${esc(S.appVersion)} <span>${S.phoneMode === "real" ? "Real app" : "Simulator"} · ${esc(portalHost())}</span></div>`;
-    $("#liveBottom").innerHTML = `<div class="now">Pick a test case and press Run - the test plays on this phone.</div>`;
+    $("#liveBottom").innerHTML = `<div class="now">${S.net === "off" ? "The phone has no internet. Try the app by hand, then switch Internet on again." : "Pick a test case and press Run - the test plays on this phone."}</div>`;
     return;
   }
   const names = r.step_names?.length ? r.step_names : (r.steps || []).map((s) => s.name);
@@ -642,6 +658,7 @@ async function runTests(override, opts = {}) {
   setPortalCookie(S.portal);
   const cases = override || S.cases.filter((c) => S.selected.has(c.key));
   if (!cases.length) return;
+  if (S.hand && S.hand.off()) { S.hand.set(true); toast("The phone's internet is on again for the test"); }
   if (S.portal === "qa" && cases.some(isDebugCase)) { setPortal("debug"); toast("This test is for the debug portal - switched to Debug"); await wsleep(1500); }
   if (S.portal !== "qa" && cases.some(isQaCase)) { setPortal("qa"); toast("This test is for the QA portal - switched to QA"); await wsleep(1500); }
   let q;
@@ -663,7 +680,7 @@ async function runTests(override, opts = {}) {
   } catch (e) {
     S.error = "Run stopped: " + (e?.message || e);
   } finally {
-    S.local.running = false; window.__qTesting = false; window.onbeforeunload = null; keepPace(false);
+    S.local.running = false; window.__qTesting = false; window.onbeforeunload = null; keepPace(false); S.hand.arm();
     await loadRuns(); renderRuns(); renderRunbar(); renderRunner(); await refreshRun(true);
   }
 }
