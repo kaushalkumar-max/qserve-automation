@@ -268,7 +268,7 @@ export function tradeshow(o) {
       must(); const d = D(), out = [], wrong = []; let noSave = false, early = null, picked = 0;
       const c0 = await d.cartTotals({ expect: st.expected }), n0 = netTotals(); await d.toTabs();
       const boxes = () => d.sheetOf(d.read())?.boxes || [], save = () => d.read().nodes.filter((n) => n.kind === "button" && /^(Save|Saved)$/.test(n.label)).sort((a, z) => a.y - z.y)[0];
-      const under = (x) => { const t = d.read().nodes.filter((n) => n.kind === "text" && /^\d+$/.test(n.label) && n.y > x.y + x.h - 6 && n.y < x.y + x.h + 34 && Math.abs(n.x + n.w / 2 - x.x - x.w / 2) < 34).sort((a, z) => a.y - z.y)[0]; return t ? +t.label : 0; };
+      const under = (x) => { const t = d.read().nodes.filter((n) => n.kind === "text" && /^\d+$/.test(n.label) && n.y > x.y + x.h + 12 && n.y < x.y + x.h + 72 && Math.abs(n.x + n.w / 2 - x.x - x.w / 2) < 34).sort((a, z) => a.y - z.y)[0]; return t ? +t.label : 0; };
       const total = () => { const m = texts().match(/Total\s*:?\s*\|?\s*\((\d+)\)(\d+)/i); return m ? { packs: +m[1], pcs: +m[2] } : null; };
       const type = async (id, v) => { d.q().setText(id, String(v)); await wsleep(40); };
       const fn = async () => {
