@@ -770,73 +770,74 @@ async function orderModule(s, b, portal, say = () => {}) {
 }
 
 // ---- deactivate options or sizes (Data Upload > Product: "Product IsDeactivated", "Size IsDeactivated") ----
-// Only the chosen options' rows are uploaded, exactly as the portal's own product export holds them; nothing but those two
-// columns is changed. options: [{ option, product: true|false, sizes: ["M", ...] }] - product and sizes not named are active.
-async function productStamp(s) { return (text((await s.html("/DataUpload/Upload/Product")).body).match(/LastData:\s*([\d\/]+ [\d:]+(?: [AP]M)?)/i) || [])[1] || ""; }
-async function deactivate(s, b, portal, say = () => {}) {
-  const want = new Map((b.options || []).map((x) => (typeof x === "string" ? { option: x } : x)).filter((x) => x && x.option).map((x) => [String(x.option).trim(), { product: x.product === true, sizes: new Set((x.sizes || []).map((z) => String(z).trim())), look: x.product == null && x.sizes == null }]));
-  if (!want.size || want.size > 40) throw new Error("name 1 to 40 options to deactivate");
-  let stamp = await productStamp(s);
-  if (b.fresh) {
-    say(`asking the portal for a new product export (the last one is from ${stamp || "never"})`);
-    await s.go("/DataUpload/Upload/RequestProductData"); const old = stamp;
-    for (let i = 0; i < 40 && stamp === old; i++) { await new Promise((r) => setTimeout(r, 5000)); stamp = await productStamp(s); }
-    if (stamp === old) throw new Error("the portal made no new product export within 3 minutes");
+// Only the chosen options' rows are uploaded, with the values the portal has: they are read from the newest product upload in
+// the portal's upload log that holds the option (else from its product export). Only the two flag columns are changed.
+// options: [{ option, product: true|false, sizes: ["M", ...] }] - a product or size that is not named becomes active.
+async function portalFile(s, href) {                                  // a download that redirects to the portal's storage
+  let r = await s.go(href.startsWith("/") ? href : "/DataUpload/Upload/" + href);
+  for (let k = 0; k < 3 && r.status >= 300 && r.status < 400 && r.headers.get("location"); k++) {
+    const loc = r.headers.get("location"); r = /^https?:/i.test(loc) ? await fetch(loc) : await s.go(loc.startsWith("/") ? loc : "/DataUpload/Upload/" + loc);
   }
-  say(`reading the product export of ${stamp}`);
-  const buf = await downloadProducts(s), entries = zipEntries(buf), sheetE = entries.find((e) => /^xl\/worksheets\/sheet\d+\.xml$/.test(e.name)), ssE = entries.find((e) => e.name === "xl/sharedStrings.xml");
-  if (!sheetE) throw new Error("the product export has no sheet");
-  const ssText = ssE ? entryText(ssE) : "", ss = [...ssText.matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => decode((m[1] || "").replace(/<[^>]+>/g, "")));
-  const cell = (x, ref) => {
-    const a = x.indexOf(`<c r="${ref}"`); if (a < 0) return null;
-    const gt = x.indexOf(">", a), tag = x.slice(a, gt); if (x[gt - 1] === "/") return { a, e: gt + 1, tag, v: "" };
-    const e = x.indexOf("</c>", gt) + 4, b1 = x.slice(gt + 1, e - 4), v = (b1.match(/<v>([^<]*)<\/v>/) || [])[1];
-    return { a, e, tag, v: / t="s"/.test(tag) ? ss[+v] ?? "" : / t="inlineStr"/.test(tag) ? decode(b1.replace(/<[^>]+>/g, "")) : v == null ? "" : decode(v) };
-  };
-  const colNo = (L) => [...L].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
-  const put = (x, L, no, yes) => {                                    // the flag, written the way the export writes it
-    const c = cell(x, L + no), st = c ? (c.tag.match(/ s="\d+"/) || [""])[0] : "", bool = c && / t="b"/.test(c.tag);
-    const now = bool ? `<c r="${L}${no}"${st} t="b"><v>${yes ? 1 : 0}</v></c>` : `<c r="${L}${no}"${st} t="inlineStr"><is><t>${yes ? "TRUE" : "FALSE"}</t></is></c>`;
-    if (c) return x.slice(0, c.a) + now + x.slice(c.e);
-    for (const m of x.matchAll(/<c r="([A-Z]+)\d+"/g)) if (colNo(m[1]) > colNo(L)) return x.slice(0, m.index) + now + x.slice(m.index);
-    return x.replace("</row>", now + "</row>");
-  };
-  const P = "Product IsDeactivated", Z = "Size IsDeactivated", seen = {}, flags = {}; let col = null, next = 2, rows = 0;
-  const sheet = await rewriteSheet(sheetE, (x) => {
-    if (x === null) return "";
-    const no = (x.match(/^<row[^>]*? r="(\d+)"/) || [])[1];
-    if (!col) {
-      const h = {}; for (const m of x.matchAll(/<c r="([A-Z]+)\d+"/g)) { const v = String(cell(x, m[1] + no)?.v || "").trim(); if (v && !(v in h)) h[v] = m[1]; }
-      if (!h.Option || !h.Size || !h[P] || !h[Z]) throw new Error(`the product export has no Option / Size / ${P} / ${Z} columns: ${Object.keys(h).slice(0, 40).join(", ")}`);
-      col = h; return renumber(x, 1);
+  const buf = Buffer.from(await r.arrayBuffer()); return buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50 ? buf : null;
+}
+// the rows of some options in a product workbook, as values: { header, rows: { option: [[...]] }, flags }
+async function productRows(buf, want) {
+  const entries = zipEntries(buf), sheetE = entries.find((e) => /^xl\/worksheets\/sheet\d+\.xml$/.test(e.name)), ssE = entries.find((e) => e.name === "xl/sharedStrings.xml");
+  if (!sheetE) return null;
+  const ss = ssE ? [...entryText(ssE).matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => decode((m[1] || "").replace(/<[^>]+>/g, ""))) : [];
+  const values = (x) => {
+    const o = {};
+    for (const m of x.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const b = m[3] || "", v = (b.match(/<v>([^<]*)<\/v>/) || [])[1], t = (m[2].match(/ t="(\w+)"/) || [])[1];
+      o[m[1]] = t === "s" ? ss[+v] ?? "" : t === "inlineStr" ? decode(b.replace(/<[^>]+>/g, "")) : t === "b" ? (v === "1" ? "TRUE" : "FALSE") : v == null ? "" : t === "str" || isNaN(+v) ? decode(v) : +v;
     }
-    rows++;
-    const f = `${cell(x, col[P] + no)?.v || "-"} / ${cell(x, col[Z] + no)?.v || "-"}`; flags[f] = (flags[f] || 0) + 1;
-    const option = String(cell(x, col.Option + no)?.v || "").trim(), w = want.get(option); if (!w) return "";
-    const size = String(cell(x, col.Size + no)?.v || "").trim(), o = (seen[option] ||= { rows: 0, sizes: {}, product: cell(x, col[P] + no)?.v || "", months: new Set() });
-    o.rows++; o.sizes[size] = cell(x, col[Z] + no)?.v || ""; if (col.OfferMonth) o.months.add(cell(x, col.OfferMonth + no)?.v || "");
-    if (w.look) return "";
-    return renumber(put(put(x, col[P], no, w.product), col[Z], no, w.sizes.has(size)), next++);
+    return o;
+  };
+  let cols = null, header = null, optL = null, flagL = []; const rows = {}, flags = {};
+  await rewriteSheet(sheetE, (x) => {
+    if (x === null) return "";
+    if (!cols) { const h = values(x); cols = Object.keys(h).filter((L) => String(h[L]).trim()); header = cols.map((L) => String(h[L]).trim()); optL = cols[header.indexOf("Option")]; flagL = ["Product IsDeactivated", "Size IsDeactivated"].map((n) => cols[header.indexOf(n)]); return ""; }
+    if (!optL) return "";
+    const v = values(x), f = flagL.map((L) => (v[L] === "" || v[L] == null ? "empty" : v[L])).join(" / "), k = String(v[optL] ?? "").trim(); flags[f] = (flags[f] || 0) + 1;
+    if (want.has(k)) (rows[k] ||= []).push(cols.map((L) => v[L] ?? ""));
+    return "";
   }, true);
-  const missing = [...want.keys()].filter((k) => !seen[k]);
-  const was = Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, { rows: v.rows, product: v.product, sizes: v.sizes, months: [...v.months] }]));
-  const res = { portal, export: stamp, export_rows: rows, flags, was, missing, columns: Object.keys(col || {}).length };
-  if (missing.length) throw new Error(`not in the product master: ${missing.join(", ")}`);
-  const wrong = [...want].flatMap(([k, w]) => [...w.sizes].filter((z) => !(z in seen[k].sizes)).map((z) => `${k} ${z}`));
-  if (wrong.length) throw new Error(`no such size: ${wrong.join(", ")} (it has ${Object.keys(seen[wrong[0].split(" ")[0]].sizes).join(", ")})`);
-  if (b.dry || next === 2) return res;
-  const [sheetOut, texts] = ownTexts(sheet, ssText, next - 1), file = `product_deactivate_${Date.now().toString(36)}.xlsx`;
-  const small = zip(entries.map((e) => [e.name, e === sheetE ? sheetOut : e === ssE ? texts : e.m === 8 ? { comp: e.data, crc: e.crc, size: e.size } : entryText(e)]));
-  say(`uploading ${next - 2} rows of ${want.size} option(s) (${Math.round(small.length / 1024)} KB)`);
+  return { header: header || [], rows, flags };
+}
+async function deactivate(s, b, portal, say = () => {}) {
+  const want = new Map((b.options || []).map((x) => (typeof x === "string" ? { option: x } : x)).filter((x) => x && x.option)
+    .map((x) => [String(x.option).trim(), { product: x.product === true, sizes: new Set((x.sizes || []).map((z) => String(z).trim())), look: x.product == null && x.sizes == null }]));
+  if (!want.size || want.size > 40) throw new Error("name 1 to 40 options to deactivate");
+  const P = "Product IsDeactivated", Z = "Size IsDeactivated", left = new Set(want.keys()), found = {}, sources = []; let header = null;
+  const log = [...(await s.html("/DataUpload/Upload/Product")).body.matchAll(/<a[^>]*href="([^"]*DownloadItem[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)].map((m) => [text(m[2]), decode(m[1])]).filter(([n]) => /\.xlsx$/i.test(n));
+  const take = async (name, buf) => {
+    const f = buf && await productRows(buf, left); if (!f) return;
+    const need = ["Option", "Size", P, Z]; if (need.some((n) => !f.header.includes(n))) return;
+    const got = Object.keys(f.rows); if (!got.length) return;
+    header ||= f.header; sources.push({ file: name, options: got.length, flags: f.flags });
+    for (const k of got) { found[k] = f.rows[k].map((r) => header.map((h) => { const c = f.header.indexOf(h); return c < 0 ? "" : r[c]; })); left.delete(k); }
+  };
+  for (const [name, href] of log) { if (!left.size) break; say(`reading ${name} from the upload log`); await take(name, await portalFile(s, href).catch(() => null)); }
+  if (left.size) { say("reading the portal's product export"); await take("product export", await downloadProducts(s).catch(() => null)); }
+  if (left.size) throw new Error(`not in the product uploads or the export: ${[...left].join(", ")}`);
+  const iZ = header.indexOf("Size"), iP = header.indexOf(P), iD = header.indexOf(Z), iM = header.indexOf("OfferMonth");
+  const was = Object.fromEntries(Object.entries(found).map(([k, l]) => [k, { rows: l.length, product: l[0][iP], sizes: Object.fromEntries(l.map((r) => [String(r[iZ]).trim(), r[iD]])), months: [...new Set(l.map((r) => (iM < 0 ? "" : r[iM])))] }]));
+  const wrong = [...want].flatMap(([k, w]) => [...w.sizes].filter((z) => !(z in was[k].sizes)).map((z) => `${z} of ${k} (it has ${Object.keys(was[k].sizes).join(", ")})`));
+  if (wrong.length) throw new Error(`no such size: ${wrong.join("; ")}`);
+  const res = { portal, sources, was, columns: header.length };
+  const rows = [...want].filter(([, w]) => !w.look).flatMap(([k, w]) => found[k].map((r) => r.map((v, c) => (c === iP ? (w.product ? "TRUE" : "FALSE") : c === iD ? (w.sizes.has(String(r[iZ]).trim()) ? "TRUE" : "FALSE") : v))));
+  if (b.dry || !rows.length) return res;
+  const file = `product_deactivate_${Date.now().toString(36)}.xlsx`, small = xlsx(header, rows, []);
+  say(`uploading ${rows.length} rows of ${want.size} option(s) (${Math.round(small.length / 1024)} KB)`);
   const msg = await uploadFile(s, "/DataUpload/Upload/UploadProduct", file, small);
   let st = null;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 45; i++) {
     st = await uploadStatus(s, { kind: "product", file });
     if (/InsertionComplete/i.test(st.status)) break;
     if (/fail|error/i.test(st.status)) throw new Error(`the product upload ${file} ended "${st.status}" on the portal`);
     say(`the portal's upload log says "${st.status}"`); await new Promise((r) => setTimeout(r, 4000));
   }
-  return { ...res, file, uploaded_rows: next - 2, kb: Math.round(small.length / 1024), status: st?.status, message: msg.slice(0, 160) };
+  return { ...res, file, uploaded_rows: rows.length, kb: Math.round(small.length / 1024), status: st?.status, message: msg.slice(0, 160) };
 }
 
 module.exports = async (req, res) => {
