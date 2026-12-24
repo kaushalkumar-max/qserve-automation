@@ -197,7 +197,7 @@ export function idDriver(frame, old) {
       }
       return false;
     };
-    const home = (s) => s.nav().length === 5;
+    const home = (s) => s.nav().length === 5, LIMITS = /grading limit shown in the table/i;
     let said = "", refused = 0;
     for (let t = 0; t < 6; t++) {
       if (!(await fill())) { if (t >= 2) throw new StepFailed(`the retailer code or password did not stay in the login form (screen: ${read().brief()})`); await load(); continue; }
@@ -216,13 +216,15 @@ export function idDriver(frame, old) {
       if (home(read())) break;
       if (said) {
         await dismiss();
+        // a Rating retailer with grade limits: the table of the limits comes right after the login, it is closed like a person does it
+        if (LIMITS.test(said)) { said = ""; if (await soon((x) => home(x), 8000)) break; continue; }
         // the start-up online check or a server hiccup: a person presses Login again; anything else is the app's answer
         if (/No Internet|timed? ?out|try again|something went wrong|server|5\d\d|connection/i.test(said) && refused++ < 4) { await wsleep(2500); continue; }
         throw new StepFailed("login: the app said " + short(said, 200));
       }
     }
-    if (!home(read())) throw new StepFailed(`login: the home screen did not appear (screen: ${read().brief()})`);
-    await rest(8000); justIn = Date.now();
+    if (!(await soon((x) => home(x) || (x.dialog() && LIMITS.test(x.dialog().text)), 3000))) throw new StepFailed(`login: the home screen did not appear (screen: ${read().brief()})`);
+    await rest(8000); { const g = read().dialog(); if (g && LIMITS.test(g.text)) { await dismiss(); await rest(1500); } } justIn = Date.now();
     const s = read(); return (s.nodes.find((n) => n.kind === "text" && n.y < 140 && /[A-Za-z]{3}/.test(n.label)) || {}).label || "";
   }
   let justIn = 0;
