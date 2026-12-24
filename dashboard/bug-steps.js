@@ -268,6 +268,10 @@ export const BUGS = [
     `${IN}: the product's page of HTONE-001 (1 option)`, "Hold it, OK: the sheet for several options", `Add Retailers: ${RATING} (a Rating retailer)`, `As ${RATING}: scan two tags, Add to cart without a grade`, "The texts are right"),
   N(120, "size_off_moves", 0, "Size switched off: pieces stand under the wrong size", "A size is switched off after booking, and \"Show Size Deactivated Products In Reporting (App)\" is off. All numbers behind it move one size, and they are saved like that.",
     `Log in as ${ORDER} (booked: HTPLAIN-001, L 1, M 2, S 3, XL 4), M is switched off now ${PHONE}`, "HTPLAIN-001: every size still has its own number"),
+  N(121, "multi_open", 1, "A change is lost when another retailer is open", "Two retailers on one phone, both orders are saved on the portal. The second one drops an option, then the order is submitted while the first one is open: the phone says \"submitted successfully\", the portal keeps the dropped pieces. The same with a changed number, and when the app saves by itself. It only comes out right while the retailer who logged in last is open.",
+    "Log in with two new retailers: the first one, then Add Retailer the second", "Both book HTPLAIN-001 (October 1): the first S 1, the second M 2. Menu > Refresh saves it", "HTPLAIN-001 again: the second one drops his M 2, his card shows 0", "Open the first retailer, SAVE, sign, Submit", "Live Orders: the second retailer has no pieces any more"),
+  N(122, "prefill_forgets", 0, "Prefill Ratio forgets a size that one option does not have", "A retailer books S 1, M 2, L 3, XL 4 in every shirt, Prefill Ratio fills it in. One shirt has size M switched off. From the next shirt on M stays empty, nothing says so, and he orders without M.",
+    `Log in as ${A}, HTPLAIN-002 has size M switched off now ${PHONE}`, "Book HTPLAIN-001: S 1, M 2, L 3, XL 4", "HTPLAIN-002: S 1, L 3, XL 4 are filled in. Add to cart", "HTPLAIN-003 has M: its 2 pcs are filled in"),
 ].map((b, i) => ({ no: i + 1, ...b }));
 
 export const bugOf = (id) => BUGS.find((b) => b.id === id) || null;

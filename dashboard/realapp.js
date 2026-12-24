@@ -8,6 +8,8 @@ import { wsleep } from "./wtimer.js";
 import { tradeshow } from "./tradeshow.js";
 import { TS_BLOCKS, isTs } from "./tradeshow-steps.js";
 import { bugCheck } from "./bugs.js";
+import { showPlay } from "./shows.js";
+import { isPlay } from "./show-steps.js";
 import { isBug } from "./bug-steps.js";
 import { readExport, dashboardExcel, compare, compareGrades, listDiff, total, lineCount, toBase64, XLSX_TYPE } from "./cart-export.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -919,8 +921,10 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
   if (!steps.length) throw new StepFailed("this test case has no steps");
   // checks of known bugs: each brings its own steps, its own retailer and its own phone (bugs.js)
-  const bugs = steps.filter((x) => isBug(x.type));
-  if (bugs.length) { const C = bugCheck({ d, frame: env.frame, facts, live: env.portalLive, say: (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } } }); for (const b of bugs) await C.run(b.id, step, b); return; }
+  const bugs = steps.filter((x) => isBug(x.type)), plays = steps.filter((x) => isPlay(x.type)), own = { d, frame: env.frame, facts, live: env.portalLive, say: (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } } };
+  if (bugs.length) { const C = bugCheck(own); for (const b of bugs) await C.run(b.id, step, b); return; }
+  // whole situations of a tradeshow: the same way, each with its own new retailers (shows.js)
+  if (plays.length) { for (const b of plays) await showPlay(own).run(b.id, step); return; }
   // a step that needs the app open, with no Log in before it, logs in inside its own row (rows stay aligned)
   const runStep = step;
   step = (n, fn) => runStep(n, async () => {

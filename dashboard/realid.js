@@ -414,13 +414,30 @@ export function idDriver(frame, old) {
       await goTab(4); await openCategory(c);
       for (let pg = 0; pg < 100; pg++) {
         const s = read(); for (const r of listRows(s)) if (!out.some((o) => o.code === r.code)) out.push({ code: r.code, qty: r.qty, category: c.category });
-        const range = s.text(/^\d+[–-]\d+ of \d+$/), m = range && range.label.match(/[–-](\d+) of (\d+)/);
-        const nx = s.icon("next"); if (!m || +m[1] >= +m[2] || !nx) break;
-        press(nx.id); if (!(await soon((x) => x.text(/^\d+[–-]\d+ of \d+$/)?.label !== range.label, 3000))) break;
+        if (!(await nextRows())) break;
       }
       await toTabs();
     }
     return out;
+  }
+  // the next page of a long list; false = this was the last one
+  async function nextRows() {
+    const s = read(), range = s.text(/^\d+[–-]\d+ of \d+$/), m = range && range.label.match(/[–-](\d+) of (\d+)/), nx = s.icon("next"); if (!m || +m[1] >= +m[2] || !nx) return false;
+    press(nx.id); return !!(await soon((x) => x.text(/^\d+[–-]\d+ of \d+$/)?.label !== range.label, 3000));
+  }
+  // one option of the cart by its code: the bin of its row. false = it is not in the cart
+  async function removeOption(code) {
+    await goTab(4);
+    for (const c of (await cartBrands()).flatMap((b) => b.rows)) {
+      await goTab(4); await openCategory(c);
+      for (let pg = 0; pg < 100; pg++) {
+        const s = read(), n0 = listCount(s), bin = (x) => listRows(x).find((r) => r.code === code)?.bin || null;
+        if (listRows(s).some((r) => r.code === code)) { await act(bin, (x) => { const n = listCount(x); return n == null || n < n0; }, `delete ${code}`, { tries: 4, wait: 1500 }); await rest(800); await toTabs(); return true; }
+        if (!(await nextRows())) break;
+      }
+      await toTabs();
+    }
+    return false;
   }
 
   // ---------- catalogue ----------
@@ -1227,6 +1244,6 @@ export function idDriver(frame, old) {
     return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
   }
 
-  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, removeOption, cartOptionQtys, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
     walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, openRetailers, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, qpsReport, cartEdit, loginInfo, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }
