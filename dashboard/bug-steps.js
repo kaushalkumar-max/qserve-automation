@@ -8,6 +8,7 @@ export const WHO = {
   SAVE: "19091", RATING: "13750", RTB: "52716",
   C1: "80997", MUST: "12397",                    // price slot C1 (WSP) without must buys · a retailer class with 2 must buys
   OP: "18038",                                   // Open Portal
+  OPRATE: "21224",                               // Rating, 4 options rated (no bestseller), his order is opened for post venue
   OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
@@ -161,6 +162,8 @@ export const BUGS = [
     `Log in as ${OP} (Open Portal)`, "HTPLAIN-001: October S 2, November M 3", "Offer Month report > October > bin: November still has M 3"),
   B("op_rtb_pieces", 7, "Open Portal: an RTB retailer loses his pieces", "The Open Portal shows an RTB retailer only the grades, no pieces, sizes or months. When he changes a grade, that option goes to the portal with 0 pieces (52 pcs became 36), without a word.",
     `Log in as ${WHO.OPRTB} (RTB, his order of 52 pcs is opened for post venue)`, "The cart shows his 52 pcs"),
+  B("op_rating_box", 7, "Open Portal: BestSellers box counts every rated option", "Rating retailer: the box on Home counts all his rated options, not only bestsellers (\"4 / 3\"), and it does not change when he rates more.",
+    `Log in as ${WHO.OPRATE} (Rating, Open Portal, 4 rated options, no bestseller)`, "Home: the BestSellers box says 0 of 3 options"),
   B("op_filter", 7, "Open Portal: search and filter have the same bugs", "A space behind the code finds nothing, and one tick in the filter ticks another value too.",
     `Log in as ${OP} (Open Portal)`, "Search HTPLAIN-001 with a space, tick Page Tees N in the filter"),
 ].map((b, i) => ({ no: i + 1, ...b }));
