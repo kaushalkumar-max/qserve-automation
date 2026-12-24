@@ -63,12 +63,14 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     Object.assign(frame.style, { width: w + "px", height: h + "px", transform: `scale(${k})`, transformOrigin: "0 0" });
   }
   // a finger on the glass (for holding an option); the numbers are the app's own
-  async function hold(x, y, ms = 1200) {
+  function finger() {
     const w = frame.contentWindow, el = w.document.querySelector("flutter-view"), t0 = new w.PointerEvent("pointercancel", { pointerId: 99, clientX: 100, clientY: 100 });
     el.dispatchEvent(t0); const k = t0.offsetX > 0 ? t0.offsetX / 100 : 1;                 // a browser zoom of 120 % moves every made-up touch: measured here
-    const ev = (t, down) => el.dispatchEvent(new w.PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x / k, clientY: y / k, buttons: down ? 1 : 0, button: 0, pressure: down ? 0.5 : 0 }));
-    ev("pointerdown", true); await wsleep(ms); ev("pointerup", false); await rest(900);
+    return (t, x, y, down) => el.dispatchEvent(new w.PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x / k, clientY: y / k, buttons: down ? 1 : 0, button: 0, pressure: down ? 0.5 : 0 }));
   }
+  async function hold(x, y, ms = 1200) { const ev = finger(); ev("pointerdown", x, y, true); await wsleep(ms); ev("pointerup", x, y, false); await rest(900); }
+  // a real swipe from y0 to y1 (the page moves only if a finger can move it)
+  async function swipe(x, y0, y1) { const ev = finger(); ev("pointerdown", x, y0, true); for (let i = 1; i <= 12; i++) { await wsleep(16); ev("pointermove", x, y0 + (y1 - y0) * i / 12, true); } await wsleep(60); ev("pointerup", x, y1, false); await rest(900); }
   async function menu(re) { await d.toTabs(); await d.openMenu(); await tap(re); }
 
   // ---------- one option: search, sizes, months, Add to cart ----------
@@ -550,7 +552,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async small_next(S) {
       await S(async () => { screen(360, 640); return enter(WHO.PAGE); });
-      await S(async () => { await report("Size Wise Report At Category"); await rest(800); const h = await seek(/Page Tees/) || read().nodes.find((n) => /Page Tees/.test(n.label)), y = h ? h.y : 0; await row(/^S$/, (n) => n.y > y); await rest(800); const nx = read().icon("next"), H = frame.contentWindow.innerHeight, l = read().lists.filter((x) => x.vertical && !x.grid); if (!nx) throw oops(`the page has no next arrow (screen: ${read().brief()})`); for (const x of l) q().toEnd(x.i); try { q().scrollBy(600); } catch { /* nothing to scroll */ } await rest(800); const a = read().icon("next"); if (a && a.y + a.h > H) throw bug(`the next arrow is ${Math.round(a.y + a.h - H)} points below the screen (360 × 640) and the page does not scroll`); return "the arrow can be reached"; });
+      await S(async () => { await report("Size Wise Report At Category"); await rest(800); const h = await seek(/Page Tees/) || read().nodes.find((n) => /Page Tees/.test(n.label)), y = h ? h.y : 0; await row(/^S$/, (n) => n.y > y); await rest(800); const nx = read().icon("next"), H = frame.contentWindow.innerHeight; if (!nx) throw oops(`the page has no next arrow (screen: ${read().brief()})`); for (let i = 0; i < 2; i++) await swipe(180, H - 120, 140); const a = read().icon("next"); if (a && a.y + a.h > H) throw bug(`the next arrow is ${Math.round(a.y + a.h - H)} points below the screen (360 × 640) and the page does not scroll`); return "the arrow can be reached"; });
     },
     async hide_mrp(S) {
       await S(() => enter(WHO.A, { config: { HideMRPInApp: true } })); await S(async () => { await open(P1); const a = /1,?999/.test(texts()); await d.goBack(); await rest(1200); const b = /1,?999/.test(texts()); await d.toTabs(); if (a || b) throw bug(`"Hide MRP in App" is on, but 1999 stands ${[b && "on the product's page", a && "in the booking sheet"].filter(Boolean).join(" and ")}`); return "no MRP"; });
@@ -602,7 +604,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   return {
     has: (id) => !!CHECKS[id],
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
-    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap },
+    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap, swipe, hold },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step) {
       const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
