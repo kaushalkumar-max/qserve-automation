@@ -205,6 +205,12 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { const own = M[c[1]][G.shirts[0]], r = await together(G.shirts[0], { [c[0]]: { M: 2 } }); M[c[1]][G.shirts[0]] = own; return `${no(c, 0)}: ${r.got[c[0]]} pcs`; });
       await S(() => submit(c[0])); await S(() => portal(c));
     },
+    async sync_first_phone(S) {
+      let c, d2; const o = () => G.shirts[0], onTwo = async (sizes) => { const T = other.tools; await T.open(o()); await T.type(sizes); await T.months({ [T.sheet().months[0].name]: 1 }); const x = T.shown(), t = await T.add(); if (t) throw oops(`Add to cart says "${short(t, 90)}"`); await d2.confirmOrder(() => {}); await d2.logoutAfterSubmit(); await wsleep(1200); return x; };
+      await S(async () => { const f = twoPhones(true); if (!f) throw oops("the page has no room for a second phone"); d2 = idDriver(f, realDriver(f)); other = bugCheck({ frame: f, d: d2, live }); [c] = await login(1, "First Phone"); await other.tools.enter(c); return `${c} on both phones`; });
+      await S(async () => { const x = await onTwo({ S: 3 }); return `${o()}: ${words(x.sizes)}, submitted`; });
+      await S(async () => { await single(c, o(), { put: { S: 5 } }); await single(c, G.shirts[1], { put: { M: 2 } }); await submit(); return `${o()}: S 5 · ${G.shirts[1]}: M 2`; }); await S(() => portal([c]));
+    },
     async sync_random(S) {
       let c; const seed = 1000 + (Date.now() % 9000), log = []; await S(async () => { c = await four("Random"); return c.join(" · "); });
       await S(async () => { await random(c, seed, 20, log); return `run ${seed}: ${log.join(" · ")}`; }); await S(() => submit(c[3]));

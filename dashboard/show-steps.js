@@ -21,6 +21,8 @@ export const SHOWS = [
     "Tablet: log in with 2 new retailers", "Retailer 2 books a shirt on his own phone, 5 pcs, and submits", "Tablet: the same shirt for retailer 1 only", `Tablet: open retailer 1. ${OUT}`, "Portal: retailer 2 still has his 5 pcs, retailer 1 has his own"),
   W(37, "sync_random", "4 retailers: 20 random changes", "Booking, dropping, deleting, changing the retailer and the app's own saves in a random order, for four retailers. The last retailer is open when the app saves and at Submit.",
     FOUR, "20 random changes", `Open retailer 4. ${OUT}`, PORTAL),
+  W(48, "sync_first_phone", "One retailer on two phones: the first one submits last", "The retailer is logged in on two phones. He books a shirt on the second one and submits. Then he changes the same shirt on the first phone and submits there: what he did last must count.",
+    "Phone 1 and phone 2: log in with the same new retailer", "Phone 2: book a shirt, 3 pcs, Submit, Logout", "Phone 1: the same shirt with 5 pcs and one shirt more, Submit, Logout", "Portal: the 5 pcs he submitted last, and the other shirt"),
   // ---------- Prefill Ratio ----------
   W(38, "prefill_search", "Shirts, trousers, shirts again", "Prefill Ratio fills in the last pieces of the same category. It must not mix up categories or brands, also when the next option has other sizes.",
     ONE, `Shirt 1: nothing is filled in. Book ${RATIO}`, `Trousers 1: nothing is filled in. Book ${LEGS}`, `Shirt 2 with other sizes: ${RATIO} are filled in. S becomes 5`, `Trousers 2: ${LEGS} are filled in`, "Shirt 3: S 5, M 2, L 3, XL 2 are filled in", "A top for women with the same size names: nothing is filled in", OUT, PORTAL),
