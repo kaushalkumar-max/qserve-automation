@@ -60,7 +60,7 @@ export const BUGS = [
   B("second_targets", 1, "The second retailer sees the first one's targets", "Target vs Booking of the second retailer also shows the targets of the first.",
     TWO, `Target vs Booking of ${WHO.B} shows only his own target`),
   B("overall_qty", 1, "\"Overall qty\" mixes two retailers", "With two retailers on the phone the number on the product's page is neither the current retailer's nor both together.",
-    TWO, `${A}: HTPLAIN-001 2 pcs, HTPLAIN-002 3 pcs · ${WHO.B}: HTPLAIN-001 4 pcs`, "\"Overall qty\" on the product's page is right"),
+    `${IN}, book HTPLAIN-001 2 pcs and HTPLAIN-002 3 pcs`, `Add ${WHO.B}, book HTPLAIN-001 4 pcs for him`, `"Overall qty" on the product's page is ${WHO.B}'s 4, or 9 for both`),
   B("remark_one", 1, "Two retailers: the remark is kept for only one", "The remark typed in the sheet of two retailers is saved only for the one who is on screen.",
     TWO, "Book HTQPS-001 for both, with a remark", "Both retailers have the remark"),
   // ---------- must buys, rating, RTB, packs ----------

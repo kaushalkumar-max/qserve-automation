@@ -400,9 +400,9 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await report("Target vs Booking Report"); await rest(1500); const t = texts(); await d.toTabs(); if (/Must Buy Tees/.test(t)) throw bug(`the report of ${WHO.B} also shows "Must Buy Tees", a target of ${WHO.A}`); return "only his own target"; });
     },
     async overall_qty(S) {
-      await S(async () => { await enter(WHO.A); await second(WHO.B); return `${WHO.A} and ${WHO.B}`; });
-      await S(async () => { await bookTwo(P1, { [WHO.A]: { sizes: { S: 2 }, months: ONE }, [WHO.B]: { sizes: { S: 4 }, months: ONE } }); await bookTwo(P2, { [WHO.A]: { sizes: { S: 3 }, months: ONE } }); return `${WHO.A}: 2 + 3 pcs, ${WHO.B}: 4 pcs`; });
-      await S(async () => { await d.toTabs(); await d.openOption(P1); await until((s) => d.multiSheet(s), 15000, "the booking sheet"); await d.goBack(); const t = await until((s) => s.text(/^Overall qty/i), 8000, '"Overall qty"'); await rest(800); const n = num(read().text(/^Overall qty/i).label.replace(/^\D+/, "")); await d.toTabs(); if (![4, 5, 9].includes(n)) throw bug(`"${t.label}" is neither ${WHO.A}'s 5, nor ${WHO.B}'s 4, nor both together (9)`); return `Overall qty ${n}`; });
+      await S(async () => { await enter(WHO.A); await book(P1, { S: 2 }); await book(P2, { S: 3 }); return "2 and 3 pcs"; });
+      await S(async () => { await second(WHO.B); await bookTwo(P1, { [WHO.A]: { sizes: { S: 2 }, months: ONE }, [WHO.B]: { sizes: { S: 4 }, months: ONE } }); return `${WHO.B}: 4 pcs`; });
+      await S(async () => { await d.toTabs(); await d.openOption(P1); await until((s) => d.multiSheet(s), 15000, "the booking sheet"); await d.goBack(); await until((s) => s.text(/^Overall qty/i), 8000, '"Overall qty"'); await rest(1200); const t = read().text(/^Overall qty/i).label, n = num(t.replace(/^\D+/, "")); await d.toTabs(); if (![4, 9].includes(n)) throw bug(`"${t}" is neither ${WHO.B}'s 4 nor both together (9)`); return `Overall qty ${n}`; });
     },
     async remark_one(S) {
       const got = {}; await S(async () => { await enter(WHO.A); await second(WHO.B); return `${WHO.A} and ${WHO.B}`; });
