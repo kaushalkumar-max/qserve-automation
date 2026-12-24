@@ -1,0 +1,161 @@
+# "QServe Test": the QServe app for the test tablet, with the test part of tabletport/ - see tabletport/README.md.
+# Read-only on Azure DevOps. This repo is public: the log shows no source and no compiler output of the app, the error report is
+# encrypted, and the finished app goes to a protected Vercel preview, never into this repo or its artifacts.
+name: Tablet app
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/tradeshow]
+    paths: [".github/workflows/tablet-build.yml", "tabletport/**"]
+permissions:
+  contents: write
+concurrency:
+  group: tablet-app
+  cancel-in-progress: true
+env:
+  APP_BRANCH: oldCode                    # the branch the web build uses (8.10 with the Open Portal library)
+  APP_VERSION_SHOWN: '8.10.010+9810010'  # the app's version; the build number 9810010 marks the test app in Crashlytics
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Git access to Azure DevOps (read-only token)
+        env:
+          PAT: ${{ secrets.AZURE_DEVOPS_PAT }}
+        run: |
+          P=$(printf '%s' "$PAT" | tr -d '\r\n ')
+          echo "::add-mask::$P"
+          git config --global url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://QartClub@dev.azure.com/QartClub/"
+          git config --global --add url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://dev.azure.com/QartClub/"
+      - name: Clone the app
+        id: app
+        run: |
+          mkdir -p work report
+          git clone -q --depth 1 -b "$APP_BRANCH" https://dev.azure.com/QartClub/QFAR/_git/NewQVenue work/app > /dev/null 2>&1
+          if grep -q "open_portal_qstream_for_qserve" work/app/pubspec.yaml; then
+            git clone -q --depth 1 -b "${OP_LIB_BRANCH:-dev-flutter}" https://dev.azure.com/QartClub/QFAR/_git/open_portal_qstream_for_qserve work/open_portal_qstream_for_qserve > /dev/null 2>&1 \
+              && echo "Open Portal library cloned" || echo "Open Portal library clone failed"
+          fi
+          v=$(python3 -c "import json;print(json.load(open('work/app/.fvmrc'))['flutter'])" 2>/dev/null || echo "3.44.4")
+          echo "flutter=$v" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git -C work/app rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(grep -m1 '^version:' work/app/pubspec.yaml | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.app.outputs.flutter }}
+          channel: stable
+          cache: true
+      - name: Prepare the copy, fetch the packages
+        id: prep
+        run: |
+          set +e
+          R=$PWD/report/detail.txt
+          python3 tabletport/patch_tablet.py work/app "$PWD" > report/patch.txt 2>&1; echo "patch=$?" >> "$GITHUB_OUTPUT"
+          cat report/patch.txt
+          cd work/app
+          flutter pub get > $R 2>&1; echo "pub=$?" >> "$GITHUB_OUTPUT"
+          # native crashes too: the version of the Firebase set comes with the app's own Firebase packages
+          FB=$(grep -hoE 'FirebaseSDKVersion=[0-9.]+' ~/.pub-cache/hosted/pub.dev/firebase_core-*/android/gradle.properties 2>/dev/null | head -1 | cut -d= -f2)
+          echo "Firebase set: ${FB:-not found}"
+          if [ -n "$FB" ]; then
+            printf '\ndependencies {\n    implementation platform("com.google.firebase:firebase-bom:%s")\n    implementation "com.google.firebase:firebase-crashlytics-ndk"\n}\n' "$FB" >> android/app/build.gradle
+          fi
+          grep -rhoE "MethodChannel\((['\"])[^'\"]*amplitude[^'\"]*" ~/.pub-cache/hosted/pub.dev/amplitude_flutter-*/lib 2>/dev/null | sort -u | head -3
+          # the test key
+          printf 'storePassword=qserve-test\nkeyPassword=qserve-test\nkeyAlias=qserve-test\nstoreFile=%s\n' "$GITHUB_WORKSPACE/tabletport/test.keystore" > android/key.properties
+          # only the test part's own messages are shown here, everything else is in the encrypted report
+          dart analyze lib/qtest_bridge.dart 2>/dev/null | grep -E "^\s*(error|warning)" | grep qtest_bridge | head -40
+      - name: Build
+        id: build
+        if: steps.prep.outputs.patch == '0'
+        run: |
+          set +e
+          R=$PWD/report/detail.txt
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup 2>/dev/null
+          cd work/app
+          T=$(find lib -name 'main_qserve.dart' | head -1); T=${T:-lib/main.dart}
+          echo "## build apk" >> $R
+          s=$(date +%s)
+          flutter build apk --release --flavor qserve -t "$T" --target-platform android-arm,android-arm64,android-x64 --no-tree-shake-icons >> $R 2>&1; code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "build: exit $code after $(( $(date +%s) - s )) s"
+          grep -E "qtest_bridge\.dart|qtest_log\.dart|MainActivity\.kt|RestartActivity\.kt" $R | cut -c1-300 | head -40
+          grep -hE "^(e: |FAILURE|\* What went wrong|Execution failed|> Could not|> A failure)" $R | grep -v "/lib/" | cut -c1-240 | head -12
+          ls -la build/app/outputs/flutter-apk/*.apk 2>/dev/null | awk '{print $5, $9}'
+      - name: One file for tablets, one for the emulator
+        if: steps.build.outputs.code == '0'
+        run: |
+          set -e
+          B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1); echo "build-tools $(basename $B)"
+          A=$(ls work/app/build/app/outputs/flutter-apk/app-qserve-release.apk)
+          mkdir -p out/dashboard
+          pack() { # name, the processor folders to leave out
+            cp "$A" t.apk; shift 0; n=$1; shift
+            zip -q -d t.apk "$@" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.MF' || true
+            "$B/zipalign" -P 16 -f 4 t.apk t2.apk
+            "$B/apksigner" sign --ks tabletport/test.keystore --ks-pass pass:qserve-test --ks-key-alias qserve-test --out "out/dashboard/$n" t2.apk
+            rm -f t.apk t2.apk "out/dashboard/$n.idsig"
+            "$B/apksigner" verify "out/dashboard/$n" && echo "$n $(du -m "out/dashboard/$n" | cut -f1) MB"
+          }
+          pack QServe-Test.apk 'lib/x86_64/*' 'lib/x86/*'
+          pack emulator.apk 'lib/arm64-v8a/*' 'lib/armeabi-v7a/*' 'lib/x86/*'
+          cp tabletport/page.html out/dashboard/index.html
+          echo '{"headers":[{"source":"/(.*)\\.apk","headers":[{"key":"Content-Type","value":"application/vnd.android.package-archive"},{"key":"Content-Disposition","value":"attachment"}]}]}' > out/dashboard/vercel.json
+      - name: Protected page with the app (a preview on Vercel, never public)
+        id: page
+        if: steps.build.outputs.code == '0'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_vixz6WLgactCiLrsO2lla8cf
+          VERCEL_PROJECT_ID: prj_YPrGMQOK2SENmsXY0c16aTVJOtEs
+        run: |
+          if npx --yes vercel@latest deploy out --yes --token "$VERCEL_TOKEN" > report/vercel.txt 2> report/vercel.err; then
+            U=$(grep -oE 'https://[a-z0-9.-]+vercel\.app' report/vercel.txt | tail -1); echo "url=$U" >> "$GITHUB_OUTPUT"
+            echo "page: $U"
+            # nobody may read it without a share link
+            curl -s -o /dev/null -w "without a share link: HTTP %{http_code}\n" "$U/QServe-Test.apk"
+          else
+            grep -iE "error" report/vercel.err | head -3 | cut -c1-200
+          fi
+      - name: Report
+        if: always()
+        run: |
+          {
+            echo "# Tablet app (summary - details are encrypted)"
+            echo "- app: $APP_BRANCH @ ${{ steps.app.outputs.commit }} · version ${{ steps.app.outputs.version }} · Flutter ${{ steps.app.outputs.flutter }}"
+            echo "- patches (exit ${{ steps.prep.outputs.patch }}):"; sed 's/^/  - /' report/patch.txt
+            echo "- packages exit: ${{ steps.prep.outputs.pub }} · build exit: ${{ steps.build.outputs.code }}"
+            echo "- page: ${{ steps.page.outputs.url }}"
+            echo "- run: ${{ github.run_id }} · commit ${{ github.sha }}"
+            ls -la out/dashboard 2>/dev/null | awk '/apk/{print "- " $9 ": " int($5/1048576) " MB"}'
+            echo "- errors in the test part:"; grep -E "qtest_bridge\.dart|qtest_log\.dart|MainActivity\.kt|RestartActivity\.kt" report/detail.txt 2>/dev/null | cut -c1-300 | sort -u | head -40 | sed 's/^/  - /'
+          } > report/build.md
+          cat > pub.pem <<'KEY'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAr6MW+JUyApoFbSIK7eFt
+          3zzLht7hSvQEevhc0kBi2a/LK6Xw5rhRBcbveQZrc3dgxMxp0siTJL4urJlxj1vf
+          6uFCdBq9yzHEvhDAUfatEy4QOTge1bdiCv3IMORy0TN3WbE+H/ARlM8hM4BprvC/
+          cvcDLNN02/QFXXJmCe14ETRfm0tP5pMucxJhD7ujtCMZsZGVNgPSIvXwgAmR5ct3
+          31EgcgYMRSZNhcp8YVIzoHKbDltABW0ZoGqxPzfB3NJc3l2jAcy+zIIzCwk2rHtq
+          d4JTgLlQnp71Ri6aVLBhcTHDZJ0Z/rY/oFs8KuYpA0Ox1lLg/uqyaJODl/uJ2foj
+          +YSlhCrHP5E1Csm/KZcPrlc91LHHUNFbETgtOhTXUySb9mgAYLcloUcFkFgyFbMJ
+          /bS0FR6zik9DP6G8G55zvU2kTedB2rKv8c24SDA5Kj9jzijuiMc91XFSJSNi+NPd
+          fd33vAi6v93YCNvdXRw3mCuadBMDUSoS910xr/lnQwp5AgMBAAE=
+          -----END PUBLIC KEY-----
+          KEY
+          sed -i 's/^ *//' pub.pem
+          openssl rand -out k.bin 32
+          { grep -n -B2 -A3 -E "Error:|error:|FAILURE|went wrong|^e: " report/detail.txt | head -c 300000; echo; echo "## tail"; tail -80 report/detail.txt; } > report/errors.txt 2>/dev/null
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in report/errors.txt -out report/build.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/build.key.enc
+          rm -f k.bin report/errors.txt
+          git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
+          git clone -q --depth 1 "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" repo
+          cd repo
+          if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
+          mkdir -p tablet && cp ../report/build.md ../report/build.enc ../report/build.key.enc tablet/
+          git add tablet && git commit -qm "Tablet app $(date -u +%FT%TZ)" && git push -q origin ci-azure
