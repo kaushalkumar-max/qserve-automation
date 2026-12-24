@@ -635,6 +635,10 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       let rated = 0; await S(async () => { const t = await enter(WHO.OPRATE); await d.goTab(4); await rest(1000); const x = read().tables().flatMap((g) => g.rows).map((r) => r.cells.map((c) => String(c ?? "").trim())).find((c) => /^Total/i.test(c[0])); rated = x ? +x[x.length - 1] || 0 : 0; await d.goTab(0); await rest(1500); return `${t}${rated ? `, ${rated} options rated` : ""}`; });
       await S(async () => { const m = texts().match(/BestSellers[^/]*?Options\s*:\s*(\d+)\s*\/\s*(\d+)/i) || texts().match(/Options\s*:\s*(\d+)\s*\/\s*(\d+)/i); if (!m) throw oops(`Home shows no BestSellers box (${short(texts(), 120)})`); if (+m[1] !== 0) throw bug(`the box says ${m[1]} / ${m[2]}, none of his rated options is a bestseller`); return `${m[1]} / ${m[2]}`; });
     },
+    async op_live_orders(S) {
+      let c = 0; await S(async () => { const t = await enter(WHO.OPLIVE); c = (await d.cartTotals()).qty; if (!c) throw oops(`the cart of ${WHO.OPLIVE} is empty`); return `${t}: ${c} pcs`; });
+      await S(async () => { const l = await live(WHO.OPLIVE); if (!l || !l.listed) throw oops(`Live Orders does not list ${WHO.OPLIVE}`); if (l.quantity !== c) throw bug(`Live Orders shows ${l.quantity} pcs, the order has ${c}: pieces per size were multiplied with pieces per month`); return `${l.quantity} pcs`; });
+    },
     async op_filter(S) {
       const bad = []; await S(() => enter(WHO.OP)); await S(async () => { const a = await homeSearch(P1 + " "), b = await homeSearch(P1); await d.toTabs(); if (!a.length && b.length) bad.push(`"${P1} " with a space finds nothing`); await d.openBrandById("Hunt Test"); await filterOpen("Category"); const x = (await values()).find((k) => k.name === "Page Tees N"); if (!x) throw oops("the filter has no Page Tees N"); await tick(x); const v = (await values()).filter((k) => k.on).map((k) => k.name); await d.goBack(); await d.toTabs(); if (v.length !== 1) bad.push(`ticking "Page Tees N" also ticks "${v.filter((k) => k !== "Page Tees N").join('", "')}"`); if (bad.length) throw bug(bad.join(" · ")); return "both right"; });
     },
