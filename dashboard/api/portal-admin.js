@@ -14,6 +14,7 @@
 //   rating_excel     - Manage Retailers > the Rating retailer's Excel (Option Wise Ratings): its rated options, read
 //   rtb_dump         - Dashboard > Dump Downloads > Download (NSM level) > NSM wise RTB Dump: Request (once an hour),
 //                      then download every NSM's file and keep this retailer's rows
+//   size_dump        - the same page's "Download Size Wise": one row per option, offer month and size
 const zlib = require("zlib");
 
 // which portal: the dashboard's Debug/QA switch (cookie qportal, or "portal" in the request) - same admin login on both
@@ -425,32 +426,40 @@ async function ratingExcel(s, b) {
   return { retailer: r.code, type: TYPE_NAME[r.type_id] || "", columns: head, rows: lines, count: lines.length };
 }
 
-async function rtbDump(s, b) {
-  const r = await findRetailer(s, b.retailer);
+// Dashboard > Dump Downloads > Download (NSM level): on "Request" the portal writes one Excel per NSM, once an hour. Asks for a
+// new one when it may, reads every NSM's file and hands `read` this retailer's rows
+const DUMPS = {
+  rtb: { type: "NSMWiseRTB", log: "NSMWiseRTBDumpDataLog", name: "NSM wise RTB Dump", say: "RTB dump" },
+  size: { type: "Size", log: "SizeDumpDataLog", name: "Download Size Wise", say: "size wise dump", days: 10 },
+};
+async function nsmDump(s, b, kind, read) {
+  const K = DUMPS[kind], r = await findRetailer(s, b.retailer);
   if (!r) throw new Error(`Retailer ${b.retailer} not found in Manage Retailers`);
   const P = "/Reports/DumpNSM/";
   const when = (d) => { const m = String(d || "").match(/\/Date\((\d+)\)\//); return m ? +m[1] : Date.parse(d) || 0; };
   const latest = async () => {
     const list = await s.json(P + "GetDump");
-    return (list || []).map((x) => x && x.NSMWiseRTBDumpDataLog).filter((x) => x && x.FileName && x.FileName !== "null")
+    return (list || []).map((x) => x && x[K.log]).filter((x) => x && x.FileName && x.FileName !== "null")
       .map((x) => ({ nsm: x.Name, file: x.FileName, at: when(x.UpdateDateValue) || Date.parse(x.UpdateDate) || 0, label: x.UpdateDate }));
   };
   const details = await s.json(P + "RequestDetails");
-  const log = details && details.NSMWiseRTBDumpDataLog;
+  const log = details && details[K.log];
   const lastReq = log ? (when(log.UpdateDateValue) || Date.parse(log.UpdateDate) || 0) : 0;
   const since = +b.since || 0;
   let requested = false, nextAt = lastReq ? lastReq + 60 * 60 * 1000 : 0, note = "";
   if (!lastReq || Date.now() >= nextAt) {
-    await s.go(P + "RequestDump?DumpType=NSMWiseRTB", { headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } });
-    requested = true; const t0 = Date.now(); nextAt = t0 + 60 * 60 * 1000;
-    for (let i = 0; i < 30; i++) {   // the files are written in a few seconds
+    const day = (n) => new Date(Date.now() + 19800000 - n * 86400000).toISOString().slice(0, 10).split("-").reverse().join("/");   // India's date, as the page sends it
+    const range = K.days ? `&fromDate=${encodeURIComponent(day(K.days))}&tillDate=${encodeURIComponent(day(0))}` : "";
+    await s.go(P + "RequestDump?DumpType=" + K.type + range, { headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } });
+    requested = true; const t0 = Date.now(), n0 = (await latest()).length; nextAt = t0 + 60 * 60 * 1000;
+    for (let i = 0; i < 45; i++) {   // the files are written in a few seconds, one NSM after the other
       const l = await latest();
-      if (l.length && l.every((x) => x.at >= t0 - 5000)) break;
+      if (l.length && l.length >= n0 && l.every((x) => x.at >= t0 - 5000)) break;
       await new Promise((ok) => setTimeout(ok, 2000));
     }
-  } else note = `the portal allows one RTB dump request an hour - the last one was ${new Date(lastReq).toISOString()}, next at ${new Date(nextAt).toISOString()}`;
+  } else note = `the portal allows one ${K.say} request an hour - the last one was ${new Date(lastReq).toISOString()}, next at ${new Date(nextAt).toISOString()}`;
   const files = await latest();
-  if (!files.length) throw new Error("No NSM wise RTB Dump file on the portal yet");
+  if (!files.length) throw new Error(`No ${K.name} file on the portal yet`);
   const rows = [], used = [];
   for (const f of files) {
     await s.go(P + "Download?filename=" + encodeURIComponent(f.file), { headers: { "X-Requested-With": "XMLHttpRequest" } });
@@ -458,15 +467,19 @@ async function rtbDump(s, b) {
     const buf = Buffer.from(await res.arrayBuffer());
     let data = []; try { data = readXlsx(buf); } catch { continue; }
     const mine = data.filter((x) => String(pick(x, "Retailer Code", "RetailerCode")).trim() === r.code);
-    used.push({ nsm: f.nsm, at: new Date(f.at).toISOString(), rows: data.length, retailer_rows: mine.length });
-    for (const x of mine) rows.push({ option: String(pick(x, "Option")).trim(), size: String(pick(x, "Size")).trim(), ratio: +pick(x, "Size Ratio") || 0,
-      rating: String(pick(x, "Rating")).trim(), sets: +pick(x, "Sets") || 0, quantity: +pick(x, "Quantity") || 0, delivery: String(pick(x, "Delivery")).trim(),
-      category: pick(x, "Category"), brand: pick(x, "Brand"), last_sync: pick(x, "Last Sync Time") });
+    used.push({ nsm: f.nsm, at: new Date(f.at).toISOString(), rows: data.length, retailer_rows: mine.length, ...(b.columns ? { columns: Object.keys(data[0] || {}) } : {}) });
+    for (const x of mine) rows.push(read(x));
   }
-  const dumpAt = Math.max(...files.map((f) => f.at));
+  // how old the numbers are: the file this retailer stands in counts, the other NSMs' files do not
+  const own = kind === "rtb" ? [] : used.filter((u) => u.retailer_rows).map((u) => Date.parse(u.at)), dumpAt = Math.max(...(own.length ? own : files.map((f) => f.at)));
   return { retailer: r.code, requested, dump_at: new Date(dumpAt).toISOString(), fresh: !since || dumpAt >= since, next_request_at: new Date(nextAt).toISOString(),
     note, files: used, rows, count: rows.length };
 }
+const rtbDump = (s, b) => nsmDump(s, b, "rtb", (x) => ({ option: String(pick(x, "Option")).trim(), size: String(pick(x, "Size")).trim(), ratio: +pick(x, "Size Ratio") || 0,
+  rating: String(pick(x, "Rating")).trim(), sets: +pick(x, "Sets") || 0, quantity: +pick(x, "Quantity") || 0, delivery: String(pick(x, "Delivery")).trim(),
+  category: pick(x, "Category"), brand: pick(x, "Brand"), last_sync: pick(x, "Last Sync Time") }));
+const sizeDump = (s, b) => nsmDump(s, b, "size", (x) => ({ option: String(pick(x, "Option", "Option Name", "Article")).trim(), size: String(pick(x, "Size")).trim(), delivery: String(pick(x, "Delivery", "Offer Month", "OfferMonth")).trim(),
+  quantity: +pick(x, "Current Quantity", "Quantity", "Qty", "Booked Quantity") || 0 }));
 
 
 // ---- product master between portals (Data Upload > Product: "Download Data" = the portal's current product master) ----
@@ -871,6 +884,7 @@ module.exports = async (req, res) => {
     else if (b.action === "open_portal") out = await openPortal(s, b);
     else if (b.action === "rating_excel") out = await ratingExcel(s, b);
     else if (b.action === "rtb_dump") out = await rtbDump(s, b);
+    else if (b.action === "size_dump") out = await sizeDump(s, b);
     else if (b.action === "dump_state") {   // read-only: what the Dump Downloads page knows (names, files, times)
       const P = "/Reports/DumpNSM/", a = await s.json(P + "GetDump").catch((e) => String(e.message || e)), d = await s.json(P + "RequestDetails").catch((e) => String(e.message || e));
       const pg = await s.html(P).catch(() => ({ status: 0, body: "" }));
