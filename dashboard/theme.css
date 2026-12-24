@@ -286,6 +286,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .batch button.sel { box-shadow: 0 0 0 2px var(--card), 0 0 0 3.5px currentColor; }
 .phone { --pw: min(300px, calc((100vh - 206px) / 2.11)); }
 @media (max-width: 1400px) { .phone { --pw: min(285px, calc((100vh - 206px) / 2.11)); } }
+@media (min-width: 901px) and (max-width: 1440px) { .tbox { gap: 9px; padding: 12px 11px; } .tbox > i { width: 32px; height: 32px; } .tbox b { font-size: 14px; white-space: nowrap; } .tbox small { display: none; } }
 @media (max-width: 1150px) { .lv-top, .modes { max-width: 400px; margin-left: auto; margin-right: auto; } }
 
 /* small screens */
