@@ -597,7 +597,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   return {
     has: (id) => !!CHECKS[id],
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
-    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, q, read, press, tap },
+    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step) {
       const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
