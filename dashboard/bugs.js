@@ -514,7 +514,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async core_search(S) {
       await S(() => enter(WHO.A)); await S(async () => { await coreOnly(true); await d.openBrandById("Hunt Test", true); return `${d.gridOf(read())?.count || 0} core product(s)`; });
-      await S(async () => { const n = await brandSearch("PLAIN SHIRT"), t = names(); await d.toTabs(); if (n && t.some((x) => /PLAIN/i.test(x))) throw bug(`"Core Products only" is on, the search shows ${t[0]}, which is not core`); return "no product that is not core"; });
+      await S(async () => { const n = await brandSearch("HT PLAIN"), t = names(); await d.toTabs(); if (n && t.some((x) => /PLAIN/i.test(x))) throw bug(`"Core Products only" is on, the search shows ${t[0]}, which is not core`); return "no product that is not core"; });
     },
     async core_stuck(S) {
       let all = 0; await S(() => enter(WHO.A));
@@ -585,7 +585,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async op_month_bin(S) {
       let asked; await S(() => enter(WHO.OP)); await S(async () => { await opAdd(P1, "October", { S: 2 }); await opAdd(P1, "November", { M: 3 }); return "October S 2, November M 3"; });
-      await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /./); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); const x = await opShown(P1), n = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (!n.M) throw bug(`the bin in October also deleted the 3 pcs of November${asked ? "" : ", without a question"}`); return `November ${list(n)}`; });
+      await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /Core Shirts/); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); const x = await opShown(P1), n = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (!n.M) throw bug(`the bin in October also deleted the 3 pcs of November${asked ? "" : ", without a question"}`); return `November ${list(n)}`; });
     },
     async op_filter(S) {
       const bad = []; await S(() => enter(WHO.OP)); await S(async () => { const a = await homeSearch(P1 + " "), b = await homeSearch(P1); await d.toTabs(); if (!a.length && b.length) bad.push(`"${P1} " with a space finds nothing`); await d.openBrandById("Hunt Test"); await filterOpen("Category"); const x = (await values()).find((k) => k.name === "Page Tees N"); if (!x) throw oops("the filter has no Page Tees N"); await tick(x); const v = (await values()).filter((k) => k.on).map((k) => k.name); await d.goBack(); await d.toTabs(); if (v.length !== 1) bad.push(`ticking "Page Tees N" also ticks "${v.filter((k) => k !== "Page Tees N").join('", "')}"`); if (bad.length) throw bug(bad.join(" · ")); return "both right"; });

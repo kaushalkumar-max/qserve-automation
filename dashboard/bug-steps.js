@@ -111,7 +111,7 @@ export const BUGS = [
   B("filter_two", 4, "One tick in the filter ticks another value too", "Ticking \"Page Tees N\" also ticks \"Page Tees\", because it starts the same. The same with \"Shoes N\" and \"Shoes\" of Abros Sports.",
     IN, "Hunt Test > filter > Category: tick Page Tees N", "Only Page Tees N is ticked"),
   B("core_search", 4, "\"Core Products only\" is ignored by search", "The switch is on, but search inside a brand shows products that are not core.",
-    IN, "Catalogue: Core Products only on, open Hunt Test", "Search PLAIN SHIRT: nothing, it is not core"),
+    IN, "Catalogue: Core Products only on, open Hunt Test", "Search HT PLAIN: nothing, it is not core"),
   B("core_stuck", 4, "The core filter stays after it is switched off", "Core Products only on, open a brand, Apply Filters, phone Back, switch it off: the brand still shows only core products.",
     IN, "Core Products only on, Hunt Test > filter > Apply, phone Back, switch it off", "Hunt Test shows all its products"),
   B("core_box", 4, "Home: core options fall to 0 after opening an option", "After login the box says 1 of 3 options. After any option was opened it says 0 of 3.",
