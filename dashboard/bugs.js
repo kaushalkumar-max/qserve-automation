@@ -278,7 +278,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async month_added(S) {
       const g = { product: (p) => { if (p.Option === P1) p.OfferMonths = ["September", ...p.OfferMonths]; } }; await S(() => enter(WHO.ORDER, g));
-      await S(async () => { let r, why = ""; try { r = await open(P1); } catch (e) { why = e.message; r = "blank"; } if (r === "blank" || !sheet()?.months.length) throw bug(`the booking sheet of ${P1} is only a grey page${why ? "" : ""}: the order can not be changed any more`); const x = shown(); if (x.months.October !== 1 || x.months.November !== 2) throw bug(`the sheet shows ${words(x)}, booked was October 1, November 2`); return words(x); });
+      await S(async () => { await d.toTabs(); if (!(await d.openOption(P1))) throw oops(`the app's search does not find ${P1}`); if (!(await soon(() => sheet()?.months.length && sheet().boxes.length, 12000))) throw bug(`the booking sheet of ${P1} is only a grey page: the order can not be changed any more`); await rest(1000); const x = shown(); if (x.months.October !== 1 || x.months.November !== 2) throw bug(`the sheet shows ${words(x)}, booked was October 1, November 2`); return words(x); });
     },
     async month_off(S) {
       const g = { product: (p) => { if (p.Option === P1) p.OfferMonths = ["September", "November"]; } }; await S(() => enter(WHO.ORDER, g));
@@ -580,13 +580,16 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     q().setText(read().inputs()[0].id, text); await rest(500); toasts.length = 0; q().press(read().btn(/Save Changes/i).id); const said = await hear(3500); if (box()) await d.dismiss(); await d.toTabs(); return { said };
   }
 
+  const done = () => { try { if (eye) eye.disconnect(); } catch { /* gone */ } if (look != null) { frame.style.cssText = look; look = null; } E.release(); };
   return {
     has: (id) => !!CHECKS[id],
+    // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
+    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, optRows, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, q, read, press, tap },
+    with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step) {
       const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
       let k = 0; const S = (fn) => step(b.steps[k++] || `step ${k}`, async () => { const r = await fn(); return typeof r === "string" ? { note: r } : r || {}; });
-      try { await CHECKS[id](S); if (k !== b.steps.length) throw new Error(`${id}: ${k} steps ran, its list has ${b.steps.length}`); }
-      finally { try { if (eye) eye.disconnect(); } catch { /* gone */ } if (look != null) { frame.style.cssText = look; look = null; } E.release(); }
+      try { await CHECKS[id](S); if (k !== b.steps.length) throw new Error(`${id}: ${k} steps ran, its list has ${b.steps.length}`); } finally { done(); }
     },
   };
 }
