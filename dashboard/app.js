@@ -107,6 +107,9 @@ async function fileUrl(path, { cache = true } = {}) {
 async function loadCases() {
   const { data } = await sb.from("test_cases").select("*").eq("enabled", true).order("sort");
   S.cases = data || [];
+  // a check of a known bug brings its name, its text and its steps itself (bug-steps.js)
+  for (const c of S.cases) { const x = (c.steps || []).find((y) => y && isBug(y.type)), b = x && BUGS.find((y) => y.id === x.id); if (b) Object.assign(c, { name: `Bug ${b.no} · ${b.name}`, description: b.text, step_names: b.steps, sort: 400 + b.no }); }
+  S.cases.sort((x, y) => x.sort - y.sort);
   for (const k of [...S.selected]) if (!S.cases.some((c) => c.key === k)) S.selected.delete(k);
   fitSelection();
 }
