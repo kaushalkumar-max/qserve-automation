@@ -984,6 +984,7 @@ document.addEventListener("keydown", (e) => { const b = S.box; if (b && e.key ==
 // Run several tests back to back without clicks (used to check everything after a change). Each item is a saved test
 // ({ key }) or steps ({ name, steps }), with mode "sim" | "real" and portal "debug" | "qa". Every run is kept in the run
 // history as usual; window.qSuiteState shows the progress.
+window.qTablet = () => S.tab;
 window.qSuite = async (list) => {
   const st = (window.qSuiteState = { total: list.length, done: 0, now: "", results: [], stop: false });
   for (let i = 0; i < 60 && !S.cases.length; i++) await wsleep(1000);   // the saved tests are still loading

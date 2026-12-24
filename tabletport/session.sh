@@ -14,6 +14,10 @@ start() { adb shell am start -n $P/com.qart.qserve.MainActivity --es qtest_code 
 adb logcat -c; (adb logcat -v time > logcat.txt 2>/dev/null &)
 start; sleep 20
 echo "running: $(adb shell pidof $P)"
+# the dashboard in a browser of this machine, see ci/tablet-drive.mjs
+git clone -q --depth 1 -b claude/tradeshow "https://github.com/$GITHUB_REPOSITORY.git" live-src
+npm i --silent --no-audit --no-fund --no-save playwright-core@1 > /dev/null 2>&1; cp ci/tablet-drive.mjs ./drive.mjs
+(node drive.mjs 2>&1 | cut -c1-200 &)
 end=$(( $(date +%s) + MINUTES * 60 )); gone=0
 while [ "$(date +%s)" -lt "$end" ]; do
   sleep 12
