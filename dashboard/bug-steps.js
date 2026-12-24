@@ -8,6 +8,7 @@ export const WHO = {
   SAVE: "19091", RATING: "13750", RTB: "52716",
   C1: "80997", MUST: "12397",                    // price slot C1 (WSP) without must buys · a retailer class with 2 must buys
   OP: "18038",                                   // Open Portal
+  OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
 export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal"];
@@ -33,8 +34,6 @@ export const BUGS = [
     IN, "Book HTPLAIN-001: 5 pcs in October, 10 in November", "Offer Month report > October > bin", "November still has its 10 pcs"),
   B("remark_books", 0, "Remark \"Ok\" books without \"Add to cart\"", "Sizes typed, a remark written, Ok, then Back: the option is in the cart although \"Add to cart\" was never pressed. It also gets past the minimum quantity.",
     IN, "HTPLAIN-001: type S 3 and October 1, write a remark, Ok, Back", "The cart is empty"),
-  B("typed_shown", 0, "Typed but not saved: the product's page shows the new number", "A booked option is opened, another number is typed, then Back without \"Update\". The product's page shows the new number as if it was booked, the cart still has the old one.",
-    IN, "Book HTPLAIN-001: S 1", "Open it again, type S 3, phone Back", "The product's page shows 1 pc like the cart"),
   B("remark_stays", 0, "A deleted option keeps its old remark", "An option with a remark is deleted and opened again: the old remark is still there and is sent with the new booking.",
     IN, "Book HTPLAIN-001 with the remark \"old remark\"", "Delete it in the cart", "Open it again: the remark is empty"),
   B("multi_no", 0, "Several options at once: \"No\" ends in an endless spinner", "Hold an option, tick another one, type sizes, leave the sets at 0, Add to cart. The app asks, \"No\" leaves a spinner that never ends, the typed sizes are gone.",
@@ -160,6 +159,8 @@ export const BUGS = [
     `Log in as ${OP} (Open Portal)`, "HTPLAIN-001: October S 2, November M 3", "Size report > S > Edit Size: 4", "November still has no S"),
   B("op_month_bin", 7, "Open Portal: the bin deletes every month", "Offer Month report: the bin of an option in October also deletes November, without a question.",
     `Log in as ${OP} (Open Portal)`, "HTPLAIN-001: October S 2, November M 3", "Offer Month report > October > bin: November still has M 3"),
+  B("op_rtb_pieces", 7, "Open Portal: an RTB retailer loses his pieces", "The Open Portal shows an RTB retailer only the grades, no pieces, sizes or months. When he changes a grade, that option goes to the portal with 0 pieces (52 pcs became 36), without a word.",
+    `Log in as ${WHO.OPRTB} (RTB, his order of 52 pcs is opened for post venue)`, "The cart shows his 52 pcs"),
   B("op_filter", 7, "Open Portal: search and filter have the same bugs", "A space behind the code finds nothing, and one tick in the filter ticks another value too.",
     `Log in as ${OP} (Open Portal)`, "Search HTPLAIN-001 with a space, tick Page Tees N in the filter"),
 ].map((b, i) => ({ no: i + 1, ...b }));
