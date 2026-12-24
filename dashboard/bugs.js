@@ -252,8 +252,13 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   // three groups 1, 2 and 10, made of the looks the portal sends
   const groups = (j) => { const G = Array.isArray(j.Looks) ? j.Looks : [j.Looks], all = G.flatMap((g) => g.LooksData || []), mk = (n, s) => ({ ...G[0], LooksGroupName: n, LooksGroupSeq: s, LooksData: all.filter((x) => String(x.LooksName).startsWith(n)) }); j.Looks = [mk("Winter", 1), mk("Party", 10), mk("Summer", 2)]; return true; };
   const LOOKS = { config: { ViewLooksBooking: true, LooksBookingOnGroupLevel: true }, web: { ViewLooksBooking: true, LooksBookingOnGroupLevel: true }, looks: groups };
-  async function looksPage() { await d.toTabs(); await d.goTab(0); await rest(800); const b = await seek(/looks/i); if (!b) throw oops(`Home has no Looks button (screen: ${read().brief()})`); await press(b, 2500); }
-  const groupTabs = () => read().nodes.filter((n) => n.kind === "text" && /^(Winter|Summer|Party)\b/i.test(n.label)).sort((a, z) => a.y - z.y || a.x - z.x).map((n) => n.label.trim());
+  async function looksPage() { await d.toTabs(); await d.goTab(0); await rest(800); const b = read().nodes.filter((n) => n.kind === "button" && n.y < 150 && n.x > frame.contentWindow.innerWidth - 120).sort((a, z) => z.x - a.x)[0]; if (!b) throw oops("Home has no Looks button on top"); await press(b, 2500); }
+  // the groups in the order of the page (a big card each, the list has to be scrolled)
+  async function lookGroups() {
+    const L = () => read().lists.find((l) => l.vertical && !l.grid && l.count > 0), name = (i) => (read().item(L().i, i).find((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)) || {}).label || "", out = []; await soon(() => L(), 15000);
+    for (let i = 0; i < (L()?.count || 0); i++) { if (!name(i)) { q().showItem(L().i, i); await rest(500); } out.push(name(i).trim()); } return out.filter(Boolean);
+  }
+  async function lookGroup(n) { const b = await seek(new RegExp("^" + n, "i")); if (!b) throw oops(`Looks has no group ${n} (screen: ${read().brief()})`); await press(b, 2500); }
 
   // ---------- Open Portal: a box for every size of every month ----------
   const part = (m) => (sheet()?.sections || []).find((x) => new RegExp(m, "i").test(x.name));
@@ -521,15 +526,14 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(() => enter(WHO.A, LOOKS)); await S(async () => { E.internet("off"); await looksPage(); const t = await soon((s) => (/internet|try again|connection|no data|offline/i.test(s.texts().join(" ") + (box(s)?.text || "") + s.toast) ? "said" : null), 25000), x = texts(); E.internet("on"); if (box()) await d.dismiss(); if (!t) throw bug(`without internet the Looks page shows grey boxes for ever, no message (screen: ${short(x, 50) || "no text"})`); return short(x, 80); });
     },
     async looks_order(S) {
-      await S(() => enter(WHO.A, LOOKS)); await S(async () => { await looksPage(); await soon(() => groupTabs().length >= 3, 15000); const g = groupTabs(); if (g.length < 3) throw oops(`the Looks page shows no groups (screen: ${read().brief()})`); const o = g.map((x) => x.match(/Winter|Summer|Party/i)[0]).join(", "); if (o !== "Winter, Summer, Party") throw bug(`the groups 1, 2, 10 stand as ${o}`); return o; });
+      await S(() => enter(WHO.A, LOOKS)); await S(async () => { await looksPage(); const g = await lookGroups(), o = g.map((x) => (x.match(/Winter|Summer|Party/i) || [x])[0]).join(", "); await d.toTabs(); if (g.length < 3) throw oops(`the Looks page shows ${g.length} groups (${o || "none"})`); if (o !== "Winter, Summer, Party") throw bug(`the groups 1, 2, 10 stand as ${o}`); return o; });
     },
     async looks_search(S) {
-      const group = async (n) => { const b = await seek(new RegExp("^" + n, "i")); if (b) await press(b, 2500); else { const t = read().nodes.find((x) => x.kind === "text" && new RegExp("^" + n, "i").test(x.label)); const c = t && read().nodes.filter((x) => x.kind === "button" && x.x <= t.x && x.x + x.w >= t.x + t.w && x.y <= t.y && x.y + x.h >= t.y + t.h).sort((p, r) => p.w * p.h - r.w * r.h)[0]; if (!c) throw oops(`no group ${n} (screen: ${read().brief()})`); await press(c, 2500); } };
-      await S(() => enter(WHO.A, LOOKS)); await S(async () => { await looksPage(); await group("Winter"); const i = read().inputs()[0]; if (!i) throw oops("the group has no search box"); q().setText(i.id, "look 10"); await rest(1500); await wsleep(1000); await tap(/^<?\s*Back$/i); return "searched in Winter, < Back"; });
-      await S(async () => { await group("Party"); const t = texts(), i = read().inputs()[0]; if (/No Data/i.test(t) || i?.value) throw bug(`Party shows "${short((t.match(/No Data[^|]*/i) || [i?.value || t])[0], 40)}": the search text "${i?.value || "look 10"}" of Winter is still used${read().btn(/Back$/i) ? "" : ', and "< Back" is missing'}`); return "Party shows its looks"; });
+      await S(() => enter(WHO.A, LOOKS)); await S(async () => { await looksPage(); await lookGroup("Winter"); const i = read().inputs()[0]; if (!i) throw oops("the group has no search box"); q().setText(i.id, "look 10"); await rest(1500); await wsleep(1000); await tap(/^<?\s*Back$/i); return "searched in Winter, < Back"; });
+      await S(async () => { await lookGroup("Party"); const t = texts(), i = read().inputs()[0], back = !!read().btn(/Back$/i); await d.toTabs(); if (/No Data/i.test(t) || i?.value) throw bug(`Party shows "${short((t.match(/No Data[^|]*/i) || [i?.value || t])[0], 40)}": the search text "${i?.value || "look 10"}" of Winter is still used${back ? "" : ', and "< Back" is missing'}`); return "Party shows its looks"; });
     },
     async looks_back(S) {
-      await S(() => enter(WHO.A, LOOKS)); await S(async () => { await looksPage(); const b = await seek(/^Winter/i) || (() => { const t = read().nodes.find((x) => x.kind === "text" && /^Winter/i.test(x.label)); return t && read().nodes.filter((x) => x.kind === "button" && x.x <= t.x && x.x + x.w >= t.x + t.w && x.y <= t.y && x.y + x.h >= t.y + t.h).sort((p, r) => p.w * p.h - r.w * r.h)[0]; })(); if (!b) throw oops(`no group Winter (screen: ${read().brief()})`); await press(b, 2500); q().back(); await rest(2000); if (read().nav().length === 5 && !groupTabs().length) throw bug("the phone's Back leaves Looks and shows Home, the groups are gone"); return "the groups are shown"; });
+      await S(() => enter(WHO.A, LOOKS)); await S(async () => { await looksPage(); await lookGroup("Winter"); q().back(); await rest(2500); const home = read().nav().length === 5; if (home) throw bug("the phone's Back leaves Looks and shows Home, not the groups"); const g = await lookGroups(); await d.toTabs(); return `the groups are shown: ${g.join(", ")}`; });
     },
     // ---------- screens ----------
     async code_covered(S) {
