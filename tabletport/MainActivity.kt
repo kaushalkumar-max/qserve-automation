@@ -11,12 +11,21 @@ import android.os.Process
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterShellArgs
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.math.abs
 
 /** "QServe Test" (tabletport/): what the test part of the app needs from Android. Never in the store app. */
 class MainActivity : FlutterActivity() {
+    // The emulator's graphics cannot run the app's normal drawing (it ends in its OpenGL part): the older one is used there.
+    // A real tablet draws exactly like the store app.
+    override fun getFlutterShellArgs(): FlutterShellArgs {
+        val a = super.getFlutterShellArgs()
+        if (Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish") a.add("--enable-impeller=false")
+        return a
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // a test runs for a while without anybody touching the tablet
