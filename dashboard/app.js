@@ -271,7 +271,7 @@ function renderCaseList() {
   const all = $('#tlist [data-act="pick-all"]'), sum = $("#caseSum"), known = b.id === "bugs"; if (S.only && !inBox(S.only).length) S.only = "";
   const can = inBox(S.only, allCases()).length, chip = (k, words) => { const n = inBox(k).length; return n ? `<button class="sum ${k}${S.only === k ? " on" : ""}" data-act="only" data-only="${k}" aria-pressed="${S.only === k}" title="${S.only === k ? "Show all tests again" : "Show only these"}">${SIGN[k] ? `<i>${SIGN[k]}</i>` : ""}${n} ${words}</button>` : ""; };
   all.hidden = !!find || !can; all.textContent = S.only ? `Select these ${can}` : `Select all ${can} ${b.name} tests`; sum.hidden = !!find;
-  sum.innerHTML = chip("bug", known ? "still in the app" : "with an app bug") + chip("bad", "failed") + chip("ok", known ? "fixed" : "passed") + chip("none", "without a saved result");
+  sum.innerHTML = chip("bug", known ? "still in the app" : "with an app bug") + chip("bad", "failed") + chip("ok", known ? "fixed" : "passed") + (inBox("none").length < inBox().length ? chip("none", "without a saved result") : "");
   if (!find) for (const [t] of b.topics) groups.set(t, []);
   for (const c of S.cases) {
     if (find ? !`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")} ${caseTags(c).join(" ")}`.toLowerCase().includes(find) : boxOf(c) !== b) continue;
