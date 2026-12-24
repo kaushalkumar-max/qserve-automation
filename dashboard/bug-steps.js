@@ -8,6 +8,7 @@ export const WHO = {
   SAVE: "19091", RATING: "13750", RTB: "52716",
   C1: "80997", MUST: "12397",                    // price slot C1 (WSP) without must buys · a retailer class with 2 must buys
   OP: "18038",                                   // Open Portal
+  P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
 export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal"];
 const B = (id, topic, name, text, ...steps) => ({ id, topic: BUG_TOPICS[topic], name, text, steps });
@@ -48,6 +49,8 @@ export const BUGS = [
     `Log in as ${ORDER} (30 pcs, target 10; Booking Capping on, ${PHONE.slice(1)}`, "SAVE, sign, Submit, go on with the OTP", "The order is sent with the signature"),
   B("otp_empty", 0, "OTP page: an empty box is accepted", "\"Should Confirm Order with OTP\" is on and the portal has no numeric password: \"Confirm To Save\" with an empty box confirms the order. Nobody needs the OTP. (The check stops the call before it reaches the server.)",
     `Log in as ${ORDER} (Confirm Order with OTP on, no numeric password, ${PHONE.slice(1)}`, "SAVE, type nothing, Confirm To Save", "The order is not sent without the OTP"),
+  B("signature", 0, "Signature: separate strokes are joined by a line", "When the finger is lifted and put down again, the app draws a line between the two strokes. The signature on the order is not the one the retailer has written. On tall phones the lowest part of the field takes no ink.",
+    `Log in as ${ORDER} (30 pcs booked)`, "SAVE, sign with two separate upright strokes, Submit (the order is not sent)", "The picture of the signature is empty between the two strokes"),
   B("email_hyphen", 0, "\"Send Email\" refuses addresses with a hyphen", "After Submit the order can be sent by e-mail. Any address with a hyphen in the company name is refused: name@my-shop.com.",
     `Log in as ${ORDER} (Send Email on, ${PHONE.slice(1)}`, "Submit his order again as it is", "Send Email to kaushal@my-shop.example", "The address is accepted"),
   // ---------- several retailers ----------
@@ -59,6 +62,12 @@ export const BUGS = [
     `Log in as ${MUST}: his must buys`, `Log in as ${C1} and add ${MUST}`, `${MUST} still has his must buys`),
   B("second_targets", 1, "The second retailer sees the first one's targets", "Target vs Booking of the second retailer also shows the targets of the first.",
     TWO, `Target vs Booking of ${WHO.B} shows only his own target`),
+  B("second_capping", 1, "Only the current retailer is checked against the capping", "Two retailers on one phone. The first one is above his capping, the second one is the current one: Submit sends both orders without the capping question. Must buys and grade limits are asked the same way.",
+    `${TWO} (capping on, this phone only)`, `HTPLAIN-001: 15 pcs for ${A} (capping 10), 3 pcs for ${WHO.B} (capping 20)`, "Submit asks about the capping"),
+  B("second_lost", 1, "Submit fails for the second retailer: the first one's cart is empty", "The orders are confirmed one after the other. When the internet drops in between, the first order is on the portal, the app only says \"No internet connection\", and the first retailer's cart is empty. He thinks his order is lost.",
+    `Log in with two retailers: ${WHO.P1} (2 pcs) and ${WHO.P2} (3 pcs)`, "Submit, the internet drops before the second order is confirmed", `${WHO.P1} still has his 2 pcs, or the app says that his order is through`),
+  B("second_open", 1, "Adding an Open Portal retailer: wrong message", "A Booking retailer whose order is opened for post venue cannot be added as second retailer. The app says \"Only Booking retailer type allow\", although he is one.",
+    IN, `Add retailer ${WHO.OP} (Booking, his order is opened for post venue): the message is right`),
   B("overall_qty", 1, "\"Overall qty\" mixes two retailers", "With two retailers on the phone the number on the product's page is neither the current retailer's nor both together.",
     `${IN}, book HTPLAIN-001 2 pcs and HTPLAIN-002 3 pcs`, `Add ${WHO.B}, book HTPLAIN-001 4 pcs for him`, `"Overall qty" on the product's page is ${WHO.B}'s 4, or 9 for both`),
   B("remark_one", 1, "Two retailers: the remark is kept for only one", "The remark typed in the sheet of two retailers is saved only for the one who is on screen.",
@@ -110,8 +119,8 @@ export const BUGS = [
     IN, "Hunt Test > filter > Fit > Super Slim (Cd) (J)", "Tick it, Apply: its product is shown"),
   B("filter_two", 4, "One tick in the filter ticks another value too", "Ticking \"Page Tees N\" also ticks \"Page Tees\", because it starts the same. The same with \"Shoes N\" and \"Shoes\" of Abros Sports.",
     IN, "Hunt Test > filter > Category: tick Page Tees N", "Only Page Tees N is ticked"),
-  B("core_search", 4, "\"Core Products only\" is ignored by search", "The switch is on, but search inside a brand shows products that are not core.",
-    IN, "Catalogue: Core Products only on, open Hunt Test", "Search HT PLAIN: nothing, it is not core"),
+  B("core_search", 4, "\"Core Products only\" is ignored by search", "The switch is on. Search inside a brand (or clearing the search) shows all products, also those that are not core.",
+    IN, "Catalogue: Core Products only on, open Hunt Test", "Search HT: only the 3 core products"),
   B("core_stuck", 4, "The core filter stays after it is switched off", "Core Products only on, open a brand, Apply Filters, phone Back, switch it off: the brand still shows only core products.",
     IN, "Core Products only on, Hunt Test > filter > Apply, phone Back, switch it off", "Hunt Test shows all its products"),
   B("core_box", 4, "Home: core options fall to 0 after opening an option", "After login the box says 1 of 3 options. After any option was opened it says 0 of 3.",

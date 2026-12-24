@@ -356,6 +356,20 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       let r; await S(() => enter(WHO.A)); await S(async () => { r = await submitStopped(); return r.sent ? "the app sends the order" : `the app says "${short(r.asked || r.said, 90)}"`; });
       await S(async () => { const w = r.sent; await away(); if (w) throw bug("the cart is empty, but the app signs and sends the order to the portal (the real app then says \"submitted successfully\")"); return "an empty order is not sent"; });
     },
+    async signature(S) {
+      let png = ""; await S(() => enter(WHO.ORDER));
+      await S(async () => {
+        const no = await sign(); if (no) throw oops(`SAVE: ${short(no, 90)}`); await rest(800); const cl = read().btn(/^Clear$/i); if (!cl) throw oops("the signature page has no Clear"); await press(cl, 700);
+        await swipe(90, 180, 330); await swipe(290, 180, 330); const c = E.cut(CONFIRM, "before", ""); q().press(read().btn(/^Submit$/).id); await until(() => c.hit, 60000, "the order");
+        const b = JSON.parse(c.hit.sent() || "{}"), k = Object.keys(b).find((x) => /^sign/i.test(x)); png = String(b[k] || ""); if (png.length < 100) throw oops("the order carries no picture of a signature"); return "two strokes, left and right";
+      });
+      await S(async () => {
+        const img = await createImageBitmap(await (await fetch("data:image/png;base64," + png)).blob()), g = new OffscreenCanvas(img.width, img.height).getContext("2d"); g.drawImage(img, 0, 0);
+        const ink = (x0, x1) => { const p = g.getImageData(Math.round(img.width * x0), 0, Math.round(img.width * (x1 - x0)), img.height).data; let n = 0; for (let i = 3; i < p.length; i += 4) if (p[i] > 40 && p[i - 1] < 128) n++; return n; };
+        if (!ink(0, 0.4) || !ink(0.6, 1)) throw oops("the picture does not show the two strokes"); const n = ink(0.45, 0.55); if (n > 4) throw bug("the app has joined the two strokes with a line, nobody drew it"); return "nothing between the strokes";
+      });
+      if (box()) await d.dismiss(); await away();
+    },
     async capping_otp(S) {
       let c; await S(() => enter(WHO.ORDER, { config: { EnableBookingCappingInApp: true } }));
       await S(async () => {
@@ -405,6 +419,26 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async second_targets(S) {
       await S(async () => { await enter(WHO.A); await second(WHO.B); await d.switchRetailer(WHO.B); return `${WHO.A} (targets Core Shirts 10, Must Buy Tees 5) and ${WHO.B} (Core Shirts 20)`; });
       await S(async () => { await report("Target vs Booking Report"); await rest(1500); const t = texts(); await d.toTabs(); if (/Must Buy Tees/.test(t)) throw bug(`the report of ${WHO.B} also shows "Must Buy Tees", a target of ${WHO.A}`); return "only his own target"; });
+    },
+    async second_capping(S) {
+      await S(async () => { await enter(WHO.A, { config: { EnableBookingCappingInApp: true } }); await second(WHO.B); return `${WHO.A} and ${WHO.B}, ${WHO.B} is the current one`; });
+      await S(async () => { await bookTwo(P1, { [WHO.A]: { sizes: { S: 15 }, months: ONE }, [WHO.B]: { sizes: { M: 3 }, months: ONE } }); await d.toTabs(); return "15 and 3 pcs"; });
+      await S(async () => { const r = await submitStopped(); r.done?.(); await away(); if (r.sent) throw bug(`no question: the orders are sent, although ${WHO.A} has 15 pcs and a capping of 10`); if (!r.asked) throw oops(r.said || "Submit does nothing"); return `"${short(r.asked, 60)}"`; });
+    },
+    async second_lost(S) {
+      let said = ""; const cards = async () => { await d.openRetailers(); await rest(1500); const t = texts(); await d.toTabs(); return t; };
+      await S(async () => { await enter(WHO.P1); await second(WHO.P2); const t = await cards(); if (!/Total Quantity:\s*2/i.test(t) || !/Total Quantity:\s*3/i.test(t)) throw oops(`the two retailers do not have 2 and 3 pcs (${short(t, 120)})`); return "2 and 3 pcs"; });
+      await S(async () => {
+        const no = await sign(); if (no) throw oops(`SAVE: ${short(no, 90)}`); const c = E.cut(CONFIRM, "before", "", 1); q().press(read().btn(/^Submit$/).id); await until(() => c.hit, 60000, "the second confirmation"); await until(() => box(), 20000, "the app's message"); said = box().text; await away(); return `"${short(said, 80)}"`;
+      });
+      await S(async () => { const t = await cards(), m = t.match(new RegExp(WHO.P1 + "[^|]*\\|\\s*Total Quantity:\\s*(\\d+)", "i")); if (!m) throw oops(`the card of ${WHO.P1} shows no quantity (${short(t, 120)})`); if (m[1] !== "2" && !/through|submitted|confirmed/i.test(said)) throw bug(`${WHO.P1} shows ${m[1]} pcs: his order is on the portal, his cart is empty, and the app only said "${short(said, 60)}"`); return "2 pcs"; });
+    },
+    async second_open(S) {
+      await S(() => enter(WHO.A));
+      await S(async () => {
+        const p = await pw(WHO.OP); await d.openRetailers(); await tap(/^\+\s*Add Retailer$/i); await until((s) => s.inputs().length > 1, 10000, "the login form"); const i = read().inputs().sort((a, b) => a.y - b.y); q().setText(i[0].id, WHO.OP); q().setText(i[1].id, p); await rest(600);
+        told(); q().press((await until((s) => s.btn(/^log ?in$/i), 8000, "Login")).id); const t = await hear(20000, /[a-z]{4}/i); if (box()) await d.dismiss(); await away(); if (/Only Booking/i.test(t)) throw bug(`the app says "${short(t.replace(/Something went wrong!?\s*·?\s*/i, ""), 80)}", but ${WHO.OP} is a Booking retailer: his order is opened for post venue`); if (!t) throw oops("the app says nothing"); return `"${short(t, 80)}"`;
+      });
     },
     async overall_qty(S) {
       await S(async () => { await enter(WHO.A); await book(P1, { S: 2 }); await book(P2, { S: 3 }); return "2 and 3 pcs"; });
@@ -516,7 +550,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async core_search(S) {
       await S(() => enter(WHO.A)); await S(async () => { await coreOnly(true); await d.openBrandById("Hunt Test", true); return `${d.gridOf(read())?.count || 0} core product(s)`; });
-      await S(async () => { const n = await brandSearch("HT PLAIN"), t = names(); await d.toTabs(); if (n && t.some((x) => /PLAIN/i.test(x))) throw bug(`"Core Products only" is on, the search shows ${t[0]}, which is not core`); return "no product that is not core"; });
+      await S(async () => { const n = await brandSearch("HT"), t = names(), other = t.filter((x) => !/CORE/i.test(x)); await d.toTabs(); if (n && other.length) throw bug(`"Core Products only" is on, the search shows ${n} products, also ${other[0]}, which is not core`); if (!n) throw oops("the search for HT finds nothing"); return `${n} core products`; });
     },
     async core_stuck(S) {
       let all = 0; await S(() => enter(WHO.A));
@@ -544,14 +578,14 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     // ---------- screens ----------
     async code_covered(S) {
-      await S(async () => { screen(393, 851); return enter(WHO.A); }); await S(async () => { const c = "HTADSHOOT-001"; await open(c); const t = read().nodes.filter((n) => n.kind === "text" && n.label.trim() === c).sort((a, b) => a.y - b.y)[0], b = read().nodes.filter((n) => n.kind === "button" && n.w > 40 && n.w < 56 && n.x > 300).sort((a, z) => a.y - z.y)[0]; if (!t || !b) throw oops("the sheet shows no code or no remark button"); const over = Math.round(t.x + t.w - b.x); if (over > 0 && Math.abs(mid(t) - mid(b)) < b.h) throw bug(`the remark button covers the last ${over} points of "${c}"`); return "the whole code is free"; });
+      await S(async () => { const t = await enter(WHO.A); screen(393, 851); await rest(1200); return t; }); await S(async () => { const c = "HTADSHOOT-001"; await open(c); const t = read().nodes.filter((n) => n.kind === "text" && n.label.trim() === c).sort((a, b) => a.y - b.y)[0], b = read().nodes.filter((n) => n.kind === "button" && n.w > 40 && n.w < 56 && n.x > 300).sort((a, z) => a.y - z.y)[0]; if (!t || !b) throw oops("the sheet shows no code or no remark button"); const over = Math.round(t.x + t.w - b.x); if (over > 0 && Math.abs(mid(t) - mid(b)) < b.h) throw bug(`the remark button covers the last ${over} points of "${c}"`); return "the whole code is free"; });
     },
     async months_cut(S) {
-      await S(async () => { screen(393, 851); await enter(WHO.A); await second(WHO.B); return `${WHO.A} and ${WHO.B}`; });
+      await S(async () => { await enter(WHO.A); await second(WHO.B); screen(393, 851); await rest(1200); return `${WHO.A} and ${WHO.B}`; });
       await S(async () => { await d.openOption(P1); await until((s) => d.multiSheet(s), 15000, "the booking sheet"); await rest(900); const t = read().nodes.find((n) => n.kind === "text" && n.label.trim() === "October"); await d.toTabs(); if (!t) throw oops("the sheet shows no October"); if (t.h > 30) throw bug(`"October" is broken into ${Math.round(t.h / 17)} lines (${Math.round(t.w)} × ${Math.round(t.h)} points)`); return "one line"; });
     },
     async small_next(S) {
-      await S(async () => { screen(360, 640); return enter(WHO.PAGE); });
+      await S(async () => { const t = await enter(WHO.PAGE); screen(360, 640); await rest(1200); return t; });
       await S(async () => { await report("Size Wise Report At Category"); await rest(800); const h = await seek(/Page Tees/) || read().nodes.find((n) => /Page Tees/.test(n.label)), y = h ? h.y : 0; await row(/^S$/, (n) => n.y > y); await rest(800); const nx = read().icon("next"), H = frame.contentWindow.innerHeight; if (!nx) throw oops(`the page has no next arrow (screen: ${read().brief()})`); for (let i = 0; i < 2; i++) await swipe(180, H - 120, 140); const a = read().icon("next"); if (a && a.y + a.h > H) throw bug(`the next arrow is ${Math.round(a.y + a.h - H)} points below the screen (360 × 640) and the page does not scroll`); return "the arrow can be reached"; });
     },
     async hide_mrp(S) {
