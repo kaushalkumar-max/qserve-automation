@@ -8,7 +8,7 @@ export const WHO = {
   SAVE: "19091", RATING: "13750", RTB: "52716",
   C1: "80997", MUST: "12397",                    // price slot C1 (WSP) without must buys · a retailer class with 2 must buys
   OP: "18038",                                   // Open Portal
-  OPRATE: "21224",                               // Rating, 4 options rated (no bestseller), his order is opened for post venue
+  OPRATE: "21224",                               // Rating, some options rated (no bestseller), his order is opened for post venue
   OPLIVE: "95377",                               // Booking, changed his order in the Open Portal: 13 pcs
   OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
@@ -32,6 +32,8 @@ export const BUGS = [
     IN, "Book HTPLAIN-001: S 3", "Size report > S > Edit Size: Double Digit, type .5", "Size report > S > Edit Size: Double Digit, type -5", "Only whole numbers are taken"),
   B("edit_one_digit", 0, "Edit Size: one digit with Double Digit on does nothing", "With \"Double Digit\" on and one digit typed, Save Changes does nothing and says nothing.",
     IN, "Book HTPLAIN-001: S 3", "Size report > S > Edit Size: Double Digit, type 5, Save Changes", "S has 5 pcs, or the app says why not"),
+  B("edit_off", 0, "Edit Size changes a size that is switched off", "A size is switched off on the portal after booking. The booking sheet locks it, Edit Size in the size report still takes a new number: more pieces of a size the brand no longer has.",
+    `Log in as ${ORDER} (booked: HTPLAIN-001, L 1, M 2, S 3, XL 4), size M is switched off now ${PHONE}`, "Size report > M > Edit Size: 9", "M still has 2 pcs, or the app says that the size is off"),
   B("month_bin", 0, "Offer Month report: the bin deletes every month", "The bin of an option in one month deletes the option in all months, without a question.",
     IN, "Book HTPLAIN-001: 5 pcs in October, 10 in November", "Offer Month report > October > bin", "November still has its 10 pcs"),
   B("remark_books", 0, "Remark \"Ok\" books without \"Add to cart\"", "Sizes typed, a remark written, Ok, then Back: the option is in the cart although \"Add to cart\" was never pressed. It also gets past the minimum quantity.",
@@ -46,6 +48,8 @@ export const BUGS = [
     IN, "Book HTPLAIN-001: S 5 (October 1, November 2) = 15 pcs", "Hold HTPLAIN-001, tick HTPLAIN-002, S 1, one set, Add to cart", "The 15 pcs are still there, or the app asks first"),
   B("multi_min", 0, "Several options at once ignores the minimum quantity", "HTMIN-001 has a minimum of 12 pcs. The normal sheet refuses less, booking several at once takes 1 pc.",
     IN, "Hold HTMIN-001, tick HTMIN-002, L 1, one set, Add to cart", "HTMIN-001 is not booked with less than 12 pcs"),
+  B("multi_off", 0, "Several options at once: a switched-off size becomes another size", "Two options are booked together, size M is switched off in one of them. The pieces typed for M are booked there as XL, without a word.",
+    `${IN}, HTPLAIN-002 has size M switched off ${PHONE}`, "Hold HTPLAIN-001, tick HTPLAIN-002, OK, type M 3, 1 set, Add to cart", "HTPLAIN-002 has no pieces, or the app says that M is off"),
   B("empty_submit", 0, "An empty cart can be submitted", "\"Your Cart is Empty\", SAVE, signature, Submit: the app sends the order and says \"submitted successfully\". (The check stops the call before it reaches the server.)",
     IN, "SAVE, sign and Submit with an empty cart", "The app does not send an empty order"),
   B("capping_otp", 0, "Capping passed with the OTP: the signature is lost", "Booking Capping is on, the target is passed, the retailer signs, goes on and types the OTP. The order is confirmed without his signature. (The check stops the call before it reaches the server.)",
@@ -164,7 +168,7 @@ export const BUGS = [
   B("op_rtb_pieces", 7, "Open Portal: an RTB retailer loses his pieces", "The Open Portal shows an RTB retailer only the grades, no pieces, sizes or months. When he changes a grade, that option goes to the portal with 0 pieces (52 pcs became 36), without a word.",
     `Log in as ${WHO.OPRTB} (RTB, his order of 52 pcs is opened for post venue)`, "The cart shows his 52 pcs"),
   B("op_rating_box", 7, "Open Portal: BestSellers box counts every rated option", "Rating retailer: the box on Home counts all his rated options, not only bestsellers (\"4 / 3\"), and it does not change when he rates more.",
-    `Log in as ${WHO.OPRATE} (Rating, Open Portal, 4 rated options, no bestseller)`, "Home: the BestSellers box says 0 of 3 options"),
+    `Log in as ${WHO.OPRATE} (Rating, Open Portal, none of his rated options is a bestseller)`, "Home: the BestSellers box says 0 of 3 options"),
   B("op_live_orders", 7, "Portal: Live Orders is too high after a change in the Open Portal", "After a change in the Open Portal the order is stored as pieces per size and pieces per month. Live Orders multiplies the two: 13 pcs show as 19, 29 pcs as 158.",
     `Log in as ${WHO.OPLIVE} (Booking, changed his order in the Open Portal): his cart`, "Live Orders on the portal shows the same pieces"),
   B("op_filter", 7, "Open Portal: search and filter have the same bugs", "A space behind the code finds nothing, and one tick in the filter ticks another value too.",

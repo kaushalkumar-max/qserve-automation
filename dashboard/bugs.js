@@ -320,6 +320,12 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { r = await editSize("S", P1, "5", 2); return `Save Changes: ${r.closed ? "the form closes" : "the form stays open"}${r.said ? `, the app says "${short(r.said, 80)}"` : ", no message"}`; });
       await S(async () => { await open(P1); const n = shown().sizes.S; if (n !== 5 && !r.said) throw bug(`Double Digit is on and one digit (5) typed: "Save Changes" does nothing and says nothing, ${P1} still has S ${n}`); return n === 5 ? "S has 5 pcs" : `the app says why: ${short(r.said, 80)}`; });
     },
+    async edit_off(S) {
+      let r = null; const sizeOff = (p) => { if (p.Option !== P1) return; p.AvailableSizes = (p.AvailableSizes || []).filter((z) => z !== "M"); p.AvailableSizesWithDeactivated = (p.AvailableSizesWithDeactivated || []).map((z) => ({ ...z, IsDeactevated: z.Size === "M" })); };
+      await S(async () => { await enter(WHO.ORDER, { config: { ShowSizeDeactivation: true }, product: sizeOff }); await open(P1); const m = sheet().boxes.find((b) => b.label.trim() === "M"); if (!m || m.enabled) throw oops("the booking sheet does not lock size M"); const v = m.value; await d.toTabs(); return `the sheet shows M ${v}, locked`; });
+      await S(async () => { r = await editSize("M", P1, "9", 1); await d.toTabs(); return r.said || (r.closed ? "saved" : "the form stays open"); });
+      await S(async () => { await open(P1); const v = +(sheet().boxes.find((b) => b.label.trim() === "M")?.value || 0); await d.toTabs(); if (v !== 2 && !/off|deactivat|not available/i.test(r.said || "")) throw bug(`M is switched off, Edit Size has set it from 2 to ${v}`); return `M ${v}`; });
+    },
     async month_bin(S) {
       let asked = ""; await S(() => enter(WHO.A)); await S(async () => { const t = await book(P1, { S: 5 }, TWO); return `${t} pcs: October 5, November 10`; });
       await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /./); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); return asked ? `the app asks "${short(asked, 80)}"` : "deleted in October, no question"; });
@@ -351,6 +357,12 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async multi_min(S) {
       let said = ""; await S(() => enter(WHO.A)); await S(async () => { await pick("HTMIN-001", "HTMIN-002"); await several("L", 1, 1); said = told(); if (box()) await d.dismiss(); await d.toTabs(); return said ? `the app says "${short(said, 90)}"` : "Add to cart: done, no message"; });
       await S(async () => { const n = await inCart("HTMIN-001"); if (n && n < 12) throw bug(`HTMIN-001 is booked with ${n} pc, its minimum is 12 (the normal sheet refuses that)`); return n ? `${n} pcs` : "not booked"; });
+    },
+    async multi_off(S) {
+      let said = ""; const off = (p) => { if (p.Option !== P2) return; p.AvailableSizes = (p.AvailableSizes || []).filter((z) => z !== "M"); p.AvailableSizesWithDeactivated = (p.AvailableSizesWithDeactivated || []).map((z) => ({ ...z, IsDeactevated: z.Size === "M" })); };
+      await S(() => enter(WHO.A, { config: { ShowSizeDeactivation: true }, product: off }));
+      await S(async () => { await pick(P1, P2); await several("M", 3, 1); said = box()?.text || ""; if (box()) await d.dismiss(); await d.toTabs(); return said ? `the app says "${short(said, 80)}"` : "added"; });
+      await S(async () => { await open(P2); const z = shown().sizes; await d.toTabs(); if (Object.keys(z).length && !/off|deactivat|not available/i.test(said)) throw bug(`M is switched off in ${P2}, the 3 pcs typed for M are booked there as ${list(z)}`); return "no pieces"; });
     },
     async empty_submit(S) {
       let r; await S(() => enter(WHO.A)); await S(async () => { r = await submitStopped(); return r.sent ? "the app sends the order" : `the app says "${short(r.asked || r.said, 90)}"`; });
