@@ -214,7 +214,7 @@ const BOXES = [
     ["Booking", /^t_op_[12]_/], ["Deleting", /^t_op_.*delete/], ["Reports", /^t_op_.*report/], ["Order Module", /^t_op_.*_om_/]] },
   { id: "show", name: "Tradeshow", sub: "At the show", icon: '<path d="M4 9.5 5.6 4h12.8L20 9.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5.8 12.6V20h12.4v-7.4"/>', topics: [
     ["Logging in", /^t_show_login_/], ["Submitting", /^t_show_(submit|multi)_/], ["Internet and saving", /^t_show_(offline|autosave|weak|slow)/],
-    ["Phones", /^t_show_(two|phone|next|clock)/], ["Deactivated options", /^t_show_deact_/], ["OTP", /^t_show_otp/], ["Packs and P20", /^t_show_(pack|bookall|p20)/],
+    ["Phones", /^t_show_(two|phone|next|clock|sync_first)/], ["Deactivated options", /^t_show_deact_/], ["OTP", /^t_show_otp/], ["Packs and P20", /^t_show_(pack|bookall|p20)/],
     ["Several retailers", /^t_show_sync_/], ["Prefill Ratio", /^t_show_prefill_/], ["Scanning", /^t_show_scan_/], ["Submitted again", /^t_show_again_/]] },
   { id: "bugs", name: "App bugs", sub: "Known bugs", icon: '<path d="M8.5 9a3.5 3.5 0 0 1 7 0M7 12a5 5 0 0 1 10 0v3.5a5 5 0 0 1-10 0zM12 10.5V20M3.5 13.5H7M17 13.5h3.5M4.5 8l2.7 2M19.5 8l-2.7 2M4.8 19.5l2.7-2M19.2 19.5l-2.7-2"/>',
     topics: BUG_TOPICS.map((t) => [t, new RegExp(`^t_bug_(${BUGS.filter((b) => b.topic === t).map((b) => b.id).join("|")})_debugonly$`)]) },
