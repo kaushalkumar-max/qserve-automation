@@ -7,6 +7,7 @@ import { StepFailed, portalAdmin } from "./sim.js";
 import { phoneEnv } from "./phone-env.js";
 import { bugOf, WHO } from "./bug-steps.js";
 import { wsleep } from "./wtimer.js";
+import { tagScanner } from "./tag-scan.js";
 
 const P1 = "HTPLAIN-001", P2 = "HTPLAIN-002", P3 = "HTPLAIN-003", ONE = { October: 1 }, TWO = { October: 1, November: 2 };
 const SAVE = /\/Order\/Save$/i, CONFIRM = /\/Order\/ConfirmOrder$/i, PRODUCTS = /\/GetProductsWithSizes(V2)?$/i, CART_BTN = /^(SAVE|CONFIRM ORDER)$/i;
@@ -18,7 +19,7 @@ const mid = (n) => n.y + n.h / 2;
 const list = (o) => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ");
 
 export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) {
-  const E = phoneEnv(frame), pws = new Map(), EMPTY = new Set([WHO.A, WHO.B, WHO.RATING, WHO.MUST]); let toasts = [], eye = null, look = null;
+  const E = phoneEnv(frame), tags = tagScanner(frame), pws = new Map(), EMPTY = new Set([WHO.A, WHO.B, WHO.RATING, WHO.MUST]); let toasts = [], eye = null, look = null;
   const read = () => d.read(), q = () => d.q(), rest = (ms = 1500) => d.rest(ms);
   const bug = (t) => new StepFailed("App bug: " + t), oops = (t) => new StepFailed(t);
   const texts = () => read().texts().join(" | ");
@@ -670,7 +671,97 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async op_filter(S) {
       const bad = []; await S(() => enter(WHO.OP)); await S(async () => { const a = await homeSearch(P1 + " "), b = await homeSearch(P1); await d.toTabs(); if (!a.length && b.length) bad.push(`"${P1} " with a space finds nothing`); await d.openBrandById("Hunt Test"); await filterOpen("Category"); const x = (await values()).find((k) => k.name === "Page Tees N"); if (!x) throw oops("the filter has no Page Tees N"); await tick(x); const v = (await values()).filter((k) => k.on).map((k) => k.name); await d.goBack(); await d.toTabs(); if (v.length !== 1) bad.push(`ticking "Page Tees N" also ticks "${v.filter((k) => k !== "Page Tees N").join('", "')}"`); if (bad.length) throw bug(bad.join(" · ")); return "both right"; });
     },
+    // ---------- 24 December, second part ----------
+    async scan_other(S) {
+      await S(async () => { await tags.on(); return `${await enter(WHO.A, { config: { ShowProductDeactivation: false }, product: optionOff(P2) })}, ${P2} is switched off`; });
+      await S(async () => { await scan(P2); const g = box(); if (g) { await d.dismiss(); return `the app says "${short(g.text, 80)}"`; } const s = await soon(() => sheet(), 8000); const code = s && s.code; await d.toTabs(); if (!code) return "no booking sheet opens"; if (code !== P2) throw bug(`the tag of ${P2} opens the booking sheet of ${code}, without a word`); return `the sheet of ${P2} opens`; });
+    },
+    async scan_replace(S) {
+      await S(async () => { await tags.on(); return enter(WHO.A); }); await S(async () => `${await book(P3, { S: 5, M: 5 }, TWO)} pcs`);
+      let said = ""; await S(async () => { await scanMany(P3, P2); said = await scanSheet({ L: 1 }, 1); if (!said) said = await scanSave(); return said ? `the app says "${short(said, 80)}"` : "L 1, 1 set, saved"; });
+      await S(async () => { const n = await inCart(P3); if (n !== 30 && !said) throw bug(`${P3} had 30 pcs, now ${n ?? 0}, without a question`); return `${n} pcs`; });
+    },
+    async scan_late(S) {
+      await S(async () => { await tags.on(); return enter(WHO.A); }); await S(async () => { await scanMany(P1, P2); await scanSheet({ S: 2, M: 1 }, 1); return "S 2, M 1 for both"; });
+      let said = ""; await S(async () => { tags.show(P3); await tap(/^Rescan$/i, undefined, 5000); const g = await soon((s) => s.dialog(), 8000); if (g) await press(g.buttons.find((b) => /^no$/i.test(b.label)) || g.buttons[0], 900); if (!read().texts().some((t) => t.includes(P3))) throw oops(`${P3} is not in the list after Rescan`); said = await scanSave(); return said ? `the app says "${short(said, 80)}"` : `${P3} scanned, saved`; });
+      await S(async () => { const l = (await d.cartOptionQtys()).map((x) => x.code); await d.toTabs(); if (!l.includes(P3) && !said) throw bug(`${P3} was scanned too, the cart only has ${l.join(" and ")}, nothing says so`); return l.join(", "); });
+    },
+    async scan_rules(S) {
+      const bad = []; await S(async () => { await tags.on(); await enter(WHO.A); await scanMany("HTMIN-001"); const said = await scanSheet({ L: 1 }, 1) || await scanSave(), n = await inCart("HTMIN-001").catch(() => 0); if (n && n < 12) bad.push(`HTMIN-001 is booked with ${n} pc, the minimum is 12`); return said ? `the app says "${short(said, 80)}"` : `${n || 0} pcs in the cart`; });
+      await S(async () => { await enter(WHO.RATING, limits(2)); await scanMany(P1, P2, P3); const said = await scanSheet({}, 0, "A") || await scanSave(); await d.goTab(4); await rest(1000); const m = texts().match(/Core Shirts \| (\d+)/), n = m ? +m[1] : 0; await d.toTabs(); if (n > 2) bad.push(`${n} options have grade A, the limit is 2`); return said ? `the app says "${short(said, 80)}"` : `${n} options with grade A`; });
+      await S(async () => { if (bad.length) throw bug(bad.join("; ")); return "both rules hold"; });
+    },
+    async scan_off(S) {
+      let told2 = ""; await S(async () => { await tags.on(); return enter(WHO.A, { config: { ShowProductDeactivation: true }, product: optionOff(P2) }); });
+      await S(async () => { const l = await scanMany(P1, P2); told2 = l[1] || ""; if (!told2) told2 = await scanSheet({ S: 2 }, 1) || await scanSave(); return told2 ? `the app says "${short(told2, 80)}"` : "both listed, S 2, saved"; });
+      await S(async () => { const l = told2 ? [] : (await d.cartOptionQtys()).map((x) => x.code); await d.toTabs(); if (/nothing happens/.test(told2)) throw bug(`the tag of ${P2} is not taken and nothing says why`); if (!told2 && !l.includes(P2)) throw bug(`${P2} was listed and got sizes, but it is not in the cart (only ${l.join(", ")}), nothing says that it is switched off`); return told2 ? "the app says so" : l.join(", "); });
+    },
+    async scan_dead(S) {
+      await S(async () => { await tags.on(); return enter(WHO.A); }); let g0 = null;
+      await S(async () => { await d.toTabs(); await d.goTab(0); await rest(900); E.internet("silent"); tags.show("NOBODY-KNOWS-THIS"); await press(read().nav()[2], 3000); g0 = box(); return g0 ? `the app says "${short(g0.text, 60)}"` : "no message, nothing on the screen"; });
+      await S(async () => { if (box()) await d.dismiss(); tags.show(P1); await press(read().nav()[2], 5000); const dead = tags.left() > 0, open1 = !!sheet(); E.internet("on"); await rest(2500); if (box()) await d.dismiss(); await d.toTabs(); if (dead) throw bug("after the unknown tag the scan button does nothing any more (no message, no spinner)"); if (!open1) throw oops(`the sheet of ${P1} did not open`); return `the sheet of ${P1} opens`; });
+    },
+    async scan_closed(S) {
+      await S(async () => { await tags.on(); return enter(WHO.A); });
+      await S(async () => { await scan(null); const g = box(); if (g) await d.dismiss(); await d.toTabs(); if (g && NONE.test(g.text)) throw bug(`nothing was scanned, the app says "${short(g.text, 60)}"`); return "no message"; });
+    },
+    async two_min(S) {
+      await S(async () => { await enter(WHO.A); await second(WHO.B); return `${WHO.A} and ${WHO.B}`; }); let r = null, said = "";
+      await S(async () => { try { r = await bookTwo("HTMIN-001", { [WHO.A]: { sizes: { L: 1 }, months: ONE }, [WHO.B]: { sizes: { L: 2 }, months: ONE } }); } catch (e) { const g = box(); if (!g) throw e; said = g.text; await d.dismiss(); } return said ? `the app says "${short(said, 80)}"` : `taken: ${list(r)}`; });
+      await S(async () => { await d.toTabs(); const n = await inCart("HTMIN-001").catch(() => 0); if (!said && n && n < 12) throw bug(`HTMIN-001 is booked with ${n} pc for the current retailer, the minimum is 12`); return said ? "refused" : `${n || 0} pcs`; });
+    },
+    async edit_min(S) {
+      let r; await S(() => enter(WHO.A)); await S(async () => `${await book("HTMIN-001", { S: 12 }, ONE)} pcs`); await S(async () => { r = await editSize("S", "HTMIN-001", "2", 1); return r.said ? `the app says "${short(r.said, 80)}"` : "Save Changes: no message"; });
+      await S(async () => { const n = await inCart("HTMIN-001"); if (n < 12) throw bug(`HTMIN-001 has ${n} pcs now, the minimum is 12${r.said ? "" : ", without a word"}`); return `${n} pcs`; });
+    },
+    async grade_own(S) {
+      await S(async () => `${await enter(WHO.RATING, limits(2))}, limit 2 for grade A`); await S(async () => { for (const c of [P1, P2]) { const no = await rateWith(c, "A"); if (no) throw oops(`${c}: ${short(no, 80)}`); } return `${P1} and ${P2} have A`; });
+      await S(async () => { const no = await rateWith(P1, "C", "A"); if (no) throw bug(`${P1} had grade A itself, after a tap on C the app says "${short(no, 60)}" to A`); return `${P1} has A again`; });
+    },
+    async sizes_order(S) {
+      let own = []; await S(() => enter(WHO.A)); await S(async () => { await book(P1, { S: 2 }, ONE); await open(P2); own = sheet().boxes.map((b) => b.label.trim()); await d.toTabs(); await book(P2, { M: 1, L: 4 }, ONE); return `sizes of the product: ${own.join(", ")}`; });
+      await S(async () => { await report("Size Wise Report At Category"); await rest(800); const g = (await d.reportGroups()).find((x) => /Core Shirts/.test(x.name)); await d.toTabs(); if (!g) throw oops("the report has no Core Shirts"); const l = g.rows.map((r) => String(r.cells[0]).trim()), want = own.filter((z) => l.includes(z)); if (l.join() !== want.join()) throw bug(`the report shows ${l.join(", ")}, the product's order is ${want.join(", ")}`); return l.join(", "); });
+    },
+    async related_spin(S) {
+      await S(() => enter(WHO.A, { product: (p) => { if (p.Option === P1) p.RelatedProducts = ["NOBODY-1", "NOBODY-2"]; } }));
+      await S(async () => { await open(P1); await tap(/View Related/i, undefined, 5000); await wsleep(6000); const t = texts(), g = box(); await d.toTabs().catch(async () => { await d.goBack(); await d.toTabs(); }); if (!g && /Related Products/i.test(t) && !NONE.test(t)) throw bug("Related Products shows only a spinner, no message, after 6 seconds"); return short(g ? g.text : t, 80); });
+    },
+    async op_deleted(S) {
+      await S(() => enter(WHO.OP)); await S(async () => { await opAdd(P3, "October", { S: 4 }); await d.toTabs(); const has = await inCart(P3); if (has !== 4) throw oops(`${P3} is not in the cart with 4 pcs (${has})`); await d.goTab(4); const k = (await d.cartBrands()).flatMap((b) => b.rows).find((r) => /Core Shirts/.test(r.category)); await d.goTab(4); await d.openCategory(k); await rest(600); await bin(P3); if (box()) { const y = box().buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } const n = await inCart(P3).catch(() => null); if (n) throw oops(`${P3} is still in the cart`); return "deleted, not in the cart any more"; });
+      await S(async () => { const x = await opShown(P3), l = Object.entries(x).filter(([, v]) => Object.keys(v).length); await d.toTabs(); if (l.length) throw bug(`the booking sheet still shows ${l.map(([k, v]) => `${k}: ${list(v)}`).join(" · ")}`); return "no numbers"; });
+    },
   };
+  // ---------- scanning ----------
+  // one tag with the button in the middle of the bottom bar
+  async function scan(code, ms = 2500) { await d.toTabs(); await d.goTab(0); await rest(800); if (code == null) tags.show(); else tags.show(code); const n = read().nav()[2]; if (!n) throw oops("the scan button is not on screen"); await press(n, ms); }
+  const listPage = () => read().btn(/^Rescan$/i) || read().text(/^Rescan$/i);
+  // Home > Scan Multiple QR Code: the tags one after the other. Returns what the app says to each
+  async function scanMany(...codes) {
+    await d.toTabs(); await d.goTab(0); await rest(900); tags.show(...codes); await tap(/Multiple QR/i); await until((s) => s.btn(/SCAN PRODUCTS/i), 10000, "the page for several tags"); await tap(/SCAN PRODUCTS/i, undefined, 5000); const said = [];
+    for (let i = 0; i < codes.length; i++) {
+      const g = await soon((s) => { const x = s.dialog(); return x && x.buttons.length ? x : null; }, 8000); if (!g) { said.push(`${codes[i]}: nothing happens`); break; }
+      if (!/scan more/i.test(g.text)) { said.push(`${codes[i]}: ${short(g.text, 60)}`); await press(g.buttons[0], 900); break; }
+      said.push(""); await press(g.buttons.find((b) => (i < codes.length - 1 ? /^yes$/i : /^no$/i).test(b.label)), 900);
+    }
+    await rest(700); return said;
+  }
+  // the sheet for all scanned options: sizes, sets (or a grade) and Add to cart
+  async function scanSheet(sizes, sets, grade) {
+    await tap(/^(Book Now|Edit)$/i); await rest(900);
+    if (grade) await tap(new RegExp("^" + grade + "$"));
+    else {
+      for (const [k, v] of Object.entries(sizes)) { const i = read().inputs().find((n) => String(n.label).trim() === k); if (!i) throw oops(`the sheet has no size ${k}`); q().setText(i.id, String(v)); await rest(300); }
+      for (let k = 0; k < sets; k++) { const s = read(), t = s.nodes.find((n) => n.kind === "text" && /^\d+$/.test(n.label) && n.w < 40 && s.nodes.some((b) => b.kind === "button" && Math.abs(mid(b) - mid(n)) < 14 && b.x > n.x)); if (!t) throw oops("the sheet has no number of sets"); await press(s.nodes.filter((b) => b.kind === "button" && Math.abs(mid(b) - mid(t)) < 14 && b.x > t.x).sort((a, z) => a.x - z.x)[0], 300); }
+    }
+    toasts.length = 0; await tap(/^Add to cart$/i); await rest(900); const g = box(); if (g) { await d.dismiss(); return g.text; } return "";
+  }
+  async function scanSave() { toasts.length = 0; await tap(/^Save$/); await rest(1500); const g = box(), t = g ? g.text : told(); if (g) await d.dismiss(); await d.toTabs(); return t; }
+  const optionOff = (code) => (p) => { if (p.Option === code) p.Deactivated = true; };
+  const limits = (a) => ({ config: { Capping_on_Grading: true, RattingPecentageList: ["A", "B", "C", "D", "E", "F"].map((g, i) => ({ Grade: g, Value: i ? 9 : a, grade: g, value: i ? 9 : a })) } });
+  // a grade tapped in the open sheet: what the app says to it
+  async function tapGrade(g) { const n = sheet()?.grades.find((x) => x.label === g); if (!n) throw oops(`the sheet has no grade ${g}`); await press(n, 900); const no = box()?.text || ""; if (no) await d.dismiss(); return no; }
+  async function rateWith(code, ...gs) { await open(code); let no = ""; for (const g of gs) no = await tapGrade(g); if (no) { await d.toTabs(); return no; } const t = await add(); if (t) throw oops(`${code}: ${short(t, 80)}`); await d.toTabs(); return ""; }
+
   // Edit Size for an option of another card (packs)
   async function editSizeOf(size, code, text) {
     await report("Size Wise Report At Category"); await row(new RegExp("^" + rx(size) + "$")); const at = await soon((s) => s.nodes.find((n) => n.kind === "button" && n.label === code) || null, 8000); if (!at) throw oops(`the page of ${size} does not list ${code} (screen: ${read().brief()})`);

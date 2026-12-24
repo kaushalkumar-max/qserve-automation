@@ -13,7 +13,7 @@ export const WHO = {
   OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
-export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal"];
+export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning"];
 const B = (id, topic, name, text, ...steps) => ({ id, topic: BUG_TOPICS[topic], name, text, steps });
 const { A, ORDER, PAGE, C1, MUST, RATING, RTB, OP } = WHO, IN = `Log in as ${A}`, TWO = `Log in with two retailers: ${A} and ${WHO.B}`, PHONE = "(this phone only)";
 export const BUGS = [
@@ -175,6 +175,33 @@ export const BUGS = [
     `Log in as ${WHO.OPLIVE} (Booking, changed his order in the Open Portal): his cart`, "Live Orders on the portal shows the same pieces"),
   B("op_filter", 7, "Open Portal: search and filter have the same bugs", "A space behind the code finds nothing, and one tick in the filter ticks another value too.",
     `Log in as ${OP} (Open Portal)`, "Search HTPLAIN-001 with a space, tick Page Tees N in the filter"),
+  // ---------- 24 December, second part (new ones only at the end: the numbers stand in Asana and in the report) ----------
+  B("scan_other", 8, "Scan of a switched-off option opens another colour", "The tag of an option that is switched off on the portal is scanned. The booking sheet of another colour of the same product opens, without a word: the wrong colour gets booked.",
+    `${IN}, HTPLAIN-002 (Black) is switched off ${PHONE}`, "Scan the tag of HTPLAIN-002: the app says that it is switched off"),
+  B("scan_replace", 8, "Scan Multiple QR Code replaces what was booked", "An option with 30 pcs is scanned together with a new one and gets 1 pc: its 30 pcs are replaced without a question.",
+    IN, "Book HTPLAIN-003: S 5, M 5 (October 1, November 2) = 30 pcs", "Scan Multiple QR Code: HTPLAIN-003 and HTPLAIN-002, L 1, 1 set, Add to cart, Save", "The 30 pcs are still there, or the app asks first"),
+  B("scan_late", 8, "Scan Multiple QR Code: a tag scanned later is not booked", "Two tags are scanned, sizes typed, then a third tag is scanned with Rescan. Save books only the first two, nothing says so. Edit shows empty sizes.",
+    IN, "Scan HTPLAIN-001 and HTPLAIN-002, S 2, M 1, 1 set, Add to cart", "Rescan: HTPLAIN-003, Save", "All three options are booked, or the app says that one has no sizes"),
+  B("scan_rules", 8, "Scan Multiple QR Code ignores minimum quantity and grade limits", "The normal booking sheet refuses less than the minimum quantity and more grades than allowed. Scanning several tags takes both.",
+    `${IN}, scan HTMIN-001 (minimum 12), L 1, 1 set, Save`, `Log in as ${RATING} (limit 2 for grade A, this phone only), scan three tags, grade A, Save`, "Both rules hold"),
+  B("scan_off", 8, "Scan Multiple QR Code: a switched-off option is dropped without a word", "A switched-off option is listed like the others, sizes are typed for all, Save: it is not in the cart and nothing says so.",
+    `${IN}, HTPLAIN-002 is switched off ${PHONE}`, "Scan HTPLAIN-001 and HTPLAIN-002, S 2, 1 set, Add to cart, Save", "The app says that HTPLAIN-002 is switched off"),
+  B("scan_dead", 8, "Unknown tag on weak internet: the scan button is dead", "A tag that is not in the catalogue is looked up on the server. While the wifi hangs there is no message, and the scan button does nothing any more, also for right tags (the app waits up to 10 minutes).",
+    IN, "The wifi hangs: scan a tag nobody knows", "Scan the tag of HTPLAIN-001: its sheet opens"),
+  B("scan_closed", 8, "Scanner closed without a scan: \"QR Code not found\"", "Back in the scanner, without scanning anything: the app says \"Not Found, QR Code not found\".",
+    IN, "Open the scanner and close it: no message"),
+  B("two_min", 1, "Two retailers: the minimum quantity is not checked", "HTMIN-001 has a minimum of 12 pcs. With two retailers on the phone 1 and 2 pcs are booked.",
+    TWO, "HTMIN-001: L 1 and L 2, October 1, Add to cart", "The app refuses less than 12 pcs"),
+  B("edit_min", 3, "Edit Size goes below the minimum quantity", "12 pcs booked, the minimum. Edit Size in the size report changes them to 2 without a word.",
+    IN, "Book HTMIN-001: S 12", "Size report > S > Edit Size: 2", "The app keeps the minimum of 12 pcs"),
+  B("grade_own", 2, "Grade limits: an option does not get its own grade back", "Limit 2 for grade A, two options have A. Open one of them, tap C, then A again: \"Limit Exceeded\", although this option is one of the two.",
+    `Log in as ${RATING} (Rating; limit 2 for grade A, this phone only)`, "Rate HTPLAIN-001 and HTPLAIN-002 with A", "Open HTPLAIN-001, tap C, then A: it is A again"),
+  B("sizes_order", 3, "Size report: sizes in the order of booking", "The sizes stand in the order in which they were booked (S, L, M), not in the order of the product.",
+    IN, "Book HTPLAIN-001 S 2, then HTPLAIN-002 M 1, L 4", "Size report: L, M and S stand like in the booking sheet"),
+  B("related_spin", 6, "View Related: spinner without an end", "None of the related products is in the catalogue: the sheet only shows a spinner, no message.",
+    `${IN}, HTPLAIN-001 has two related products nobody has ${PHONE}`, "HTPLAIN-001 > View Related: the app says that there are none"),
+  B("op_deleted", 7, "Open Portal: a deleted option still shows its old numbers", "An option is deleted in the cart. Its booking sheet still has the old pieces, as if it were booked.",
+    `Log in as ${OP} (Open Portal)`, "HTPLAIN-003: October S 4, then delete it in the cart", "Open HTPLAIN-003 again: no numbers"),
 ].map((b, i) => ({ no: i + 1, ...b }));
 
 export const bugOf = (id) => BUGS.find((b) => b.id === id) || null;
