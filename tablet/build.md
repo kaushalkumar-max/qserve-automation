@@ -19,5 +19,5 @@
   - Android part: MainActivity, RestartActivity
 - packages exit: 0 · build exit: 1
 - page: 
-- run: 51652612512 · commit 85364001283ba0bd2b019ade98dfaae95a9dbb66
+- run: 51653876816 · commit 60a2ab5ec46dedcfc8f89238b609d3be2dbd4010
 - errors in the test part:
