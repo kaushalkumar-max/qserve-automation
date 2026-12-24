@@ -18,9 +18,7 @@
   - own app: com.qart.qserve.test (2 place(s) in Gradle, 2 in the Firebase settings)
   - plugins built for Android SDK 36
   - Android part: MainActivity, RestartActivity
-- packages exit: 0 · build exit: 0
-- page: https://qserve-test-manager-7rg4nywcd-kaushalkumar-max.vercel.app
-- run: 51656815025 · commit d55b96f2adbd54645cc86def331f3049d5d3c08e
-- QServe-Test.apk: 62 MB
-- emulator.apk: 40 MB
+- packages exit: 0 · build exit: 
+- page: 
+- run: 51663793831 · commit 0a30cae66fb36179fe19a5488cda3ae7c242afc8
 - errors in the test part:
