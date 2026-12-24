@@ -8,7 +8,7 @@ const LIVE = "https://qserve-test-manager.vercel.app", TOP = process.cwd(), SRC 
 const SB = "https://iswxmlqbhndhhetvicfy.supabase.co", KEY = "sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ", TYPE = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml" };
 const sh = (c, o = {}) => execSync(c, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, ...o }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let buf = [];
-const log = (m, level = "info") => { m = String(m); if (/pass(word)?["':= ]|"pw"/i.test(m) && !/passed/.test(m)) m = "[line not kept]"; console.log(new Date().toISOString().slice(11, 19), m.slice(0, 160)); buf.push({ session: `tablet-${RUN}`, level, msg: m.slice(0, 3900) }); };
+const log = (m, level = "info") => { m = String(m); m = m.replace(/((?:password|"pw"|"PS"|pwd)["']?\s*[:=]\s*["']?)[^"',\s}]+/gi, "$1***"); console.log(new Date().toISOString().slice(11, 19), m.slice(0, 160)); buf.push({ session: `tablet-${RUN}`, level, msg: m.slice(0, 3900) }); };
 setInterval(() => { if (!buf.length) return; const b = buf.splice(0, 40); fetch(`${SB}/rest/v1/webapp_logs`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(b) }).catch(() => {}); }, 1500);
 
 http.createServer(async (req, res) => {

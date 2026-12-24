@@ -331,12 +331,12 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .sl-in { position: relative; overflow: hidden; min-height: 420px; border-radius: 9px; background: #fff; }
 .sl-pic { position: absolute; left: 0; top: 0; width: 412px; transform-origin: 0 0; background: #fbfafa; font-family: var(--sans); }
 .sl-pic > * { position: absolute; margin: 0; padding: 0; overflow: hidden; }
-.sl-pic span { line-height: 1.28; color: #2c2829; font-weight: 500; pointer-events: none; }
+.sl-pic span { overflow: visible; line-height: 1.28; color: #2c2829; font-weight: 500; pointer-events: none; }
 .sl-pic button { border: 1px solid rgba(35,31,32,.14); border-radius: 6px; background: rgba(35,31,32,.025); color: #5b5557; cursor: pointer; }
 .sl-pic button:hover { border-color: var(--brand); background: rgba(239,65,54,.07); }
 .sl-pic button:disabled { opacity: .5; cursor: default; }
 .sl-pic button b { font: 600 17px/1 var(--sans); }
-.sl-pic em { display: flex; align-items: center; padding: 0 8px; border: 1px solid #b9b2b3; border-radius: 6px; background: #fff; font: 500 14px/1.2 var(--sans); color: #231f20; pointer-events: none; }
+.sl-pic em { display: flex; align-items: center; padding: 0 8px; border: 1px solid #b9b2b3; border-radius: 6px; background: #fff; font: 500 12px/1.1 var(--sans); color: #231f20; pointer-events: none; }
 .sl-msg { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; background: #fff; }
 .sl-card { width: 100%; text-align: center; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 .sl-card h4 { margin: 0 0 8px; color: var(--ink); font: 600 16px/1.35 var(--sans); }

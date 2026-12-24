@@ -1,1 +1,1 @@
-{ "id": "first look", "js": "(async () => { const T = window.qTablet(); await new Promise((r) => setTimeout(r, 4000)); return { state: T.state, up: T.up, factor: T.factor, H: T.H, mem: T.mem, screen: (T.shape?.nodes || []).slice(0, 40).map((n) => [n.kind, n.label, n.icon || '', n.x, n.y, n.w, n.h].join(',')) }; })()" }
+{ "id": "login logout 1", "tests": [{ "key": "login_logout", "mode": "tab", "portal": "debug" }] }

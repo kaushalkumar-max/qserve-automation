@@ -14,7 +14,8 @@ export function slatePanel(el, T, { busy, picture }) {
   function text(n) {
     const len = Math.max(1, n.label.length); let size = 12;
     for (let l = 1; l <= 6; l++) { size = n.h / (1.28 * l); if (len * size * 0.52 / l <= n.w * 1.12) break; }
-    return `<span style="left:${n.x}px;top:${n.y}px;width:${Math.max(n.w + 6, 10)}px;height:${n.h}px;font-size:${Math.max(6, Math.min(size, 30)).toFixed(1)}px">${esc(n.label)}</span>`;
+    const one = n.h < 26, big = Math.max(one ? 10.5 : 9, Math.min(size, 28));   // small print stays readable, it may be a little wider than on the tablet
+    return `<span style="left:${n.x}px;top:${one ? n.y + n.h / 2 - big * 0.64 : n.y}px;${one ? "white-space:nowrap" : `width:${Math.max(n.w + 6, 10)}px;height:${n.h}px`};font-size:${big.toFixed(1)}px">${esc(n.label)}</span>`;
   }
   function paint() {
     due = 0; const j = T.shape, on = T.state === "on" && j && !T.away && !change; pic.hidden = !on; if (!on) { shown = ""; return; }
@@ -22,7 +23,7 @@ export function slatePanel(el, T, { busy, picture }) {
     const out = []; for (const n of j.nodes) {
       if (!n.on || (n.w > 380 && n.h > T.H * 0.7 && n.kind !== "text")) continue; const at = `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
       if (n.kind === "button") out.push(`<button data-n="${n.id}" style="${at}"${n.enabled ? "" : " disabled"}${n.label ? ` title="${esc(n.label.slice(0, 60))}"` : ""}>${!n.label && n.icon ? `<b>${ICON[n.icon] || "•"}</b>` : n.checked != null ? `<b>${n.checked ? "☑" : "☐"}</b>` : ""}</button>`);
-      else if (n.kind === "input") out.push(`<em style="${at}">${esc(/password/i.test(n.label) ? "•".repeat(Math.min(12, String(n.value || "").length)) : n.value || n.label)}</em>`);
+      else if (n.kind === "input") out.push(`<em style="left:${n.x - 5}px;top:${n.y - 5}px;width:${n.w + 10}px;height:${n.h + 10}px">${esc(/password/i.test(n.label) ? "•".repeat(Math.min(12, String(n.value || "").length)) : n.value || n.label)}</em>`);
       else out.push(text(n));
     }
     pic.style.transform = `scale(${k})`; pic.style.height = T.H + "px"; pic.innerHTML = out.join("");
