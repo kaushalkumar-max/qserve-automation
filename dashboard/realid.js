@@ -1225,6 +1225,6 @@ export function idDriver(frame, old) {
     return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
   }
 
-  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
-    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, qpsReport, cartEdit, loginInfo, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
+  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, cartOptionQtys, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+    walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, openRetailers, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, qpsReport, cartEdit, loginInfo, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }

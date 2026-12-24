@@ -9,6 +9,7 @@ import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, st
 import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { isTs } from "./tradeshow-steps.js";
+import { isBug, BUGS, BUG_TOPICS } from "./bug-steps.js";
 import { handNet } from "./phone-env.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
@@ -125,6 +126,11 @@ async function loadRuns() {
     .order("created_at", { ascending: false }).limit(20);
   if (data) S.runs = data.map(settled);
 }
+// App bugs: what the last run of each check said, the bug is still in the app or it is fixed
+async function loadBugs() {
+  const { data } = await sb.from("test_runs").select("test_case_key,passed,message").like("test_case_key", "t_bug_%").not("finished_at", "is", null).order("created_at", { ascending: false }).limit(400);
+  S.bugs = {}; for (const r of data || []) S.bugs[r.test_case_key] ??= r.passed ? "fixed" : /App bug:/.test(r.message || "") ? "there" : "";
+}
 async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
   return data ? settled(data) : data;
@@ -192,7 +198,7 @@ function renderRunner() {
   if (!S.run && $("#liveTop")) $("#liveTop").innerHTML = liveLine(null);
 }
 
-// ---------------- the tests, in three boxes ----------------
+// ---------------- the tests, in four boxes ----------------
 // A box opens the list of its own tests, sorted by topic. A test finds its box by what it does and its topic by its key.
 const BOXES = [
   { id: "wop", name: "WOP", sub: "Without Open Portal", icon: '<path d="M6 8h12l1 12H5z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>', topics: [
@@ -200,16 +206,18 @@ const BOXES = [
     ["Retailer types", /^t_(new|rating|rtb|multi)_/], ["Made by you", null], ["Reports", /^t_reports?_/], ["Export cart", /^t_real_export_/]] },
   { id: "op", name: "OP", sub: "Open Portal", icon: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', topics: [
     ["Booking", /^t_op_[12]_/], ["Deleting", /^t_op_.*delete/], ["Reports", /^t_op_.*report/], ["Order Module", /^t_op_.*_om_/]] },
-  { id: "show", name: "Tradeshow", sub: "Problems at the show", icon: '<path d="M4 9.5 5.6 4h12.8L20 9.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5.8 12.6V20h12.4v-7.4"/>', topics: [
+  { id: "show", name: "Tradeshow", sub: "At the show", icon: '<path d="M4 9.5 5.6 4h12.8L20 9.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5.8 12.6V20h12.4v-7.4"/>', topics: [
     ["Logging in", /^t_show_login_/], ["Submitting", /^t_show_(submit|multi)_/], ["Internet and saving", /^t_show_(offline|autosave|weak|slow)/],
     ["Phones", /^t_show_(two|phone|next|clock)/], ["Deactivated options", /^t_show_deact_/], ["OTP", /^t_show_otp/], ["Packs and P20", /^t_show_(pack|bookall|p20)/]] },
+  { id: "bugs", name: "App bugs", sub: "Known bugs", icon: '<path d="M8.5 9a3.5 3.5 0 0 1 7 0M7 12a5 5 0 0 1 10 0v3.5a5 5 0 0 1-10 0zM12 10.5V20M3.5 13.5H7M17 13.5h3.5M4.5 8l2.7 2M19.5 8l-2.7 2M4.8 19.5l2.7-2M19.2 19.5l-2.7-2"/>',
+    topics: BUG_TOPICS.map((t) => [t, new RegExp(`^t_bug_(${BUGS.filter((b) => b.topic === t).map((b) => b.id).join("|")})_debugonly$`)]) },
 ];
-const boxOf = (c) => BOXES[isShowCase(c) ? 2 : isOpCase(c) ? 1 : 0];
+const boxOf = (c) => BOXES[isBugCase(c) ? 3 : isShowCase(c) ? 2 : isOpCase(c) ? 1 : 0];
 const topicOf = (c) => (ownCase(c) ? "Made by you" : (boxOf(c).topics.find(([, key]) => key && key.test(c.key)) || ["More"])[0]);
 const picked = () => S.cases.filter((c) => S.selected.has(c.key));
 // a test's name in the list: without what the box and the topic say already, its number in front
 function shortName(c, full) {
-  const m = c.name.match(/^(?:Show|Open Portal ·) (\d+\w?)(?: ·|\.) (.+)$/);
+  const m = c.name.match(/^(?:Show|Bug|Open Portal ·) (\d+\w?)(?: ·|\.) (.+)$/);
   let name = m ? m[2] : c.name;
   if (!full) name = name.replace(/^(?:Booking|Reports|Export cart|Copy order) · |^Order Module /, "");
   name = name.replace(/ \(QA\)$/, ""); if (name.length > 44) name = name.replace(/ \([^()]*\)$/, "");
@@ -232,7 +240,7 @@ function openBox(id) {
   box.innerHTML = `<div class="tl-h"><input type="search" id="caseFind" placeholder="Find in all ${S.cases.length} tests" autocomplete="off" spellcheck="false" aria-label="Find a test" />
       <button class="linkbtn" data-act="pick-all" title="To run them one after another. Tests for the other portal are left out.">Select all ${n} ${b.name} tests</button></div>
     <div class="tl-g" id="caseList"></div>`;
-  box.scrollTop = 0; renderCaseList();
+  box.scrollTop = 0; renderCaseList(); if (id === "bugs") loadBugs().then(renderCaseList).catch(() => {});
   const find = $("#caseFind"); find.addEventListener("input", () => { S.find = find.value; renderCaseList(); });
   if (matchMedia("(hover: hover)").matches) find.focus({ preventScroll: true });
 }
@@ -246,8 +254,8 @@ function renderCaseList() {
     const g = find ? boxOf(c).name : topicOf(c); groups.has(g) ? groups.get(g).push(c) : groups.set(g, [c]);
   }
   const row = (c) => {
-    const { no, name } = shortName(c, !!find), only = isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "";
-    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(c.description || c.name)}">${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
+    const { no, name } = shortName(c, !!find), only = isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "", was = isBugCase(c) && S.bugs?.[c.key];
+    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(c.description || c.name)}">${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${was ? `<em class="${was}" title="${was === "fixed" ? "Its last run passed" : "Its last run found the bug again"}">${was === "fixed" ? "fixed" : "still there"}</em>` : only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
       <button class="tl-run" data-act="run-now" data-key="${esc(c.key)}" title="Run it now" aria-label="Run it now: ${esc(name)}" ${S.local.running ? "disabled" : ""}>${ICON.play}</button></div>`;
   };
   el.innerHTML = [...groups].filter(([, l]) => l.length).map(([t, l]) => `<section><h4>${t}</h4>${l.map(row).join("")}</section>`).join("") || `<div class="muted">No test matches “${esc(S.find.trim())}”.</div>`;
@@ -398,11 +406,13 @@ function giftPictures(w) {
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
 const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
-const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
+const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || isBug(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
 // what goes wrong at a tradeshow (internet, a closed app, two phones ...)
 const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
+// one known bug of the app each: red as long as the bug is in the app
+const isBugCase = (c) => (c.steps || []).some((x) => x && isBug(x.type));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)

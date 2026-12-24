@@ -10,6 +10,7 @@ export class NotHere extends StepFailed { constructor(m) { super(m); this.nother
 export const noReport = (name, shown) => new NotHere(`⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${name}" report (the client settings hide it) - nothing to check here. It shows: ${(shown || []).join(", ") || "none"}`);
 import { wsleep } from "./wtimer.js";
 import { TS_BLOCKS, tsNames, isTs } from "./tradeshow-steps.js";
+import { BUG_BLOCKS, bugNames, isBug } from "./bug-steps.js";
 const sleep = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const APP_VERSION_API = 809023;
 // QArt server calls from the dashboard go to this tab's portal: /api = debug, /qa/api = QA (vercel.json)
@@ -818,7 +819,7 @@ export const BLOCKS = {
   rtb_portal: { label: "Portal: NSM wise RTB Dump has this retailer's RTB lines", params: {} },
 };
 
-Object.assign(BLOCKS, TS_BLOCKS);   // tradeshow situations (Real app only)
+Object.assign(BLOCKS, TS_BLOCKS, BUG_BLOCKS);   // tradeshow situations and checks of known bugs (Real app only)
 
 // Clean up a step list (from the builder or from Gemini): known blocks only, numbers kept in range.
 export function normalizeSteps(steps) {
@@ -885,7 +886,7 @@ export function blockSteps(b) {
       const does = [b.change ? `${b.change > 9000 ? "every option" : pl(b.change, "option")} to ${b.qty} pcs` : "", b.zero ? `${pl(b.zero, "option")} to 0` : "", b.add ? `${pl(b.add, "new option")}` : ""].filter(Boolean).join(", ");
       return [`Portal: Order Module ${b.format.toLowerCase()} - download, type ${does || "nothing"}, upload${/^row/i.test(b.format) ? " only these rows" : ""}`];
     }
-    default: return isTs(b.type) ? tsNames(b) : [BLOCKS[b.type]?.label || b.type];
+    default: return isBug(b.type) ? bugNames(b) : isTs(b.type) ? tsNames(b) : [BLOCKS[b.type]?.label || b.type];
   }
 }
 export const stepNames = (steps) => normalizeSteps(steps).flatMap(blockSteps);

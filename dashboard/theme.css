@@ -178,11 +178,11 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .sites a:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(239,65,54,.14); }
 @media (max-width: 760px) { .topbar { flex-wrap: wrap; } .sites { order: 5; margin-left: 0; width: 100%; } .sites a { flex: 1; text-align: center; padding: 7px 8px; } }
 
-/* ================= the tests: three boxes, each opens its own list ================= */
+/* ================= the tests: four boxes, each opens its own list ================= */
 .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 14px; }
 .head h1, .head .lead { margin: 0; max-width: none; }
 .tpick { position: relative; }
-.tboxes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tboxes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .tbox { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; color: var(--muted); background: var(--card);
   border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
 .tbox > i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--card2); }
@@ -218,6 +218,8 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .tl-p i { flex: none; width: 17px; font-style: normal; text-align: right; color: var(--muted); }
 .tl-p span { flex: 1; min-width: 0; }
 .tl-p em { flex: none; padding: 0 5px; border: 1px solid var(--line-h); border-radius: 5px; font: 600 10.5px/16px var(--sans); color: var(--muted); }
+.tl-p em.there { color: #c5342b; border-color: rgba(239,65,54,.4); background: rgba(239,65,54,.07); }
+.tl-p em.fixed { color: var(--green); border-color: currentColor; }
 .tl-run { position: absolute; top: 0; right: 0; bottom: 0; width: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--hover); color: var(--green); opacity: 0; }
 .tl-run svg { width: 12px; height: 12px; }
 .tl-r:hover .tl-run, .tl-run:focus-visible { opacity: 1; }

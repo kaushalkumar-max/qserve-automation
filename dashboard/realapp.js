@@ -7,6 +7,8 @@ import { StepFailed, normalizeSteps, blockSteps, retailerName, catalogueFor, bra
 import { wsleep } from "./wtimer.js";
 import { tradeshow } from "./tradeshow.js";
 import { TS_BLOCKS, isTs } from "./tradeshow-steps.js";
+import { bugCheck } from "./bugs.js";
+import { isBug } from "./bug-steps.js";
 import { readExport, dashboardExcel, compare, compareGrades, listDiff, total, lineCount, toBase64, XLSX_TYPE } from "./cart-export.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const sleep = sleep0;
@@ -911,11 +913,14 @@ export function realDriver(frame) {
 
 // the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
 export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
-  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check", ...Object.keys(TS_BLOCKS)]);
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check", ...Object.keys(TS_BLOCKS), "bug"]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
   if (!steps.length) throw new StepFailed("this test case has no steps");
+  // checks of known bugs: each brings its own steps, its own retailer and its own phone (bugs.js)
+  const bugs = steps.filter((x) => isBug(x.type));
+  if (bugs.length) { const C = bugCheck({ d, frame: env.frame, facts, live: env.portalLive, say: (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } } }); for (const b of bugs) await C.run(b.id, step); return; }
   // a step that needs the app open, with no Log in before it, logs in inside its own row (rows stay aligned)
   const runStep = step;
   step = (n, fn) => runStep(n, async () => {
