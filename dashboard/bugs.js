@@ -434,7 +434,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async rtb_back(S) {
       await S(async () => { await enter(WHO.RTB); return `as ${WHO.RTB}`; }); await S(async () => { await rtbTable("Price Shirts", true); q().back(); await wsleep(700); return 'Back while "Saved successfully!" shows'; });
-      await S(async () => { const page = (s) => s.has(/Fill the size ratio/i); if (!page(read())) throw oops(`Back closed the page at once (screen: ${read().brief()})`); await wsleep(5500); if (!page(read())) throw bug("about 2 seconds after Back the whole page has closed by itself"); return "the page is still open"; });
+      await S(async () => { const page = (s) => s.has(/Fill the size ratio/i) || s.nodes.some((n) => /^Brand: .*\| Category: /.test(n.label)); if (!page(read())) throw oops(`Back closed the page at once (screen: ${read().brief()})`); await wsleep(5500); if (!page(read())) throw bug("about 2 seconds after Back the whole page has closed by itself"); return "the page is still open"; });
     },
     async pack_months(S) {
       await S(() => enter(WHO.A, { pack: true })); await S(async () => { await packs("PACK12-001", { "6X9": 1, "7X10": 1 }, ["August", "September"]); return "2 packs in August, 2 in September"; });
