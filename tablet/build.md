@@ -16,8 +16,11 @@
   - camera: 2 place(s)
   - records kept on the tablet can be counted: yes
   - own app: com.qart.qserve.test (2 place(s) in Gradle, 2 in the Firebase settings)
+  - plugins built for Android SDK 36
   - Android part: MainActivity, RestartActivity
-- packages exit: 0 · build exit: 1
-- page: 
-- run: 51653876816 · commit 60a2ab5ec46dedcfc8f89238b609d3be2dbd4010
+- packages exit: 0 · build exit: 0
+- page: https://qserve-test-manager-efvdufu6g-kaushalkumar-max.vercel.app
+- run: 51655390236 · commit 112091d30dcc5a52dad8557a374e1021f663835b
+- QServe-Test.apk: 62 MB
+- emulator.apk: 40 MB
 - errors in the test part:
