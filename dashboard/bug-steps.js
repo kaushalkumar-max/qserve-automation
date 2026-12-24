@@ -33,6 +33,8 @@ export const BUGS = [
     IN, "Book HTPLAIN-001: 5 pcs in October, 10 in November", "Offer Month report > October > bin", "November still has its 10 pcs"),
   B("remark_books", 0, "Remark \"Ok\" books without \"Add to cart\"", "Sizes typed, a remark written, Ok, then Back: the option is in the cart although \"Add to cart\" was never pressed. It also gets past the minimum quantity.",
     IN, "HTPLAIN-001: type S 3 and October 1, write a remark, Ok, Back", "The cart is empty"),
+  B("typed_shown", 0, "Typed but not saved: the product's page shows the new number", "A booked option is opened, another number is typed, then Back without \"Update\". The product's page shows the new number as if it was booked, the cart still has the old one.",
+    IN, "Book HTPLAIN-001: S 1", "Open it again, type S 3, phone Back", "The product's page shows 1 pc like the cart"),
   B("remark_stays", 0, "A deleted option keeps its old remark", "An option with a remark is deleted and opened again: the old remark is still there and is sent with the new booking.",
     IN, "Book HTPLAIN-001 with the remark \"old remark\"", "Delete it in the cart", "Open it again: the remark is empty"),
   B("multi_no", 0, "Several options at once: \"No\" ends in an endless spinner", "Hold an option, tick another one, type sizes, leave the sets at 0, Add to cart. The app asks, \"No\" leaves a spinner that never ends, the typed sizes are gone.",
@@ -102,6 +104,8 @@ export const BUGS = [
     `Log in as ${A} (Target report at Brand, ${PHONE.slice(1)}`, "Hunt Test has the target 15 (Core Shirts 10 + Must Buy Tees 5)"),
   B("core_detail", 3, "Reports leave core products out, their detail pages do not", "Brand report: 1 option, 3 pcs. The page behind the row lists 2 options, with the core product.",
     IN, "Book HTCORE-001 (2 pcs, core) and HTPLAIN-001 (3 pcs), both Core Shirts", "Brand report and the page behind Core Shirts have the same options"),
+  B("months_order", 3, "Offer Month report: months in the order of booking", "The months stand in the order in which they were booked, not in the order of the season: November, October, September.",
+    IN, "Book HTPLAIN-001 in November, then HTPLAIN-002 in October", "Offer Month report: October stands before November"),
   B("page2", 3, "Deleting the last row of page 2 leaves an empty page", "The table stays on \"11–10 of 10\" with empty rows, as if everything were gone.",
     `Log in as ${PAGE} (11 options of Page Tees)`, "Brand report > Page Tees > page 2 > bin", "The table goes back to page 1"),
   // ---------- search, filter, core products ----------

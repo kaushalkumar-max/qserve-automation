@@ -329,6 +329,11 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(() => enter(WHO.A)); await S(async () => { await open(P1); await type({ S: 3 }); await months(ONE); await remark("please send early"); await d.goBack(); await rest(900); await d.toTabs(); return 'Remark "Ok", then the phone\'s Back; "Add to cart" was not pressed'; });
       await S(async () => { const n = await inCart(P1); if (n) throw bug(`${P1} is in the cart with ${n} pcs although "Add to cart" was never pressed: the remark's "Ok" books it`); return "the cart is empty"; });
     },
+    async typed_shown(S) {
+      let page = 0, cart = 0; await S(() => enter(WHO.A)); await S(async () => `${await book(P1, { S: 1 }, ONE)} pc`);
+      await S(async () => { await open(P1); await type({ S: 3 }); q().back(); await until((s) => !d.sheetOf(s) && s.has(/Options? \(Tap to book\)/i), 8000, "the product's page"); await rest(1200); const m = texts().match(new RegExp(P1 + " \\| ?[^|]*1,?999[^|]*\\| (\\d+) \\|")); page = m ? +m[1] : 0; if (!page) throw oops(`the product's page shows no pieces for ${P1} (${short(texts(), 120)})`); return `the page shows ${page}`; });
+      await S(async () => { cart = await inCart(P1); if (page !== cart) throw bug(`the product's page shows ${page} pcs for ${P1}, the cart has ${cart}: the change was never saved`); return `${cart} pc`; });
+    },
     async remark_stays(S) {
       await S(() => enter(WHO.A)); await S(async () => { await open(P1); await type({ S: 3 }); await months(ONE); await remark("old remark"); if (sheet()) await add(); return "3 pcs, remark \"old remark\""; });
       await S(async () => { const r = await d.removeOptions(0); return `${r.removed} option deleted, the cart is empty`; });
@@ -512,6 +517,10 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async core_detail(S) {
       await S(() => enter(WHO.A)); await S(async () => { await book("HTCORE-001", { S: 2 }); await book(P1, { S: 3 }); return "2 pcs core, 3 pcs not core"; });
       await S(async () => { await report("Brand Report"); await rest(800); const { options: n, qty } = await groupRow(/./, /Core Shirts/); const c = optRows().map((x) => x.code); await d.toTabs(); if (c.length !== n) throw bug(`the report says ${n} option, ${qty} pcs for Core Shirts, the page behind it lists ${c.length}: ${c.join(", ")}`); return `${n} options on both`; });
+    },
+    async months_order(S) {
+      await S(() => enter(WHO.A)); await S(async () => { await book(P1, { S: 1 }, { November: 1 }); await book(P2, { S: 1 }, ONE); return "November first, then October"; });
+      await S(async () => { await report("OfferMonth Report"); const g = (await d.reportGroups()).map((x) => (x.name.match(/October|November/i) || [""])[0]).filter(Boolean); await d.toTabs(); if (g.length < 2) throw oops(`the report shows ${g.length} months`); if (g[0] !== "October") throw bug(`the report shows ${g.join(", ")}`); return g.join(", "); });
     },
     async page2(S) {
       await S(() => enter(WHO.PAGE)); const range = () => read().text(/^\d+[–-]\d+ of \d+$/)?.label || "";
