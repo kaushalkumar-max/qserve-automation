@@ -26,7 +26,7 @@ export const SHOWS = [
   // ---------- Prefill Ratio ----------
   W(38, "prefill_search", "Shirts, trousers, shirts again", "Prefill Ratio fills in the last pieces of the same category. It must not mix up categories or brands, also when the next option has other sizes.",
     ONE, `Shirt 1: nothing is filled in. Book ${RATIO}`, `Trousers 1: nothing is filled in. Book ${LEGS}`, `Shirt 2 with other sizes: ${RATIO} are filled in. S becomes 5`, `Trousers 2: ${LEGS} are filled in`, "Shirt 3: S 5, M 2, L 3, XL 2 are filled in", "A top for women with the same size names: nothing is filled in", OUT, PORTAL),
-  W(39, "prefill_scan", "The same with the scan button", "The same, every option opened with the scan button in the middle.",
+  W(39, "prefill_scan", "Shirts, trousers, shirts by scan", "The same as test 38, every option opened with the scan button in the middle.",
     ONE, `Scan shirt 1: nothing is filled in. Book ${RATIO}`, `Scan trousers 1: nothing is filled in. Book ${LEGS}`, `Scan shirt 2 with other sizes: ${RATIO} are filled in. S becomes 5`, `Scan trousers 2: ${LEGS} are filled in`, "Scan shirt 3: S 5, M 2, L 3, XL 2 are filled in", "Scan a top for women with the same size names: nothing is filled in", OUT, PORTAL),
   W(40, "prefill_four", "4 retailers: everyone his own numbers", "With several retailers on the phone everyone must get his own last pieces, for shirts and for trousers.",
     FOUR, "Shirt 1 and trousers 1: everyone books his own sizes", "Shirt 2: everyone gets his own numbers", "Trousers 2: everyone gets his own numbers", `Open retailer 4. ${OUT}`, PORTAL),
