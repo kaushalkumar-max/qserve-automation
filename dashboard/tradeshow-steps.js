@@ -1,4 +1,5 @@
 // The steps of the tradeshow tests: names and choices for the editor (tradeshow.js runs them, on the Real app only).
+import { SHOWS, showOf } from "./show-steps.js";
 const int = (min, max, def, label) => ({ type: "int", min, max, default: def, label });
 const choice = (options, def, label) => ({ type: "choice", options, default: def, label });
 const txt = (label, hint = "") => ({ type: "text", default: "", label, hint });
@@ -25,10 +26,12 @@ export const TS_BLOCKS = {
   ts_otp: { label: "Tradeshow: submit with the OTP page", params: { how: choice(["Wrong number first, then the numeric password", "Internet off on the OTP page"], "Wrong number first, then the numeric password", "how") } },
   ts_pack: { label: "Tradeshow: pack buying - book packs, check the pieces", params: { codes: txt("options (empty = brand Pack Test)", "PACK12-001, PACK12-002"), packs: int(1, 9, 2, "packs per size"), months: int(1, 6, 1, "offer months"), press: int(1, 5, 1, "times Save is pressed while other sizes are empty") } },
   ts_p20: { label: "Tradeshow: P20 product - only its picture opens, Book All books it", params: { style: txt("style name (empty = the first with P20 = True)", "P20 BEDSHEET"), pcs: int(1, 9, 1, "pcs per size"), sets: int(1, 5, 1, "sets") } },
+  ts_play: { label: "Tradeshow: a whole situation (it makes its own retailers)", params: { id: choice(SHOWS.map((x) => x.id), SHOWS[0].id, "situation") } },
   ts_bookall: { label: "Tradeshow: Book All (P20)", params: { brand: { type: "brand", default: "Men", label: "brand" }, products: int(1, 20, 2, "products"), pcs: int(1, 9, 1, "pcs per size"), sets: int(1, 5, 1, "sets") } },
 };
 export function tsNames(b) {
   switch (b.type) {
+    case "ts_play": return showOf(b.id)?.steps || [`Situation ${b.id}`];
     case "ts_login": return [`Log in - ${b.what.toLowerCase().replace(/^app/, "the app")} while ${b.moment === "Logging in" ? "it logs in" : "products are loading"}, then open the app again`];
     case "ts_net": return [{ "Off": "Internet goes off", "On": "Internet is back", "Weak (on and off)": "Weak wifi: internet on and off every few seconds", "Slow": "Slow internet: every answer takes 6 seconds longer", "Wifi without internet": "Wifi stays connected, but there is no internet" }[b.state] || `Internet: ${b.state}`];
     case "ts_reopen": return [`Close the app and open it again${b.net === "As it is" ? "" : ` with internet ${b.net.toLowerCase()}`}: login, catalogue and cart are still there`];

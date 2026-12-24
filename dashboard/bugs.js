@@ -2,7 +2,8 @@
 // screen, with the brand "Hunt Test" of the debug portal. bug-steps.js has the list. The last step of a check says what must be
 // true: it fails while the bug is in the app and passes once it is fixed.
 // Nothing stays behind on the portal: the phone saves nothing by itself here, and where a check needs "Submit" the call is
-// stopped before it leaves the phone, or an order that is already on the portal is sent once more as it is.
+// stopped before it leaves the phone, or an order that is already on the portal is sent once more as it is. Only no. 121 and 123
+// submit, for retailers they have just made.
 import { StepFailed, portalAdmin } from "./sim.js";
 import { phoneEnv } from "./phone-env.js";
 import { bugOf, WHO } from "./bug-steps.js";
@@ -918,6 +919,37 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       const off = (p) => { if (p.Option === P1) for (const k of ["AvailableSizes", "AvailableSizesWithDeactivated", "AvailableAllSizesWithDeactivated"]) if (Array.isArray(p[k])) p[k] = p[k].filter((z) => (z && z.Size ? z.Size : z) !== "M"); };
       await S(() => enter(WHO.ORDER, { config: { ShowSizeDeactivation: false }, product: off }));
       await S(async () => { await open(P1); const z = Object.fromEntries(sheet().boxes.map((b) => [b.label.trim(), +b.value || 0])); await d.toTabs(); if (z.L !== 1 || z.S !== 3 || z.XL !== 4) throw bug(`booked are L 1, S 3, XL 4 (and M 2, switched off), the sheet shows ${list(z)}: the numbers stand under the wrong sizes`); return list(z); });
+    },    // his order must reach the portal, so this one makes its own two retailers and really submits
+    async multi_open(S) {
+      let a, b; const pcsOf = async (c, right) => {                    // asked again until it is right, then the last answer counts
+        let n = null; for (let k = 0; k < 6; k++) { if (k) await wsleep(2500); const l = await live(c).catch(() => null); if (l) n = l.listed ? l.quantity : 0; if (n === right) break; }
+        if (n == null) throw oops("the portal's Live Orders did not answer"); return n;
+      };
+      await S(async () => { [a, b] = [1, 2]; [a, b] = await Promise.all([a, b].map(async (i) => (await portalAdmin("create_retailer", { type: "Booking", name: `Claude Bug Check Open ${i}` })).code)); await enter(a); await second(b); return `${a}, then ${b}`; });
+      await S(async () => {
+        await bookTwo(P1, { [a]: { sizes: { S: 1 }, months: ONE }, [b]: { sizes: { M: 2 }, months: ONE } }); await menu(/^Refresh$/i); await rest(1500); await until((s) => s.nav().length === 5 && !s.busy() && !box(s), 90000, "the home page after Refresh"); await rest(2500);
+        const n = await pcsOf(b, 2); if (n !== 2) throw oops(`Live Orders shows ${n} pcs for ${b} after Refresh, not 2`); return `Live Orders: ${b} has 2 pcs`;
+      });
+      await S(async () => { await bookTwo(P1, { [a]: { sizes: { S: 1 }, months: ONE }, [b]: { sizes: {}, months: {} } }); const n = (await d.retailerCards()).find((x) => x.code === b)?.qty; await d.toTabs(); if (n) throw oops(`${b}'s card still shows ${n} pcs`); return `${b}: 0 pcs on the phone`; });
+      await S(async () => { await d.switchRetailer(a); await d.toTabs(); await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); return `submitted from ${a}`; });
+      await S(async () => { await wsleep(2500); const n = await pcsOf(b, 0); if (n) throw bug(`${b} dropped his ${n} pieces, his cart showed 0, but the portal still has them`); return `${b}: no pieces`; });
+    },
+    async prefill_forgets(S) {
+      const off = (p) => { if (p.Option !== P2) return; p.AvailableSizes = (p.AvailableSizes || []).filter((z) => z !== "M"); p.AvailableSizesWithDeactivated = (p.AvailableSizesWithDeactivated || []).map((z) => ({ ...z, IsDeactevated: z.Size === "M" })); };
+      await S(() => enter(WHO.A, { product: off })); await S(async () => `${await book(P1, { S: 1, M: 2, L: 3, XL: 4 })} pcs`);
+      await S(async () => { await open(P2); const z = shown().sizes; if (z.S !== 1 || z.L !== 3 || z.XL !== 4 || z.M) throw oops(`${P2} opens with ${list(z) || "nothing"}`); await months(ONE); const t = await add(); if (t) throw oops(`Add to cart says "${short(t, 80)}"`); return list(z); });
+      await S(async () => { await open(P3); const z = shown().sizes; await d.toTabs(); if (z.M !== 2) throw bug(`${P3} opens with ${list(z) || "nothing"}: the M 2 he books in every shirt is gone since the one without M`); return list(z); });
+    },
+    // both phones are this one: what phone 1 keeps (login, products, cart) is put aside while phone 2 is played
+    async older_login(S) {
+      let c, kept; const send = async (n) => { await book(P1, { S: n }); await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await wsleep(1200); };
+      await S(async () => { c = (await portalAdmin("create_retailer", { type: "Booking", name: "Claude Bug Check Two Phones" })).code; await enter(c); kept = structuredClone([E.prefs, E.disk]); return c; });
+      await S(async () => { await enter(c); await send(3); return "3 pcs submitted from phone 2"; });
+      await S(async () => {
+        await E.close(); E.wipe(); for (const [i, m] of [E.prefs, E.disk].entries()) for (const [k, v] of kept[i]) m.set(k, v);
+        await E.open(); await until((s) => s.nav().length === 5 && !box(s), 90000, "phone 1, still logged in"); listen(); await rest(2500); await send(5); return "5 pcs submitted from phone 1";
+      });
+      await S(async () => { let n = null; for (let k = 0; k < 6; k++) { await wsleep(2500); const l = await live(c).catch(() => null); if (l) n = l.listed ? l.quantity : 0; if (n === 5) return "Live Orders 5 pcs"; } if (n == null) throw oops("the portal's Live Orders did not answer"); throw bug(`phone 1 submitted 5 pcs and said "successful", the portal still has the ${n} pcs of phone 2, which logged in later`); });
     },
   };
   // the mode comes with the test case (its step says mode: "..."), see bug-steps.js
@@ -976,7 +1008,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   return {
     has: (id) => !!CHECKS[id],
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
-    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap, swipe, tapTwice, hold },
+    tools: { E, tags, scan, scanMany, scanSheet, scanSave, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap, swipe, tapTwice, hold },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step, more) {
       mode = String(more?.mode || ""); const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);

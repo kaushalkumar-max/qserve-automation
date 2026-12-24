@@ -16,6 +16,25 @@ const TECHNICAL = /null check|exception|is not a subtype|NoSuchMethod|type '|sta
 const SETTING = { otp: "Should Confirm Order with OTP", pack: "Pack_Based_Buying", p20: "Use P20 for RaymondHome" };
 const codesOf = (t) => [...new Set(String(t || "").split(/[\s,]+/).filter(Boolean))];
 
+// a second phone beside the first one; twoPhones(false) takes it away again. Returns its frame
+export function twoPhones(on) {
+  const slot = document.querySelector("#phoneSlot"); if (!slot) return null;
+  let two = document.querySelector("#phoneSlot2");
+  if (!on) { if (two) two.remove(); const w = document.querySelector("#twoPhones"); if (w) { w.replaceWith(slot); } window.dispatchEvent(new Event("resize")); return null; }
+  if (!two) {
+    two = document.createElement("div"); two.className = "phone"; two.id = "phoneSlot2";
+    two.innerHTML = [...slot.children].filter((e) => !/simClip|simGuard|phAlt/.test(e.id)).map((e) => e.outerHTML.replace(/ id="[^"]*"/g, "")).join("") + `<div class="simclip real"><iframe title="QServe app, phone 2"></iframe></div>`;
+    const w = document.createElement("div"); w.id = "twoPhones"; w.style.cssText = "display:flex;gap:18px;justify-content:center;align-items:flex-start;padding:2px 6px";
+    slot.replaceWith(w); w.append(slot, two);
+    for (const p of [slot, two]) p.style.setProperty("--pw", "150px");
+    const keep = () => { slot.style.removeProperty("--pw"); }; two.addEventListener("DOMNodeRemoved", keep, { once: true });
+  }
+  window.dispatchEvent(new Event("resize"));
+  const f = two.querySelector("iframe"), clip = two.querySelector(".simclip"), scale = clip.clientWidth / 412;
+  f.style.cssText = `width:412px;height:${Math.round(clip.clientHeight / scale)}px;transform:scale(${scale});left:0;top:0`;
+  return f;
+}
+
 export function tradeshow(o) {
   const { st, who, facts, say, live, doLogin, setDriver, sentAll } = o;
   const phones = { 1: { id: 1, frame: o.frame, env: null, d: o.d, st: null } }; let cur = phones[1];
@@ -78,24 +97,6 @@ export function tradeshow(o) {
   const keepSent = async () => { const rows = await D().cartOptionQtys(); T.sent = [...(T.sent || []), { phone: cur.id, items: Object.fromEntries(rows.map((r) => [r.code, r.qty])) }]; await D().toTabs(); };
   T.after = (b) => { if (/^(book|book_mix|remove|cart_edit|empty_cart|multi_book|multi_mix)$/.test(b.type)) moved("the last booking"); };
 
-  // ---------- two phones side by side ----------
-  function twoPhones(on) {
-    const slot = document.querySelector("#phoneSlot"); if (!slot) return null;
-    let two = document.querySelector("#phoneSlot2");
-    if (!on) { if (two) two.remove(); const w = document.querySelector("#twoPhones"); if (w) { w.replaceWith(slot); } window.dispatchEvent(new Event("resize")); return null; }
-    if (!two) {
-      two = document.createElement("div"); two.className = "phone"; two.id = "phoneSlot2";
-      two.innerHTML = [...slot.children].filter((e) => !/simClip|simGuard|phAlt/.test(e.id)).map((e) => e.outerHTML.replace(/ id="[^"]*"/g, "")).join("") + `<div class="simclip real"><iframe title="QServe app, phone 2"></iframe></div>`;
-      const w = document.createElement("div"); w.id = "twoPhones"; w.style.cssText = "display:flex;gap:18px;justify-content:center;align-items:flex-start;padding:2px 6px";
-      slot.replaceWith(w); w.append(slot, two);
-      for (const p of [slot, two]) p.style.setProperty("--pw", "150px");
-      const keep = () => { slot.style.removeProperty("--pw"); }; two.addEventListener("DOMNodeRemoved", keep, { once: true });
-    }
-    window.dispatchEvent(new Event("resize"));
-    const f = two.querySelector("iframe"), clip = two.querySelector(".simclip"), scale = clip.clientWidth / 412;
-    f.style.cssText = `width:412px;height:${Math.round(clip.clientHeight / scale)}px;transform:scale(${scale});left:0;top:0`;
-    return f;
-  }
   // what the test knows about the cart belongs to the phone it is on
   function takeState(p) { cur.st = { ...st }; for (const k of Object.keys(st)) delete st[k]; Object.assign(st, p.st || { expected: 0, options: 0, loggedIn: false, op: false, lastQty: null, submitted: null, tried: {}, walk: {} }); cur = p; setDriver(p.d); }
 
