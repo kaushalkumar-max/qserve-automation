@@ -64,7 +64,8 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   // a finger on the glass (for holding an option); the numbers are the app's own
   async function hold(x, y, ms = 1200) {
-    const w = frame.contentWindow, el = w.document.querySelector("flutter-view"), k = +(/scale\(([\d.]+)\)/.exec(frame.style.transform || "") || [])[1] || 1;
+    const w = frame.contentWindow, el = w.document.querySelector("flutter-view"), t0 = new w.PointerEvent("pointercancel", { pointerId: 99, clientX: 100, clientY: 100 });
+    el.dispatchEvent(t0); const k = t0.offsetX > 0 ? t0.offsetX / 100 : 1;                 // a browser zoom of 120 % moves every made-up touch: measured here
     const ev = (t, down) => el.dispatchEvent(new w.PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x / k, clientY: y / k, buttons: down ? 1 : 0, button: 0, pressure: down ? 0.5 : 0 }));
     ev("pointerdown", true); await wsleep(ms); ev("pointerup", false); await rest(900);
   }
@@ -141,6 +142,14 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     return hit() || null;
   }
   async function row(re, f) { const n = await seek(re, f); if (!n) throw oops(`the report has no row ${String(re).replace(/[/^$\\i]/g, "")} (screen: ${read().brief()})`); await press(n, 2300); }
+  // a row of a report with groups that fold (a month, a brand): the page behind it
+  async function groupRow(group, name) {
+    const l = () => read().lists.filter((x) => !x.grid && x.count > 0).sort((x, y) => y.count - x.count)[0], hit = (r) => name.test(r.cells.join(" "));
+    const g = (await d.reportGroups()).find((x) => group.test(x.name) && x.rows.some(hit)); if (!g) throw oops(`the report has no such row (screen: ${read().brief()})`);
+    const t = () => read().tables((n) => g.item == null || (n.list === l()?.i && n.item === g.item)).find((x) => x.rows.some((r, k) => k && hit(r)));
+    if (!t()) { q().showItem(l().i, g.item); await rest(600); } const r = t()?.rows.find((x, k) => k && hit(x)), b = r && r.btns.slice().sort((x, y) => y.x - x.x)[0]; if (!b) throw oops(`the row of the report cannot be tapped (screen: ${read().brief()})`);
+    await press(b, 2300); return g.rows.find(hit);
+  }
   // the options a report's page lists, with their bins
   const optRows = () => { const s = read(); return s.nodes.filter((n) => n.kind === "button" && n.icon === "delete").map((b) => ({ bin: b, code: (s.nodes.filter((n) => n.kind === "button" && n !== b && /[A-Za-z]{2}.*\d/.test(n.label) && Math.abs(mid(n) - mid(b)) < 20).sort((x, y) => x.x - y.x)[0] || {}).label || "" })); };
   async function bin(code) { const r = await soon(() => optRows().find((x) => x.code === code) || null, 8000); if (!r) throw oops(`${code} has no bin on this page (screen: ${read().brief()})`); await press(r.bin, 1800); return box()?.text || ""; }
@@ -301,7 +310,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async month_bin(S) {
       let asked = ""; await S(() => enter(WHO.A)); await S(async () => { const t = await book(P1, { S: 5 }, TWO); return `${t} pcs: October 5, November 10`; });
-      await S(async () => { await report("OfferMonth Report"); await row(/^October\b/); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); return asked ? `the app asks "${short(asked, 80)}"` : "deleted in October, no question"; });
+      await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /./); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); return asked ? `the app asks "${short(asked, 80)}"` : "deleted in October, no question"; });
       await S(async () => { const n = await inCart(P1); if (n !== 10) throw bug(`the bin in October deleted ${P1} in every month${asked ? "" : ", without a question"}: ${n ? `${n} pcs` : "nothing"} left, November had 10 pcs`); return "10 pcs left (November)"; });
     },
     async remark_books(S) {
@@ -405,7 +414,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       const lim = { config: { Capping_on_Grading: true, RattingPecentageList: ["A", "B", "C", "D", "E", "F"].map((g, i) => ({ Grade: g, Value: i ? 9 : 2, grade: g, value: i ? 9 : 2 })) } };
       await S(async () => { const t = await enter(WHO.RATING, lim); return `${t}, limit 2 for grade A`; });
       const rate = async (c) => { await open(c); const n = sheet().grades.find((x) => x.label === "A"); if (!n) throw oops(`${c} has no grade A`); await press(n, 900); const no = box()?.text || ""; if (no) { await d.dismiss(); await d.toTabs(); return no; } const s = await add(); if (s) throw oops(`${c}: ${short(s, 80)}`); return ""; };
-      await S(async () => { for (const c of [P1, P2]) { const no = await rate(c); if (no) throw oops(`${c}: ${short(no, 80)}`); } await report("Brand Report"); await row(/Core Shirts/); await bin(P2); if (box()) { const y = box().buttons.find((n) => /^(yes|ok)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); return `${P2} deleted in the Brand report, one A is left`; });
+      await S(async () => { for (const c of [P1, P2]) { const no = await rate(c); if (no) throw oops(`${c}: ${short(no, 80)}`); } await report("Brand Report"); await groupRow(/./, /Core Shirts/); await bin(P2); if (box()) { const y = box().buttons.find((n) => /^(yes|ok)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); return `${P2} deleted in the Brand report, one A is left`; });
       await S(async () => { const no = await rate(P3); if (no) throw bug(`one option has grade A, the limit is 2, but the next A says "${short(no, 70)}": the deleted one still counts`); return `${P3} rated A`; });
     },
     async rtb_amount(S) {
@@ -456,11 +465,11 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async core_detail(S) {
       await S(() => enter(WHO.A)); await S(async () => { await book("HTCORE-001", { S: 2 }); await book(P1, { S: 3 }); return "2 pcs core, 3 pcs not core"; });
-      await S(async () => { await report("Brand Report"); await rest(800); const r = cells().find((x) => /Core Shirts/.test(x.cells.join(" "))), n = r ? num(col(r, /^(Options?|PC9)$/i)) : 0, qty = r ? num(col(r, /^(Total )?(Qty|Quantity)$/i)) : 0; await row(/Core Shirts/).catch(async () => { if (r?.btns[0]) await press(r.btns[0], 2300); }); const c = optRows().map((x) => x.code); await d.toTabs(); if (c.length !== n) throw bug(`the report says ${n} option, ${qty} pcs for Core Shirts, the page behind it lists ${c.length}: ${c.join(", ")}`); return `${n} options on both`; });
+      await S(async () => { await report("Brand Report"); await rest(800); const { options: n, qty } = await groupRow(/./, /Core Shirts/); const c = optRows().map((x) => x.code); await d.toTabs(); if (c.length !== n) throw bug(`the report says ${n} option, ${qty} pcs for Core Shirts, the page behind it lists ${c.length}: ${c.join(", ")}`); return `${n} options on both`; });
     },
     async page2(S) {
       await S(() => enter(WHO.PAGE)); const range = () => read().text(/^\d+[–-]\d+ of \d+$/)?.label || "";
-      await S(async () => { await report("Brand Report"); await rest(800); await row(/^Page Tees$/); await until(() => range(), 8000, "the pages of the table"); const nx = read().icon("next"); if (!nx) throw oops(`no next page (${range()})`); await press(nx, 1200); const c = optRows(); if (!c.length) throw oops(`page 2 is empty before deleting (${range()})`); for (const x of c) await bin(x.code); return `deleted ${c.map((x) => x.code).join(", ")} on page 2`; });
+      await S(async () => { await report("Brand Report"); await rest(800); await groupRow(/./, /Page Tees/); await until(() => range(), 8000, "the pages of the table"); const nx = read().icon("next"); if (!nx) throw oops(`no next page (${range()})`); await press(nx, 1200); const c = optRows(); if (!c.length) throw oops(`page 2 is empty before deleting (${range()})`); for (const x of c) await bin(x.code); return `deleted ${c.map((x) => x.code).join(", ")} on page 2`; });
       await S(async () => { await rest(1500); const n = optRows().length, r = range(); await d.toTabs(); if (!n) throw bug(`the table stays on an empty page "${r}", 10 options are still booked`); return `${n} rows, ${r || "one page"}`; });
     },
     // ---------- search, filter, core products ----------
@@ -567,7 +576,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async op_month_bin(S) {
       let asked; await S(() => enter(WHO.OP)); await S(async () => { await opAdd(P1, "October", { S: 2 }); await opAdd(P1, "November", { M: 3 }); return "October S 2, November M 3"; });
-      await S(async () => { await report("OfferMonth Report"); await row(/^October\b/); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); const x = await opShown(P1), n = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (!n.M) throw bug(`the bin in October also deleted the 3 pcs of November${asked ? "" : ", without a question"}`); return `November ${list(n)}`; });
+      await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /./); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); const x = await opShown(P1), n = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (!n.M) throw bug(`the bin in October also deleted the 3 pcs of November${asked ? "" : ", without a question"}`); return `November ${list(n)}`; });
     },
     async op_filter(S) {
       const bad = []; await S(() => enter(WHO.OP)); await S(async () => { const a = await homeSearch(P1 + " "), b = await homeSearch(P1); await d.toTabs(); if (!a.length && b.length) bad.push(`"${P1} " with a space finds nothing`); await d.openBrandById("Hunt Test"); await filterOpen("Category"); const x = (await values()).find((k) => k.name === "Page Tees N"); if (!x) throw oops("the filter has no Page Tees N"); await tick(x); const v = (await values()).filter((k) => k.on).map((k) => k.name); await d.goBack(); await d.toTabs(); if (v.length !== 1) bad.push(`ticking "Page Tees N" also ticks "${v.filter((k) => k !== "Page Tees N").join('", "')}"`); if (bad.length) throw bug(bad.join(" · ")); return "both right"; });
@@ -584,7 +593,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   return {
     has: (id) => !!CHECKS[id],
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
-    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, optRows, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, q, read, press, tap },
+    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, q, read, press, tap },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step) {
       const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
