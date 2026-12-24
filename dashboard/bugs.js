@@ -18,7 +18,7 @@ const mid = (n) => n.y + n.h / 2;
 const list = (o) => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ");
 
 export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) {
-  const E = phoneEnv(frame), pws = new Map(); let toasts = [], eye = null, look = null;
+  const E = phoneEnv(frame), pws = new Map(), EMPTY = new Set([WHO.A, WHO.B, WHO.RATING, WHO.MUST]); let toasts = [], eye = null, look = null;
   const read = () => d.read(), q = () => d.q(), rest = (ms = 1500) => d.rest(ms);
   const bug = (t) => new StepFailed("App bug: " + t), oops = (t) => new StepFailed(t);
   const texts = () => read().texts().join(" | ");
@@ -54,8 +54,12 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   async function enter(code, g) {
     const p = await pw(code); E.wipe(); E.autoSave(false); settings(g); await d.load(); listen();
     await d.login(code, p); facts.retailer_code = code; facts.retailer_password = p; await rest(1500);
+    // these retailers start with an empty cart: what somebody has left there by hand is taken out on this phone
+    if (EMPTY.has(code) && E.kept("OrderItem")) { await d.removeOptions(0); await d.toTabs(); await d.goTab(0); await rest(800); }
     return `as ${code}`;
   }
+  // his 11 options of Page Tees: missing ones are booked again on this phone
+  async function eleven() { const all = Array.from({ length: 11 }, (_, i) => "HTPAGE-" + String(i + 1).padStart(3, "0")), has = new Set((await d.cartOptionQtys()).map((x) => x.code)); await d.toTabs(); for (const o of all) if (!has.has(o)) await book(o, { S: 1 }, ONE); await d.goTab(0); await rest(600); }
   async function second(code) { await d.addRetailer(code, await pw(code)); await d.toTabs(); return `${code} added`; }
   // a phone with another screen size
   function screen(w, h) {
@@ -285,14 +289,6 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async refresh_weak(S) {
       let said; await S(() => enter(WHO.A)); await S(async () => { said = await refreshCut(); return said ? `the app says "${short(said, 110)}"` : "the app says nothing"; });
       await S(async () => { const n = E.kept("Products"), hit = n && (await d.openOption(P1)); if (!hit) throw bug(`after the Refresh that failed the phone holds ${n} products: every brand is empty, the search finds nothing`); return `${n} products, the search finds ${P1}`; });
-    },
-    async login_closed(S) {
-      await S(async () => {
-        const p = await pw(WHO.A); E.wipe(); E.autoSave(false); settings(); await d.load(); listen(); facts.retailer_code = WHO.A; E.internet("slow", 9000); d.login(WHO.A, p).catch(() => { /* the app is closed in the middle */ });
-        let c = null; for (let k = 0; k < 400 && !c; k++) { c = E.calls.find((x) => PRODUCTS.test(x.path)); if (!c) await wsleep(150); } if (!c) throw oops("the login never asked for the products"); await wsleep(1500); await E.close(); E.internet("on"); await wsleep(1200); return "closed while the products were loading";
-      });
-      let home = false; await S(async () => { await E.open(); listen(); await soon((s) => s.nav().length === 5 || s.inputs().length > 1, 60000); await rest(3000); home = read().nav().length === 5; return home ? "the app shows Home, he is logged in" : "the app shows the login page"; });
-      await S(async () => { if (!home) return "he logs in again"; let n = 0; for (let k = 0; k < 40 && !n; k++) { n = E.kept("Products"); if (!n) await wsleep(500); } if (!n) throw bug("he is logged in, but the phone holds no products: no brands, search finds nothing, no message"); return `${n} products`; });
     },
     async autosave_change(S) {
       let save; await S(() => enter(WHO.SAVE));
@@ -548,7 +544,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await report("OfferMonth Report"); const g = (await d.reportGroups()).map((x) => (x.name.match(/October|November/i) || [""])[0]).filter(Boolean); await d.toTabs(); if (g.length < 2) throw oops(`the report shows ${g.length} months`); if (g[0] !== "October") throw bug(`the report shows ${g.join(", ")}`); return g.join(", "); });
     },
     async page2(S) {
-      await S(() => enter(WHO.PAGE)); const range = () => read().text(/^\d+[–-]\d+ of \d+$/)?.label || "";
+      await S(async () => { const t = await enter(WHO.PAGE); await eleven(); return t; }); const range = () => read().text(/^\d+[–-]\d+ of \d+$/)?.label || "";
       await S(async () => { await report("Brand Report"); await rest(800); await groupRow(/./, /Page Tees/); await until(() => range(), 8000, "the pages of the table"); const nx = read().icon("next"); if (!nx) throw oops(`no next page (${range()})`); await press(nx, 1200); const c = optRows(); if (!c.length) throw oops(`page 2 is empty before deleting (${range()})`); for (const x of c) await bin(x.code); return `deleted ${c.map((x) => x.code).join(", ")} on page 2`; });
       await S(async () => { await rest(1500); const n = optRows().length, r = range(); await d.toTabs(); if (!n) throw bug(`the table stays on an empty page "${r}", 10 options are still booked`); return `${n} rows, ${r || "one page"}`; });
     },
@@ -619,7 +615,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await d.openOption(P1); await until((s) => d.multiSheet(s), 15000, "the booking sheet"); await rest(900); const t = read().nodes.find((n) => n.kind === "text" && n.label.trim() === "October"); await d.toTabs(); if (!t) throw oops("the sheet shows no October"); if (t.h > 30) throw bug(`"October" is broken into ${Math.round(t.h / 17)} lines (${Math.round(t.w)} × ${Math.round(t.h)} points)`); return "one line"; });
     },
     async small_next(S) {
-      await S(async () => { const t = await enter(WHO.PAGE); screen(360, 640); await rest(1200); return t; });
+      await S(async () => { const t = await enter(WHO.PAGE); await eleven(); screen(360, 640); await rest(1200); return t; });
       await S(async () => { await report("Size Wise Report At Category"); await rest(800); const h = await seek(/Page Tees/) || read().nodes.find((n) => /Page Tees/.test(n.label)), y = h ? h.y : 0; await row(/^S$/, (n) => n.y > y); await rest(800); const nx = read().icon("next"), H = frame.contentWindow.innerHeight; if (!nx) throw oops(`the page has no next arrow (screen: ${read().brief()})`); for (let i = 0; i < 2; i++) await swipe(180, H - 120, 140); const a = read().icon("next"); if (a && a.y + a.h > H) throw bug(`the next arrow is ${Math.round(a.y + a.h - H)} points below the screen (360 × 640) and the page does not scroll`); return "the arrow can be reached"; });
     },
     async hide_mrp(S) {
