@@ -894,6 +894,7 @@ class _QLine {
       m['t'] = _qToasts.toList();
       _qToasts.clear();
     }
+    if (_flag('tags')) m['tg'] = _qTags.length;
     if (WidgetsBinding.instance.lifecycleState != null && WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) m['bg'] = 1;
     return m;
   }
@@ -952,7 +953,7 @@ class _QLine {
     final Object? cmds = p['c'];
     if (cmds is! List || cmds.isEmpty) return;
     if (k != _qOwner) {
-      if (qtestDriven && _qOwner.isNotEmpty && p['take'] != 1) {
+      if (qtestDriven && _qOwner.isNotEmpty && _qOwner.split('.').first != k.split('.').first && p['take'] != 1) {
         _raw(<String, Object?>{'f': 't', 'k': k, 'busy': 1});
         return;
       }

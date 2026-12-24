@@ -121,7 +121,7 @@ cut = core.index("void qtestInstall() {")
 core = core[:cut]
 core = re.sub(r"(?m)^import 'dart:js_interop[^\n]*\n", "", core)
 core = re.sub(r"(?m)^import 'package:flutter/foundation\.dart';\n", "", core)
-core = core.replace("import 'dart:convert';\n", "import 'dart:async';\nimport 'dart:convert';\nimport 'dart:io';\nimport 'dart:math';\nimport 'dart:ui' as ui;\n\n"
+core = core.replace("import 'dart:convert';\n", "import 'dart:async';\nimport 'dart:convert';\nimport 'dart:io';\nimport 'dart:math';\nimport 'dart:typed_data';\nimport 'dart:ui' as ui;\n\n"
     "import 'package:barcode_scan2/barcode_scan2.dart';\nimport 'package:firebase_crashlytics/firebase_crashlytics.dart';\nimport 'package:flutter/foundation.dart';\nimport 'package:flutter/gestures.dart';\n", 1)
 core = core.replace("import 'package:flutter/services.dart';\n", "import 'package:flutter/services.dart';\nimport 'package:shared_preferences/shared_preferences.dart';\n", 1)
 n0 = core.count("if (w is Offstage && w.offstage) return;")
@@ -408,7 +408,8 @@ for f in glob.glob(os.path.join(a, "app", "**", "google-services.json"), recursi
     json.dump(j, open(f, "w"))
 gp = os.path.join(a, "gradle.properties")
 if os.path.exists(gp):
-    open(gp, "w").write(re.sub(r"(?m)^org\.gradle\.java\.home=.*$", "", read(gp)))
+    s = re.sub(r"(?m)^org\.gradle\.(java\.home|jvmargs)=.*$", "", read(gp))
+    open(gp, "w").write(s.rstrip("\n") + "\norg.gradle.jvmargs=-Xmx9G -XX:MaxMetaspaceSize=2G -XX:+UseParallelGC\norg.gradle.workers.max=3\n")
 report.append(f"own app: {APP_ID} ({n_id} place(s) in Gradle, {n_gs} in the Firebase settings)")
 if not n_id:
     bad.append("application id")
