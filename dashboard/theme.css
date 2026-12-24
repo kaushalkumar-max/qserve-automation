@@ -218,8 +218,24 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .tl-p i { flex: none; width: 17px; font-style: normal; text-align: right; color: var(--muted); }
 .tl-p span { flex: 1; min-width: 0; }
 .tl-p em { flex: none; padding: 0 5px; border: 1px solid var(--line-h); border-radius: 5px; font: 600 10.5px/16px var(--sans); color: var(--muted); }
+/* the last result of a test: in the list, in the line above it (press to see only those) and in the card of the chosen test */
+.tl-p b { flex: none; width: 11px; margin-right: -3px; font: 700 12px/1 var(--sans); text-align: center; }
+.tl-p b.ok, .tc-l.ok b, .sum.ok i { color: var(--green); }
+.tl-p b.bug, .tc-l.bug b, .sum.bug i { color: #d23a30; }
+.tl-p b.bad, .tc-l.bad b, .sum.bad i { color: #b35c00; }
+.tl-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .tl-p em.there { color: #c5342b; border-color: rgba(239,65,54,.4); background: rgba(239,65,54,.07); }
-.tl-p em.fixed { color: var(--green); border-color: currentColor; }
+.sum { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--text); font: 600 12.5px var(--sans); cursor: pointer; }
+.sum i { font-style: normal; font-weight: 700; }
+.sum:hover { border-color: var(--line-h); }
+.sum.on { border-color: var(--text); background: var(--hover); }
+.sum:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.tc-l { display: flex; gap: 9px; margin: 0 0 14px; padding: 9px 12px; border-radius: 9px; background: var(--hover); font-size: 13px; line-height: 1.5; }
+.tc-l b { flex: none; }
+.tc-l.bug { background: rgba(239,65,54,.06); }
+.tc-l.bad { background: rgba(226,140,20,.1); }
+.pill.newer { border-color: var(--brand); background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; }
+.pill.newer[hidden] { display: none; }
 .tl-run { position: absolute; top: 0; right: 0; bottom: 0; width: 32px; display: grid; place-items: center; border: 0; border-radius: 8px; background: var(--hover); color: var(--green); opacity: 0; }
 .tl-run svg { width: 12px; height: 12px; }
 .tl-r:hover .tl-run, .tl-run:focus-visible { opacity: 1; }

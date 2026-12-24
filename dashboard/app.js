@@ -132,11 +132,22 @@ async function loadRuns() {
     .order("created_at", { ascending: false }).limit(20);
   if (data) S.runs = data.map(settled);
 }
-// App bugs: what the last run of each check said, the bug is still in the app or it is fixed
-async function loadBugs() {
-  const { data } = await sb.from("test_runs").select("test_case_key,passed,message").like("test_case_key", "t_bug_%").not("finished_at", "is", null).order("created_at", { ascending: false }).limit(400);
-  S.bugs = {}; for (const r of data || []) S.bugs[r.test_case_key] ??= r.passed ? "fixed" : /App bug:/.test(r.message || "") ? "there" : "";
+// The last result of every test, one per portal. The database writes it down when a run ends (table test_results): the runs
+// themselves are kept only for the last two.
+async function loadResults() {
+  const { data } = await sb.from("test_results").select("test_case_key,portal,passed,app_bug,message,seconds,run_at"); if (!data) return;
+  S.results = { debug: {}, qa: {} }; for (const r of data) (S.results[r.portal] ||= {})[r.test_case_key] = r;
 }
+// a test that runs on one portal only always shows the result from there
+const lastOf = (c) => S.results?.[isDebugCase(c) ? "debug" : isQaCase(c) || S.portal === "qa" ? "qa" : "debug"]?.[c.key] || null;
+// ok = passed, bug = the app did something wrong, bad = the test did not get through for another reason, none = no result yet
+const stateOf = (c) => { const r = lastOf(c); return !r ? "none" : r.passed ? "ok" : r.app_bug ? "bug" : "bad"; };
+const SIGN = { ok: "✓", bug: "✕", bad: "!", none: "" };
+// "Passed. Last run on Debug, 24 Dec, 10:33 pm (1m 42s)". A result from the time before they were kept has a day only
+const lastWords = (r) => {
+  const day = new Date(r.run_at).toLocaleString("en-GB", { day: "numeric", month: "short", ...(r.seconds == null ? {} : { hour: "numeric", minute: "2-digit", hour12: true }) });
+  return `${(r.passed ? "Passed" : r.message || (r.app_bug ? "App bug: still in the app" : "Failed")).replace(/[.\s]*$/, ".")} Last run on ${r.portal === "qa" ? "QA" : "Debug"}, ${day}${r.seconds == null ? "" : ` (${dur(r.seconds)})`}`;
+};
 async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
   return data ? settled(data) : data;
@@ -151,7 +162,7 @@ async function startMain() {
   // a call that never answers must not leave the page on "Loading": it is asked again, then the reason is shown
   for (let i = 0; i < 3 && !S.cases.length; i++) {
     if (i) app.innerHTML = `<div class="boot">Still loading - trying again…</div>`;
-    await Promise.race([Promise.all([loadCases(), loadQr(), loadRuns()]).catch(() => {}), wsleep(10000)]);
+    await Promise.race([Promise.all([loadCases(), loadQr(), loadRuns(), loadResults().catch(() => {})]).catch(() => {}), wsleep(10000)]);
   }
   if (!S.cases.length) {
     app.innerHTML = `<div class="boot">The test list could not be loaded - the database does not answer. Check the internet connection, then <button class="linkbtn" onclick="location.reload()">load again</button>.</div>`;
@@ -167,6 +178,7 @@ async function startMain() {
       <a href="https://kaushalkumar-max.github.io/LinenClubb2b-Stock/" target="_blank" rel="noopener" title="Opens in a new tab, so a running test goes on">Linenclub stock</a>
     </nav>
     <div class="spacer"></div>
+    <button class="pill newer" id="newer" data-act="reload" hidden title="New tests or changes are ready">New version: reload the page</button>
     <span class="pill" id="runnerPill"></span>
   </header>
   <main class="layout">
@@ -242,27 +254,34 @@ function renderBoxes() {
 // a second press on the box, a press anywhere else or Esc closes its list
 function openBox(id) {
   const box = $("#tlist"); if (!box) return;
-  S.box = id; S.find = ""; renderBoxes(); box.hidden = !id; if (!id) return;
-  const b = BOXES.find((x) => x.id === id), n = allCases().filter((c) => boxOf(c) === b).length;
+  S.box = id; S.find = ""; S.only = ""; renderBoxes(); box.hidden = !id; if (!id) return;
   box.innerHTML = `<div class="tl-h"><input type="search" id="caseFind" placeholder="Find in all ${S.cases.length} tests" autocomplete="off" spellcheck="false" aria-label="Find a test" />
-      <button class="linkbtn" data-act="pick-all" title="To run them one after another. Tests for the other portal are left out.">Select all ${n} ${b.name} tests</button></div>
+      <div class="tl-sum" id="caseSum"></div><button class="linkbtn" data-act="pick-all" title="To run them one after another. Tests for the other portal are left out."></button></div>
     <div class="tl-g" id="caseList"></div>`;
-  box.scrollTop = 0; renderCaseList(); if (id === "bugs") loadBugs().then(renderCaseList).catch(() => {});
+  box.scrollTop = 0; renderCaseList(); loadResults().then(renderCaseList).catch(() => {});
   const find = $("#caseFind"); find.addEventListener("input", () => { S.find = find.value; renderCaseList(); });
   if (matchMedia("(hover: hover)").matches) find.focus({ preventScroll: true });
 }
+// the tests of the open box, all of them or only those with this result
+const inBox = (only, list = S.cases) => list.filter((c) => boxOf(c).id === S.box && (!only || stateOf(c) === only));
 function renderCaseList() {
   const el = $("#caseList"); if (!el || !S.box) return;
   const find = S.find.trim().toLowerCase(), b = BOXES.find((x) => x.id === S.box), groups = new Map();
-  $('#tlist [data-act="pick-all"]').hidden = !!find;
+  // above the list: how many passed, how many show an app bug … A press shows only those, and "Select" takes only those
+  const all = $('#tlist [data-act="pick-all"]'), sum = $("#caseSum"), known = b.id === "bugs"; if (S.only && !inBox(S.only).length) S.only = "";
+  const can = inBox(S.only, allCases()).length, chip = (k, words) => { const n = inBox(k).length; return n ? `<button class="sum ${k}${S.only === k ? " on" : ""}" data-act="only" data-only="${k}" aria-pressed="${S.only === k}" title="${S.only === k ? "Show all tests again" : "Show only these"}">${SIGN[k] ? `<i>${SIGN[k]}</i>` : ""}${n} ${words}</button>` : ""; };
+  all.hidden = !!find || !can; all.textContent = S.only ? `Select these ${can}` : `Select all ${can} ${b.name} tests`; sum.hidden = !!find;
+  sum.innerHTML = chip("bug", known ? "still in the app" : "with an app bug") + chip("bad", "failed") + chip("ok", known ? "fixed" : "passed") + chip("none", "without a saved result");
   if (!find) for (const [t] of b.topics) groups.set(t, []);
   for (const c of S.cases) {
     if (find ? !`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")} ${caseTags(c).join(" ")}`.toLowerCase().includes(find) : boxOf(c) !== b) continue;
+    if (!find && S.only && stateOf(c) !== S.only) continue;
     const g = find ? boxOf(c).name : topicOf(c); groups.has(g) ? groups.get(g).push(c) : groups.set(g, [c]);
   }
   const row = (c) => {
-    const { no, name } = shortName(c, !!find), only = isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "", was = isBugCase(c) && S.bugs?.[c.key];
-    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(c.description || c.name)}">${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${was ? `<em class="${was}" title="${was === "fixed" ? "Its last run passed" : "Its last run found the bug again"}">${was === "fixed" ? "fixed" : "still there"}</em>` : only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
+    // in the box App bugs every test shows a bug and runs on Debug: no need to write it into every line
+    const { no, name } = shortName(c, !!find), r = lastOf(c), st = stateOf(c), own = !find && isBugCase(c), only = own ? "" : isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "";
+    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(`${c.description || c.name}${r ? `\n\n${lastWords(r)}` : ""}`)}"><b class="${st}"${r ? ` role="img" aria-label="${{ ok: "passed", bug: "app bug", bad: "failed" }[st]}"` : ""}>${SIGN[st]}</b>${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${st === "bug" && !own ? `<em class="there">App bug</em>` : ""}${only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
       <button class="tl-run" data-act="run-now" data-key="${esc(c.key)}" title="Run it now" aria-label="Run it now: ${esc(name)}" ${S.local.running ? "disabled" : ""}>${ICON.play}</button></div>`;
   };
   el.innerHTML = [...groups].filter(([, l]) => l.length).map(([t, l]) => `<section><h4>${t}</h4>${l.map(row).join("")}</section>`).join("") || `<div class="muted">No test matches “${esc(S.find.trim())}”.</div>`;
@@ -276,7 +295,7 @@ function renderCards() {
   const list = (x) => `<ol class="tc-steps">${x.map((n) => `<li><span>${esc(n)}</span></li>`).join("")}</ol>`;
   el.innerHTML = !c ? `<div class="muted">No test cases yet.</div>`
     : l.length > 1 ? `<div class="tc-h"><h3>They run one after another</h3></div>${list(l.map((x) => shortName(x, true).name))}`
-    : `<p class="tc-d">${caseTags(c).map((t) => `<span class="tag">${t}</span>`).join("")}${esc(c.description || "")}</p>
+    : `<p class="tc-d">${caseTags(c).map((t) => `<span class="tag">${t}</span>`).join("")}${esc(c.description || "")}</p>${lastOf(c) ? `<p class="tc-l ${stateOf(c)}"><b>${SIGN[stateOf(c)]}</b><span>${esc(lastWords(lastOf(c)))}</span></p>` : ""}
       <div class="tc-h"><h3>${steps.length} step${steps.length === 1 ? "" : "s"}</h3>${c.steps ? `<button class="linkbtn" data-act="edit-case">Edit</button>${ownCase(c) ? `<button class="linkbtn danger" data-act="del-case">Delete</button>` : ""}` : ""}</div>
       ${list(steps)}`;
 }
@@ -851,7 +870,7 @@ async function runOne(c, batch, q, appVersion) {
   S.local.last = { status: passed ? "passed" : "failed", message, duration_seconds: Math.round((Date.now() - t0) / 1000), steps };
   // pass or fail, leave the app on the login screen for the next run (a failed run would leave it on the cart)
   try { await d.load(); fitSim(); } catch { /* the next run loads it anyway */ }
-  await loadRuns(); renderRuns(); await refreshRun(true);
+  await loadRuns(); renderRuns(); await refreshRun(true); await loadResults().catch(() => {}); renderCards();
 }
 
 // The app in the phone takes the keyboard when it starts and whenever a test types in it. The box you are typing in gets
@@ -893,12 +912,14 @@ document.addEventListener("click", async (e) => {
   if (act === "box") return openBox(S.box === t.dataset.box ? null : t.dataset.box);
   if (act === "pick" || act === "pick-all" || act === "run-now") {
     const b = S.box, one = S.cases.find((c) => c.key === t.dataset.key);
-    S.selected = new Set((one ? [one] : allCases().filter((c) => boxOf(c).id === b)).map((c) => c.key));
+    S.selected = new Set((one ? [one] : inBox(S.only, allCases())).map((c) => c.key));
     openBox(null);
     if (act === "run-now" || !fitPortal()) { renderCards(); renderRunbar(); }
     $(`[data-box="${b}"]`)?.focus({ preventScroll: true });
     return act === "run-now" ? runTests([one]) : undefined;
   }
+  if (act === "only") { S.only = S.only === t.dataset.only ? "" : t.dataset.only; renderCaseList(); return $(`#caseSum [data-only="${t.dataset.only}"]`)?.focus({ preventScroll: true }); }
+  if (act === "reload") return S.local.running ? toast("A test is running. Reload when it is done.") : location.reload();
   if (act === "run") return runTests();
   if (act === "bld-close") { S.bld.open = false; return renderBuilder(); }
   if (act === "bld-send") return sendBuilder();
@@ -1139,6 +1160,19 @@ function startTimers() {
   S.timers.push(setInterval(() => { if (active(S.run)) refreshRun(); }, 1000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
+
+// The page does not change while it is open. When something new is put live, it says so: asked when you come back to the tab and
+// every three minutes while you look at it.
+let version = "";
+async function checkVersion() {
+  if (document.hidden) return;
+  try {
+    const r = await fetch("/api/version", { cache: "no-store" }), v = r.ok ? String((await r.json()).v || "") : ""; if (!v) return;
+    if (version && v !== version && $("#newer")?.hidden) { $("#newer").hidden = false; toast("There is a new version of this page. Reload it to see the changes."); }
+    version ||= v;
+  } catch { /* no internet at the moment */ }
+}
+document.addEventListener("visibilitychange", checkVersion); setInterval(checkVersion, 180000); checkVersion();
 
 // ---------------- boot ----------------
 startMain();
