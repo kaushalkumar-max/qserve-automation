@@ -130,10 +130,10 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
     if (!b) throw oops(`${code}'s card has no "Save and Exit"`); await press(b, 1500); const y = box()?.buttons.find((n) => /^(yes|ok|save and exit)$/i.test(n.label)); if (y) await press(y, 1500);
     if (!(await d.soon((x) => !x.busy() && !x.dialog() && !x.nodes.some((n) => n.label.includes(String(code)) && n.w > 250), 45000))) throw oops(`${code} is still on the phone after "Save and Exit"${box() ? ` (the app says "${short(box().text, 80)}")` : ""}`); await d.toTabs();
   }
-  const prefillOn = () => { const v = E.prefs.get("flutter.prefill_ratio"); return v == null || String(v) !== "false"; };
+  const prefillOn = async () => { if (frame.remote) await frame.remote.freshPrefs(); const v = E.prefs.get("flutter.prefill_ratio"); return v == null || String(v) !== "false"; };
   async function prefill(on) {
     await d.toTabs(); await d.openMenu(); await rest(900); const s = read(), t = s.nodes.find((n) => n.kind === "text" && /^Prefill Ratio$/i.test(String(n.label).trim())), b = t && s.nodes.find((n) => n.kind === "button" && !n.label && n.x > t.x + t.w && Math.abs(n.y + n.h / 2 - t.y - t.h / 2) < 14);
-    if (!b) throw oops('the menu has no switch "Prefill Ratio"'); if (prefillOn() !== on) await press(b, 900); await d.toTabs(); if (prefillOn() !== on) throw oops(`the switch "Prefill Ratio" did not go ${on ? "on" : "off"}`);
+    if (!b) throw oops('the menu has no switch "Prefill Ratio"'); if ((await prefillOn()) !== on) await press(b, 900); await d.toTabs(); if ((await prefillOn()) !== on) throw oops(`the switch "Prefill Ratio" did not go ${on ? "on" : "off"}`);
   }
   // his order of yesterday is in the cart, as it was submitted
   async function nextDay(code) {

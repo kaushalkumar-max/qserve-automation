@@ -10,8 +10,32 @@ const path = (u, base) => { try { const x = new URL(String(u), base || location.
 const outside = (u, base) => { const p = path(u, base); if (/supabase\.co$/.test(p.host) || /^(blob|data|about):/i.test(String(u))) return false; return !(p.same && /^\/app(-assets)?(\/|$)/.test(p.path)); };
 const isCall = (p) => /\/api\//i.test(p);
 
+// A client setting for one test. Pack buying, P20 and OTP change the app for every retailer of a portal. A test that needs one gets
+// it on its phone only: it is put into the server's answer to the app's login (Config), the portal's Client Config stays as it is.
+//   P.give.config = { otp: true, pack: true, p20: true }
+//   P.give.answers = [[/GetProductsWithSizes$/i, (json) => { ...change it... }]]   any other answer of the server, for this phone only
+const LOGIN = /\/api\/Login\/Login(_2)?$/i;
+export function giverOf(P) {
+  const more = () => P.give.answers || [];
+  const settings = (j, g) => {
+    const c = j && j.Config; if (!c) return false;
+    if (g.otp != null) { c.ShouldConfirmOrderWithOTP = !!g.otp; if (g.otp && !j.ConfigOTP) j.ConfigOTP = "4826"; }   // a portal without a numeric password gets one
+    if (g.p20 != null) c.UseP20 = !!g.p20;
+    if (g.pack != null) { c.Pack_Based_Buying = !!g.pack; c.AppSummaryOptions = { ...(c.AppSummaryOptions || {}), Pack_Based_Buying: !!g.pack }; }
+    P.given = { ...g }; return true;
+  };
+  return {
+    patterns: () => [...(P.give.config ? [LOGIN] : []), ...more().map(([re]) => re)],
+    giver(p) {
+      const set = P.give.config && LOGIN.test(p), l = more().filter(([re]) => re.test(p)); if (!set && !l.length) return null;
+      return (text) => { const j = JSON.parse(text); let changed = set ? settings(j, P.give.config) : false; for (const [, fn] of l) changed = fn(j) !== false || changed; return changed ? JSON.stringify(j) : text; };
+    },
+  };
+}
+
 export function phoneEnv(frame) {
   if (frame.__qPhone) return frame.__qPhone;
+  if (frame.remote) return (frame.__qPhone = frame.phone());          // a real tablet plays its phone itself (tablet.js)
   const P = phone(frame, false); frame.__qBoot = P.boot;
   return (frame.__qPhone = P);
 }
@@ -19,6 +43,7 @@ export function phoneEnv(frame) {
 // The internet switch beside the phone, for testing by hand: the phone stays as it is (its login, its cart), only its internet
 // goes off and on. arm() is called when no test runs, so what the app is loading at that moment is cut too.
 export function handNet(frame) {
+  if (frame.remote) { const T = frame.remote; let off = false; return { arm() {}, off: () => off, set(on) { off = !on; T.cmd("net", on ? "on" : "off", 0); frame.dispatchEvent(new CustomEvent("qnet", { detail: on ? "on" : "off" })); } }; }
   const P = phone(frame, true), start = (w) => { w.__qHand = true; P.boot(w); };
   const H = {
     arm() {
@@ -37,27 +62,10 @@ function phone(frame, hand) {
     sync: false,                                  // the app's own save every 5 minutes
     clock: 0,                                     // how far the phone's clock is off (ms)
     calls: [], live: new Set(), held: [], rules: [], win: null, weak: null, frame,
-    give: { config: null }, given: {},             // a client setting for this test, see below
+    give: { config: null }, given: {},             // a client setting for this test, see giverOf
   };
 
-  // ---------- a client setting for one test ----------
-  // Pack buying, P20 and OTP change the app for every retailer of a portal. A test that needs one gets it on this phone only:
-  // it is put into the server's answer to the app's login (Config), the portal's Client Config stays as it is.
-  //   give.config = { otp: true, pack: true, p20: true }
-  const GIVE = [
-    [/\/api\/Login\/Login(_2)?$/i, () => P.give.config, (j, g) => {
-      const c = j && j.Config; if (!c) return false;
-      if (g.otp != null) { c.ShouldConfirmOrderWithOTP = !!g.otp; if (g.otp && !j.ConfigOTP) j.ConfigOTP = "4826"; }   // a portal without a numeric password gets one
-      if (g.p20 != null) c.UseP20 = !!g.p20;
-      if (g.pack != null) { c.Pack_Based_Buying = !!g.pack; c.AppSummaryOptions = { ...(c.AppSummaryOptions || {}), Pack_Based_Buying: !!g.pack }; }
-      P.given = { ...g }; return true;
-    }],
-  ];
-  //   give.answers = [[/GetProductsWithSizes$/i, (json) => { ...change it... }]]   any other answer of the server, for this phone only
-  const giver = (url, base) => {
-    const p = path(url, base).path, r = GIVE.find(([re, on]) => re.test(p) && on()), more = (P.give.answers || []).filter(([re]) => re.test(p)); if (!r && !more.length) return null;
-    return (text) => { const j = JSON.parse(text); let changed = !!r && r[2](j, r[1]()); for (const [, fn] of more) changed = fn(j) !== false || changed; return changed ? JSON.stringify(j) : text; };
-  };
+  const giver = (url, base) => giverOf(P).giver(path(url, base).path);
   // the app reads the answer as bytes or as text: both say the same
   function giveTo(win, x, fn) {
     const XP = win.XMLHttpRequest.prototype, raw = Object.getOwnPropertyDescriptor(XP, "response").get; let text = null, bytes = null;
@@ -205,6 +213,10 @@ function phone(frame, hand) {
     await new Promise((ok, bad) => { const t = setTimeout(() => bad(new Error("the app's page did not load")), 90000); frame.onload = () => { clearTimeout(t); ok(); }; frame.src = "/app/?t=" + Date.now(); });
     frame.onload = null;
   };
+  // two phones on one: what a phone keeps (login, products, cart) is put aside while another one is played, and brought back
+  const aside = new Map();
+  P.stash = async (name) => { aside.set(name, structuredClone([P.prefs, P.disk])); };
+  P.unstash = async (name) => { const kept = aside.get(name); await P.close(); P.wipe(); for (const [i, m] of [P.prefs, P.disk].entries()) for (const [k, v] of kept[i]) m.set(k, v); await P.open(); };
   // a phone the app was never opened on
   P.wipe = () => { P.steady(); P.rules.length = 0; P.calls.length = 0; P.prefs.clear(); P.disk.clear(); P.clock = 0; P.sync = false; P.delay = 0; P.give = { config: null }; P.given = {}; };
   // the phone of every other test again

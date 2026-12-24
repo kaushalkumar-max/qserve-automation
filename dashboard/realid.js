@@ -92,7 +92,7 @@ export function idDriver(frame, old) {
 
   // Pace. A busy computer (other tabs, a tab in the background) can hold the app up for seconds: that time never counts
   // towards a limit, and after a press the app must have drawn new frames before its screen is judged.
-  const pause = async (ms) => { const t = performance.now(); await wsleep(ms); return Math.min(performance.now() - t, ms + 90); };   // the time that counts
+  const slow = frame.remote ? 0.5 : 1, pause = async (ms) => { const t = performance.now(); await wsleep(ms); return Math.min(performance.now() - t, ms + 90) * slow; };   // the time that counts
   const drawn = (n = 1, max = 20000) => new Promise((res) => {
     let k = 0, over = false; const end = () => { if (!over) { over = true; res(); } }, w = Win();
     const step = () => { if (++k > n) end(); else if (!over) w.requestAnimationFrame(step); };
@@ -138,7 +138,7 @@ export function idDriver(frame, old) {
   const shows = (s) => s.nodes.length > 0;
   async function goBack() {
     if (!shows(read())) await soon(shows, 20000);
-    const r = q().back(); mark(`BACK -> ${r}`); await drawn(2); await rest(900);
+    const r = await q().back(); mark(`BACK -> ${r}`); await drawn(2); await rest(900);
     if (r === "popped" && !shows(read())) await soon(shows, 20000);
     return r;
   }
@@ -457,7 +457,7 @@ export function idDriver(frame, old) {
     await act((s) => rows(s).find((r) => r.name === name)?.n || null, (s) => !!gridOf(s) || s.has(/No (core )?products found/i), `the ${name} brand`, { tries: 5, wait: 4000 });
     await rest(1200);
     // the app remembers a brand's filter until its own back arrow is pressed: a filter left from before is cleared first
-    if (!keepFilter && filterOn(name)) await filterBy("", null);
+    if (frame.remote) await frame.remote.freshPrefs(); if (!keepFilter && filterOn(name)) await filterBy("", null);
     return { name, total, note };
   }
   const filterOn = (name) => { try { const g = (k) => { const v = Win().sessionStorage.getItem("flutter." + k); return v == null ? null : JSON.parse(v); }; const f = g(name + "_filters"); return g("selected_brand") === name && f && Object.keys(JSON.parse(f)).some((k) => !/^(Brand|isCore)$/i.test(k)); } catch { return false; } };

@@ -16,6 +16,8 @@ async function appWithTags() {
 }
 
 export function tagScanner(frame) {
+  // a tablet answers for its camera itself (tabletport/qtest_tablet.dart)
+  if (frame.remote) { const T = frame.remote; return { async on() { frame.__qPhone.tags = true; }, show(...codes) { T.tags = codes.length; T.cmd("tags", codes); }, left: () => T.tags }; }
   return {
     // before the app is opened; the hook goes with the phone of the check (phoneEnv)
     async on() {

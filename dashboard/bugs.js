@@ -34,6 +34,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   // the app's short messages at the foot of the screen (they are gone after some seconds)
   function listen() {
     try { if (eye) eye.disconnect(); } catch { /* the page is gone */ }
+    if (frame.remote) { toasts = frame.remote.listen(); return; }
     toasts = []; const w = frame.contentWindow;
     eye = new w.MutationObserver((l) => { for (const m of l) for (const n of m.addedNodes) if (n.nodeType === 1) for (const t of [n, ...n.querySelectorAll(".toastify")]) if (t.classList.contains("toastify")) toasts.push(short(t.innerText || t.textContent, 120)); });
     eye.observe(w.document.documentElement, { childList: true, subtree: true });
@@ -59,7 +60,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     const p = await pw(code); E.wipe(); E.autoSave(false); settings(g); if (g?.mode) E.prefs.set("flutter.appType", JSON.stringify(g.mode)); await d.load(); listen();
     await d.login(code, p); facts.retailer_code = code; facts.retailer_password = p; await rest(1500);
     // these retailers start with an empty cart: what somebody has left there by hand is taken out on this phone
-    if (EMPTY.has(code) && E.kept("OrderItem")) { await d.removeOptions(0); await d.toTabs(); await d.goTab(0); await rest(800); }
+    if (EMPTY.has(code) && (await E.kept("OrderItem"))) { await d.removeOptions(0); await d.toTabs(); await d.goTab(0); await rest(800); }
     return `as ${code}`;
   }
   // his 11 options of Page Tees: missing ones are booked again on this phone
@@ -81,11 +82,15 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     el.dispatchEvent(t0); const k = t0.offsetX > 0 ? t0.offsetX / 100 : 1;                 // a browser zoom of 120 % moves every made-up touch: measured here
     return (t, x, y, down) => el.dispatchEvent(new w.PointerEvent(t, { bubbles: true, cancelable: true, composed: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x / k, clientY: y / k, buttons: down ? 1 : 0, button: 0, pressure: down ? 0.5 : 0 }));
   }
-  async function hold(x, y, ms = 1200) { const ev = finger(); ev("pointerdown", x, y, true); await wsleep(ms); ev("pointerup", x, y, false); await rest(900); }
+  async function hold(x, y, ms = 1200) { if (frame.remote) { await frame.remote.touch([[0, "down", x, y], [ms, "up", x, y]]); return rest(900); } const ev = finger(); ev("pointerdown", x, y, true); await wsleep(ms); ev("pointerup", x, y, false); await rest(900); }
   // a real swipe from y0 to y1 (the page moves only if a finger can move it)
-  async function swipe(x, y0, y1, x1 = x) { const ev = finger(); ev("pointerdown", x, y0, true); for (let i = 1; i <= 12; i++) { await wsleep(16); ev("pointermove", x + (x1 - x) * i / 12, y0 + (y1 - y0) * i / 12, true); } await wsleep(60); ev("pointerup", x1, y1, false); await rest(900); }
+  async function swipe(x, y0, y1, x1 = x) {
+    if (frame.remote) { await frame.remote.touch([[0, "down", x, y0], ...Array.from({ length: 12 }, (_, i) => [16, "move", x + (x1 - x) * (i + 1) / 12, y0 + (y1 - y0) * (i + 1) / 12]), [60, "up", x1, y1]]); return rest(900); }
+    const ev = finger(); ev("pointerdown", x, y0, true); for (let i = 1; i <= 12; i++) { await wsleep(16); ev("pointermove", x + (x1 - x) * i / 12, y0 + (y1 - y0) * i / 12, true); } await wsleep(60); ev("pointerup", x1, y1, false); await rest(900); }
   // two real taps on one spot, as fast fingers do it
-  async function tapTwice(n, gap = 150) { const ev = finger(), x = n.x + n.w / 2, y = n.y + n.h / 2; for (let i = 0; i < 2; i++) { ev("pointerdown", x, y, true); await wsleep(45); ev("pointerup", x, y, false); if (!i) await wsleep(gap); } await rest(2000); }
+  async function tapTwice(n, gap = 150) {
+    const x = n.x + n.w / 2, y = n.y + n.h / 2; if (frame.remote) { await frame.remote.touch([[0, "down", x, y], [45, "up", x, y], [gap, "down", x, y], [45, "up", x, y]]); return rest(2000); }
+    const ev = finger(); for (let i = 0; i < 2; i++) { ev("pointerdown", x, y, true); await wsleep(45); ev("pointerup", x, y, false); if (!i) await wsleep(gap); } await rest(2000); }
   async function menu(re) { await d.toTabs(); await d.openMenu(); await tap(re); }
 
   // ---------- one option: search, sizes, months, Add to cart ----------
@@ -297,7 +302,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     // ---------- orders and saving ----------
     async refresh_weak(S) {
       let said; await S(() => enter(WHO.A)); await S(async () => { said = await refreshCut(); return said ? `the app says "${short(said, 110)}"` : "the app says nothing"; });
-      await S(async () => { const n = E.kept("Products"), hit = n && (await d.openOption(P1)); if (!hit) throw bug(`after the Refresh that failed the phone holds ${n} products: every brand is empty, the search finds nothing`); return `${n} products, the search finds ${P1}`; });
+      await S(async () => { const n = await E.kept("Products"), hit = n && (await d.openOption(P1)); if (!hit) throw bug(`after the Refresh that failed the phone holds ${n} products: every brand is empty, the search finds nothing`); return `${n} products, the search finds ${P1}`; });
     },
     async autosave_change(S) {
       let save; await S(() => enter(WHO.SAVE));
@@ -409,7 +414,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       let c; await S(() => enter(WHO.ORDER, { config: { EnableBookingCappingInApp: true } }));
       await S(async () => {
         const no = await sign(); if (no) throw oops(`SAVE: ${short(no, 90)}`); c = E.cut(CONFIRM, "before", ""); q().press(read().btn(/^Submit$/).id); const y = await until((s) => box(s)?.buttons.find((n) => /bypass/i.test(n.label)), 25000, "the capping question"); const text = box().text; await press(y, 1500);
-        await until((s) => s.has(/^Confirm OTP$/) && s.btn(/^Confirm To Save$/i) && s.inputs().length, 45000, "the OTP page"); const p = (() => { try { return String(JSON.parse(E.prefs.get("flutter.configOTP") || '""')); } catch { return ""; } })(); if (!p) throw oops("the portal has no numeric password for the OTP page");
+        await until((s) => s.has(/^Confirm OTP$/) && s.btn(/^Confirm To Save$/i) && s.inputs().length, 45000, "the OTP page"); if (frame.remote) await frame.remote.freshPrefs(); const p = (() => { try { return String(JSON.parse(E.prefs.get("flutter.configOTP") || '""')); } catch { return ""; } })(); if (!p) throw oops("the portal has no numeric password for the OTP page");
         for (let k = 0; k < 20 && read().inputs()[0]?.value !== p; k++) { q().setText(read().inputs()[0].id, p); await wsleep(120); } q().press(read().btn(/^Confirm To Save$/i).id); await until(() => c.hit, 60000, "the order"); return `"${short(text, 70)}" · gone on with the OTP`;
       });
       await S(async () => { let g = null; try { g = JSON.parse(c.hit.sent()).Signature; } catch { /* said below */ } await rest(1500); await away(); if (g == null) throw oops("the order call could not be read"); if (!g) throw bug("the retailer has signed, but the order is sent with an empty signature"); return `signature sent (${g.length} characters)`; });
@@ -644,7 +649,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     // ---------- open portal ----------
     async op_refresh(S) {
       let said; await S(() => enter(WHO.OP)); await S(async () => { said = await refreshCut(); return said ? `the app says "${short(said, 110)}"` : "the app says nothing"; });
-      await S(async () => { const n = E.kept("Products"); if (!n) throw bug("after the Refresh that failed the phone holds no products: the Catalogue tab is empty"); return `${n} products`; });
+      await S(async () => { const n = await E.kept("Products"); if (!n) throw bug("after the Refresh that failed the phone holds no products: the Catalogue tab is empty"); return `${n} products`; });
     },
     async op_minus(S) {
       let r; await S(() => enter(WHO.OP)); await S(async () => { r = await opAdd(P1, "October", { S: 9, M: "-5" }); return `October S 9, M -5: the sheet's Total is ${r.total}${r.said ? `, the app says "${short(r.said, 60)}"` : ""}`; });
@@ -784,7 +789,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async event_password(S) {
       // what the app hands to its statistics tool is taken here, no event leaves the phone
       const ev = []; let p = ""; const fake = (name) => new Proxy(function () {}, { get: (t, k) => (typeof k === "symbol" || k === "then" ? undefined : fake(name + "." + String(k))), apply: (t, me, a) => { if (/\.(track|logEvent|identify)$/.test(name)) ev.push(a[0] || {}); return /createInstance$/.test(name) ? fake("me") : { promise: Promise.resolve({ code: 200 }) }; }, construct: () => fake(name) });
-      await S(async () => { const boot = frame.__qBoot; frame.__qBoot = (w) => { boot(w); w.amplitude = fake("amplitude"); }; p = await pw(WHO.A); const t = await enter(WHO.A); if (!ev.some((e) => /login/i.test(e.event_type || ""))) throw oops("the app hands over no event of the login here, so the check cannot look into it"); return `${t}, ${ev.length} events taken`; });
+      await S(async () => { const boot = frame.__qBoot; frame.__qBoot = (w) => { boot(w); w.amplitude = fake("amplitude"); }; p = await pw(WHO.A); const t = await enter(WHO.A); if (frame.remote) ev.push(...(await frame.remote.events()).filter(([m]) => /track|logEvent|identify/i.test(m)).map(([, a]) => (a && a.event) || a || {})); if (!ev.some((e) => /login/i.test(e.event_type || ""))) throw oops("the app hands over no event of the login here, so the check cannot look into it"); return `${t}, ${ev.length} events taken`; });
       await S(async () => { const bad = ev.filter((e) => Object.entries({ ...(e.event_properties || {}), ...(e.user_properties || {}) }).some(([k, v]) => (/pass|pwd/i.test(k) && v) || (p && String(v) === p))).map((e) => e.event_type || "an event"); if (bad.length) throw bug(`the event ${[...new Set(bad)].map((x) => `"${x}"`).join(" and ")} holds the password`); return "no event holds the password"; });
     },
     async otp_phone(S) {
@@ -942,12 +947,11 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     // both phones are this one: what phone 1 keeps (login, products, cart) is put aside while phone 2 is played
     async older_login(S) {
-      let c, kept; const send = async (n) => { await book(P1, { S: n }); await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await wsleep(1200); };
-      await S(async () => { c = (await portalAdmin("create_retailer", { type: "Booking", name: "Claude Bug Check Two Phones" })).code; await enter(c); kept = structuredClone([E.prefs, E.disk]); return c; });
+      let c; const send = async (n) => { await book(P1, { S: n }); await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await wsleep(1200); };
+      await S(async () => { c = (await portalAdmin("create_retailer", { type: "Booking", name: "Claude Bug Check Two Phones" })).code; await enter(c); await E.stash("phone 1"); return c; });
       await S(async () => { await enter(c); await send(3); return "3 pcs submitted from phone 2"; });
       await S(async () => {
-        await E.close(); E.wipe(); for (const [i, m] of [E.prefs, E.disk].entries()) for (const [k, v] of kept[i]) m.set(k, v);
-        await E.open(); await until((s) => s.nav().length === 5 && !box(s), 90000, "phone 1, still logged in"); listen(); await rest(2500); await send(5); return "5 pcs submitted from phone 1";
+        await E.unstash("phone 1"); await until((s) => s.nav().length === 5 && !box(s), 90000, "phone 1, still logged in"); listen(); await rest(2500); await send(5); return "5 pcs submitted from phone 1";
       });
       await S(async () => { let n = null; for (let k = 0; k < 6; k++) { await wsleep(2500); const l = await live(c).catch(() => null); if (l) n = l.listed ? l.quantity : 0; if (n === 5) return "Live Orders 5 pcs"; } if (n == null) throw oops("the portal's Live Orders did not answer"); throw bug(`phone 1 submitted 5 pcs and said "successful", the portal still has the ${n} pcs of phone 2, which logged in later`); });
     },

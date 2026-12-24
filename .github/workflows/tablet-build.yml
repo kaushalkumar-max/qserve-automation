@@ -18,7 +18,7 @@ env:
 jobs:
   app:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v4
       - name: Git access to Azure DevOps (read-only token)
@@ -159,3 +159,46 @@ jobs:
           if git fetch -q origin ci-azure; then git checkout -q -B ci-azure FETCH_HEAD; else git checkout -q --orphan ci-azure && git rm -rq --cached . && git clean -fdq; fi
           mkdir -p tablet && cp ../report/build.md ../report/build.enc ../report/build.key.enc tablet/
           git add tablet && git commit -qm "Tablet app $(date -u +%FT%TZ)" && git push -q origin ci-azure
+      # ---- a tablet in the cloud (an emulator with the size of the Lenovo K9), driven by the dashboard like a real one
+      - name: Session wanted
+        id: want
+        if: steps.build.outputs.code == '0'
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          j = json.load(open("tabletport/session.json"))
+          for k in ("minutes", "size", "density", "api"): print(f"{k}={j.get(k, '')}")
+          PY
+          rm -rf work/app/build
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; df -h / | tail -1
+      - name: Tablet in the cloud
+        if: steps.build.outputs.code == '0' && steps.want.outputs.minutes != '0'
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          MINUTES: ${{ steps.want.outputs.minutes }}
+          SIZE: ${{ steps.want.outputs.size }}
+          DENSITY: ${{ steps.want.outputs.density }}
+          RUN_NO: ${{ github.run_number }}
+        with:
+          api-level: ${{ steps.want.outputs.api }}
+          target: google_apis
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6000M
+          force-avd-creation: true
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: bash tabletport/session.sh
+      - name: What the tablet wrote (encrypted)
+        if: always() && steps.build.outputs.code == '0' && steps.want.outputs.minutes != '0'
+        run: |
+          openssl rand -out k.bin 32
+          { grep -aE "FATAL|AndroidRuntime|DEBUG   |tombstone|ANR in|lowmemorykiller|Crashlytics|qserve" logcat.txt | grep -avE "password|passwd" | head -c 700000; } > report/logcat.txt 2>/dev/null || true
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in report/logcat.txt -out report/build.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out report/build.key.enc
+          rm -f k.bin report/logcat.txt logcat.txt
+          cd repo && git fetch -q origin ci-azure && git checkout -q -B ci-azure FETCH_HEAD
+          mkdir -p tablet-session && cp ../report/build.enc ../report/build.key.enc tablet-session/ && echo "run ${{ github.run_number }} · $(date -u +%FT%TZ)" > tablet-session/build.md
+          git add tablet-session && git commit -qm "Tablet session $(date -u +%FT%TZ)" && git push -q origin ci-azure
