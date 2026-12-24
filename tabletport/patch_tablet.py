@@ -413,6 +413,15 @@ if os.path.exists(gp):
 report.append(f"own app: {APP_ID} ({n_id} place(s) in Gradle, {n_gs} in the Firebase settings)")
 if not n_id:
     bad.append("application id")
+# older plugins are built against the same Android version as the app itself (their own is too old for today's libraries)
+bg = os.path.join(a, "build.gradle")
+if os.path.exists(bg):
+    s = read(bg)
+    sdk = (re.search(r"compileSdk(?:Version)?\s*=?\s*(\d+)", read(os.path.join(a, "app", "build.gradle"))) or [None, "36"])[1]
+    new = ("subprojects {\n    afterEvaluate { p ->\n        if (p.name != 'app' && p.hasProperty('android')) { p.android.compileSdkVersion " + sdk + " }\n    }\n}\n\n")
+    m = re.search(r"(?m)^subprojects\s*\{", s)
+    open(bg, "w").write(s[: m.start()] + new + s[m.start():] if m else s + "\n" + new)
+    report.append(f"plugins built for Android SDK {sdk}")
 kt = glob.glob(os.path.join(a, "app", "src", "main", "**", "MainActivity.kt"), recursive=True)
 if len(kt) == 1 and "FlutterActivity()" in read(kt[0]).replace(" ", ""):
     for name in ("MainActivity.kt", "RestartActivity.kt"):
