@@ -8,6 +8,7 @@ import { phoneEnv } from "./phone-env.js";
 import { bugOf, WHO } from "./bug-steps.js";
 import { wsleep } from "./wtimer.js";
 import { tagScanner } from "./tag-scan.js";
+import { inkOf } from "./ink.js";
 
 const P1 = "HTPLAIN-001", P2 = "HTPLAIN-002", P3 = "HTPLAIN-003", ONE = { October: 1 }, TWO = { October: 1, November: 2 };
 const SAVE = /\/Order\/Save$/i, CONFIRM = /\/Order\/ConfirmOrder$/i, PRODUCTS = /\/GetProductsWithSizes(V2)?$/i, CART_BTN = /^(SAVE|CONFIRM ORDER)$/i;
@@ -19,7 +20,7 @@ const mid = (n) => n.y + n.h / 2;
 const list = (o) => Object.entries(o).map(([k, v]) => `${k} ${v}`).join(", ");
 
 export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) {
-  const E = phoneEnv(frame), tags = tagScanner(frame), pws = new Map(), EMPTY = new Set([WHO.A, WHO.B, WHO.RATING, WHO.MUST]); let toasts = [], eye = null, look = null;
+  const E = phoneEnv(frame), tags = tagScanner(frame), ink = inkOf(frame), pws = new Map(), EMPTY = new Set([WHO.A, WHO.B, WHO.RATING, WHO.MUST]); let toasts = [], eye = null, look = null;
   const read = () => d.read(), q = () => d.q(), rest = (ms = 1500) => d.rest(ms);
   const bug = (t) => new StepFailed("App bug: " + t), oops = (t) => new StepFailed(t);
   const texts = () => read().texts().join(" | ");
@@ -49,6 +50,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     }]);
     if (g.product) A.push([PRODUCTS, (j) => { (Array.isArray(j) ? j : j.Products || j.Data || []).forEach(g.product); return true; }]);
     if (g.looks) A.push([/\/GetLooks/i, g.looks]);
+    if (g.see) A.push(...g.see);
     E.give.answers = A;
   }
   const pw = async (code) => { if (!pws.has(code)) pws.set(code, (await portalAdmin("find_retailer", { query: code })).password); return pws.get(code); };
@@ -774,6 +776,135 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await d.toTabs(); await d.goTab(0); await rest(900); tags.show(P1); await tap(/Multiple QR/i); await until((s) => s.btn(/SCAN PRODUCTS/i), 10000, "the page for several tags"); await tap(/SCAN PRODUCTS/i, undefined, 5000); await tickColours(P1); if (count() !== 1) throw oops(`the list has ${count()} options, not 1`); return "1 option"; });
       await S(async () => { tags.show(P2); await tap(/^Rescan$/i); await tickColours(P1, P2, P3); const t = told(); return t ? `the app says "${short(t, 60)}"` : "no message"; });
       await S(async () => { const n = count(); if (n !== 3) throw bug(`three colours were ticked, the list has ${n} option${n === 1 ? "" : "s"}`); return "3 options"; });
+    },
+    // ---------- 24 December, third part ----------
+    async event_password(S) {
+      // what the app hands to Amplitude is taken here, no event leaves the phone
+      const ev = []; let p = ""; const boot = frame.__qBoot, fake = (name) => new Proxy(function () {}, { get: (t, k) => (typeof k === "symbol" || k === "then" ? undefined : fake(name + "." + String(k))), apply: (t, me, a) => { if (/\.(track|logEvent|identify)$/.test(name)) ev.push(a[0] || {}); return /createInstance$/.test(name) ? fake("me") : { promise: Promise.resolve({ code: 200 }) }; }, construct: () => fake(name) });
+      const leaks = () => ev.filter((e) => { const o = { ...(e.event_properties || {}), ...(e.user_properties || {}) }; return Object.entries(o).some(([k, v]) => (/pass|pwd/i.test(k) && v) || (p && String(v) === p)); }).map((e) => e.event_type || "an event"); const bad = [];
+      await S(async () => { await tags.on(); const b1 = frame.__qBoot; frame.__qBoot = (w) => { b1(w); w.amplitude = fake("amplitude"); }; p = await pw(WHO.A); const t = await enter(WHO.A); if (!ev.length) throw oops("the app sends no events here, so the check cannot see them"); bad.push(...leaks()); return `${t}, ${ev.length} events noted`; });
+      await S(async () => {
+        ev.length = 0; E.wipe(); E.autoSave(false); settings(); await d.load(); listen(); await rest(1500); tags.show(JSON.stringify({ LU: location.hostname && "https://debug.qartsolutions.com", RC: WHO.A, PS: p }));
+        const b = read().nodes.filter((n) => n.kind === "button" && n.w > 70 && n.w < 200 && n.h > 70 && n.h < 200).sort((x, y) => x.y - y.y)[0]; if (!b) throw oops(`the first page has no QR code to tap (screen: ${read().brief()})`); await press(b, 3000);
+        if (tags.left()) throw oops("the login QR code was not scanned"); bad.push(...leaks()); return `scanned, ${ev.length} events noted`;
+      });
+      await S(async () => { if (bad.length) throw bug(`the event ${[...new Set(bad)].map((x) => `"${x}"`).join(" and ")} holds the password`); return "no event holds the password"; });
+    },
+    async otp_phone(S) {
+      let numeric = null, otp = null; const digits = (t) => /^\d{3,8}$/.test(String(t ?? "").trim());
+      await S(() => enter(WHO.ORDER, { config: { ShouldConfirmOrderWithOTP: true }, see: [[/\/api\/Login\/Login(_2)?$/i, (j) => { numeric = digits(j.ConfigOTP); return false; }], [/SendConfirmationOTP/i, (j) => { try { otp = digits(frame.contentWindow.atob(String(j.Response ?? j.response ?? ""))); } catch { otp = false; } return false; }]] }));
+      await S(async () => { await d.goTab(4); q().press((await until((s) => s.btn(CART_BTN), 15000, "SAVE")).id); await until((s) => s.has(/^Confirm OTP$/), 45000, "the OTP page"); await soon(() => otp != null, 20000); await away(); if (otp == null) throw oops("the app did not ask the server for an OTP"); return "the page Confirm OTP is open, the server has answered"; });
+      await S(async () => { if (otp || numeric) throw bug(`${[otp && "the OTP", numeric && "the numeric password"].filter(Boolean).join(" and ")} ${otp && numeric ? "are" : "is"} not checked by the server, the Asana task has the details`); return "the server checks them"; });
+    },
+    async signup_mails(S) {
+      let n = null, page = 0; await S(async () => { E.wipe(); E.autoSave(false); settings({ see: [[/GetRegistrationDropdowns/i, (j) => { n = new Set(JSON.stringify(j).match(/[\w.+-]+@[\w-]+\.[\w.]+/g) || []).size; return false; }]] }); await d.load(); listen(); await tap(/sign ?up/i); await until((s) => s.inputs().length > 3, 20000, "the Sign up page"); await soon(() => n != null, 15000); page = 1; return "open"; });
+      await S(async () => { if (n == null) throw oops("the page did not ask the server for its lists"); if (n) throw bug(`${n} entries of the lists hold more than the form needs, the Asana task has the details`); return "names only"; });
+    },
+    async must_limits(S) {
+      const O = "HTMUST-001"; let told1 = "", told2 = "", shows = false, n1 = 0, n2 = 0; const take = async (sizes) => { await open(O); if (/\b(min|max)(imum)?\b/i.test(texts())) shows = true; await type(sizes); await months(ONE); const said = await add(); if (box()) await d.dismiss(); await d.toTabs(); return said; };
+      await S(() => enter(WHO.MUST)); await S(async () => { told1 = await take({ S: 3 }); n1 = await inCart(O).catch(() => 0) || 0; return told1 ? `the app says "${short(told1, 80)}"` : `${n1} pcs in the cart`; });
+      await S(async () => { told2 = await take({ L: 9, M: 9, S: 9, XL: 9 }); n2 = await inCart(O).catch(() => 0) || 0; return told2 ? `the app says "${short(told2, 80)}"` : `${n2} pcs in the cart`; });
+      await S(async () => { const bad = []; if (!told1 && n1 === 3) bad.push("3 pcs (less than 5)"); if (!told2 && n2 === 36) bad.push("36 pcs (more than 20)"); if (bad.length) throw bug(`${bad.join(" and ")} of ${O} ${bad.length > 1 ? "are both" : "are"} taken without a word${shows ? "" : ", the booking sheet shows neither the minimum nor the maximum"}`); return "both are said"; });
+    },
+    async op_min(S) {
+      const O = "HTMIN-001"; let r = null; await S(() => enter(WHO.OP)); await S(async () => { r = await opAdd(O, "October", { L: 1 }); if (box()) await d.dismiss(); return r.said ? `the app says "${short(r.said, 80)}"` : "October L 1, Add to Cart: no message"; });
+      await S(async () => { await d.toTabs(); const n = await inCart(O).catch(() => 0) || 0; if (n && n < 12) throw bug(`the Open Portal takes ${n} pc of ${O}, the minimum is 12`); return n ? `${n} pcs` : "refused"; });
+    },
+    async op_two_months(S) {
+      const O = "HTQPS-001"; let v = 7; await S(() => enter(WHO.OP));
+      await S(async () => {
+        await open(O); const set = async (m, z, n) => { const b = part(m)?.boxes.find((x) => x.label.trim() === z); if (!b) throw oops(`${O} has no ${z} in ${m}`); q().setText(b.id, String(n)); await rest(400); };
+        if (String(part("October")?.boxes.find((x) => x.label.trim() === "S")?.value || "") === "7") v = 8; await set("October", "S", v); await set("November", "M", 3); toasts.length = 0; q().press(part("November").add.id); const said = await hear(1800, /./); if (box()) await d.dismiss(); await rest(1000); return `October S ${v} and November M 3 typed, November's button tapped${said ? `: "${short(said, 60)}"` : ""}`;
+      });
+      await S(async () => { const x = await opShown(O), oct = Object.entries(x).find(([k]) => /October/i.test(k))?.[1] || {}, nov = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (nov.M !== 3) throw oops(`November was not saved either (${list(nov) || "empty"})`); if (oct.S !== v) throw bug(`October's S ${v} is gone (October: ${list(oct) || "empty"}), only November was kept, nothing was said`); return `October: ${list(oct)} · November: ${list(nov)}`; });
+    },
+    async dead_settings(S) {
+      // the settings of the Client Config the app gets with every login. Home, the reports, the cart, the booking sheet and the product's page with all of them off and on
+      const SET = { AllowConfirmationOnlyIfTargetsMet: "Allow Confirmation Only If Targets Met", IsLooksFullBookingMadatory: "Is Looks Full Booking Mandatory", BulkDeletingInApplication: "Bulk Deleting In Application", NeedOffermonthWiseSplitInSummaries: "Need Offermonth Wise Split In Summaries", UsesLikeability: "Uses Likeability" }, APP = { Trending_Summary: "Trending Summary", Budget_Achievement_Report: "Budget Achievement Report" };
+      const all = (o, v) => Object.fromEntries(Object.keys(o).map((k) => [k, v])), snap = () => read().nodes.map((n) => `${n.kind}:${String(n.label || n.icon || "").replace(/\s+/g, " ").trim()}`);
+      const pages = async () => {
+        const o = {}, at = async (name, i) => { await d.goTab(i); await rest(1200); o[name] = snap(); }; await book(P1, { S: 1 }); await d.toTabs(); await at("Home", 0); await at("Reports", 3); await at("the cart", 4);
+        const k = (await d.cartBrands()).flatMap((b) => b.rows).find((r) => /Core Shirts/.test(r.category)); await d.goTab(4); await d.openCategory(k); await rest(900); o["the options of the cart"] = snap(); await d.toTabs(); await open(P1); o["the booking sheet"] = snap(); await d.goBack(); await rest(1200); o["the product's page"] = snap(); await d.toTabs(); return o;
+      };
+      let a, b, sent = false, old = true; await S(async () => { await enter(WHO.A, { config: all(SET, false), app: all(APP, false) }); a = await pages(); return `${Object.keys(a).length} pages looked at`; });
+      await S(async () => {
+        const g = { config: { ...all(SET, true), MinimumAppVersion: 99999999 }, app: all(APP, true), root: { OfferMonthDisplays: [{ OfferMonth: "October", DisplayName: "Oct Week 1", DisplayOrder: 2 }, { OfferMonth: "November", DisplayName: "Nov Week 1", DisplayOrder: 1 }] } };
+        // an app that is too old may be refused at the login: then this setting works, and the others are looked at without it
+        try { await enter(WHO.A, g); } catch (e) { const t = `${box()?.text || ""} ${texts()}`; if (!/update|version/i.test(t)) throw e; old = false; delete g.config.MinimumAppVersion; await enter(WHO.A, g); }
+        b = await pages(); const n = Object.keys(a).filter((k) => a[k].join("|") !== b[k].join("|")); return n.length ? `different: ${n.join(", ")}` : `all ${Object.keys(a).length} pages look the same`; });
+      await S(async () => { const r = await submitStopped(); sent = !!r.sent; await away(); return sent ? "1 pc booked, the target is 10: the order goes out" : `the app says "${short(r.asked || r.said, 80)}"`; });
+      await S(async () => {
+        const has = (page, re) => b[page].some((t) => re.test(t) && !a[page].includes(t)), same = Object.keys(a).every((k) => a[k].join("|") === b[k].join("|")), dead = [];
+        if (sent) dead.push(SET.AllowConfirmationOnlyIfTargetsMet); if (!has("Reports", /trend/i)) dead.push(APP.Trending_Summary); if (!has("Reports", /budget|achieve/i)) dead.push(APP.Budget_Achievement_Report); if (!b["the booking sheet"].some((t) => /Oct Week 1/.test(t))) dead.push("the display names of the offer months");
+        if (same) dead.push(SET.IsLooksFullBookingMadatory, SET.BulkDeletingInApplication, SET.NeedOffermonthWiseSplitInSummaries, SET.UsesLikeability); if (old) dead.push("Minimum App Version (an old app is let in)"); if (dead.length) throw bug(`${dead.length} settings are on and change nothing: ${dead.join(", ")}`); return "the settings change something";
+      });
+    },
+    async sizes_cut(S) {
+      const cut = []; await S(async () => { const t = await enter(WHO.A); screen(393, 851); ink.on(); await rest(1200); return t; });
+      for (const o of ["HTKIDS-001", "HTFREE-001"]) await S(async () => { ink.clear(); await open(o); const z = sheet().boxes.map((b) => b.label.trim()), c = [...new Set(ink.texts.filter((p) => p.cut && z.includes(p.text.trim())).map((p) => p.text.trim()))]; cut.push(...c); await d.toTabs(); return `sizes ${z.join(", ")}${c.length ? ` · cut: ${c.join(", ")}` : " · all can be read"}`; });
+      await S(async () => { if (cut.length) throw bug(`the size ${cut.map((c) => `"${c}"`).join(" and ")} does not fit into its box, its end is only "…"`); return "all names of the sizes can be read"; });
+    },
+    async op_empty_month(S) {
+      const O = "HTQPS-001"; let gone = false, back = {}; await S(async () => { const t = await enter(WHO.OP); await opAdd(O, "October", { S: 2 }); return `${t}, October S 2`; });
+      await S(async () => { await open(O); for (const b of part("October").boxes) if (b.value) { q().setText(b.id, ""); await rest(350); } await rest(800); const a = part("October")?.add; gone = !a || !read().nodes.some((n) => n.id === a.id && n.kind === "button"); if (!gone) { q().press(a.id); await hear(1500); } return gone ? "October is empty, there is no button to save it" : `"${short(a.label, 30)}" is there and was tapped`; });
+      await S(async () => { await away(); await d.toTabs(); back = Object.entries(await opShown(O)).find(([k]) => /October/i.test(k))?.[1] || {}; await d.toTabs(); if (Object.keys(back).length) throw bug(`${gone ? 'the button "Update cart" goes away as soon as the last size is empty' : "the empty month was not saved"}: October still has ${list(back)}`); return "October is empty"; });
+    },
+    async several_month(S) {
+      let month = ""; await S(() => enter(WHO.A)); await S(async () => { await pick(P1, P2); month = (texts().match(/October|November/g) || []).join(", "); await several("S", 2, 1); if (box()) await d.dismiss(); await d.toTabs(); return month ? `the sheet names ${month}` : "the sheet has one − / + without a month, S 2, 1 set, Add to cart"; });
+      await S(async () => { await open(P1); const x = shown(); await d.toTabs(); if (!month) throw bug(`the pieces were put into ${Object.keys(x.months).join(", ") || "no month"}, the sheet never said for which month they are`); return `${words(x)}`; });
+    },
+    async scan_look(S) {
+      const L = "LOOKW1"; let one = ""; await S(async () => { await tags.on(); return enter(WHO.A); });
+      await S(async () => { await scan(L, 5000); const g = box(); one = g ? "" : texts(); const t = g ? g.text : one; if (g) await d.dismiss(); await away(); await d.toTabs(); if (!one || NONE.test(t)) throw oops(`the button in the middle does not know ${L} either ("${short(t, 60)}")`); return `the Look opens: ${short(one, 60)}`; });
+      await S(async () => { const l = await scanMany(L); if (box()) await d.dismiss(); await d.toTabs(); if (l[0]) throw bug(`Scan Multiple QR Code says "${short(l[0].replace(L + ": ", ""), 60)}" to the same code`); return "its options are on the list"; });
+    },
+    async search_marks(S) {
+      const T = "PLAIN-001"; let comma = "", marked = null; await S(async () => { const t = await enter(WHO.A); ink.on(); return t; });
+      await S(async () => { ink.clear(); const l = await homeSearch(T), hit = l.find((x) => x.includes(P1)); if (!hit) throw oops(`searching ${T} does not find ${P1}`); if (/,\s*$/.test(hit)) comma = hit.trim().split(/\s+/).slice(-1)[0]; const p = ink.texts.filter((x) => x.text.toUpperCase() === P1).pop(); marked = p && p.parts.filter((x) => x.t).length > 1 ? p.parts.filter((x) => x.t).map((x) => x.t) : null; await d.toTabs(); return `${P1} is found${marked ? `, marked in two pieces: ${marked.join(" | ")}` : ""}`; });
+      await S(async () => { const bad = []; if (marked && !marked.some((x) => x.toUpperCase() === T)) bad.push(`"${T}" was typed, marked is "${marked[0]}"`); if (comma) bad.push(`the sizes end with a comma ("${comma}")`); if (bad.length) throw bug(bad.join("; ")); return "the typed letters are marked, no comma at the end"; });
+    },
+    async long_names(S) {
+      const N = "Shree Lakshmi Narayan Garments And Textiles Private Limited", bad = [], W = () => frame.contentWindow.innerWidth;
+      await S(async () => { const t = await enter(WHO.A, { root: { RetailerName: N } }); screen(393, 851); await rest(1200); await d.goTab(0); await rest(900); const n = read().nodes.find((x) => x.label.includes("Shree Lakshmi")); if (!n) throw oops("Home does not show the retailer's name"); if (n.x + n.w > W() + 1) bad.push(`Home: the retailer's name needs ${Math.round(n.w)} points, the screen has ${W()}`); return `${t}, name with ${N.length} letters`; });
+      await S(async () => { const l = await homeSearch("HTLONG"), c = (l[0] || "").match(/OP:([^,]+),/)?.[1]; if (!c) throw oops("the search does not find HTLONG"); await book(c, { S: 1 }); await d.toTabs(); await d.goTab(4); await rest(1200); const off = ["Qty", "Amount"].filter((h) => { const n = read().nodes.find((x) => x.kind === "text" && x.label.trim() === h); return n && n.x + n.w > W() + 1; }); if (off.length) bad.push(`cart: the long category name pushes ${off.join(" and ")} off the screen`); return off.length ? `the cart shows no ${off.join(" and no ")}` : "the cart shows all columns"; });
+      await S(async () => { await d.toTabs(); if (bad.length) throw bug(bad.join("; ")); return "everything can be read"; });
+    },
+    async big_text(S) {
+      const bad = [], O = "HTPROMO-001"; await S(async () => { const t = await enter(WHO.A); screen(393, 851); frame.contentWindow.document.documentElement.style.fontSize = "20.8px"; await rest(1500); return `${t}, text size 130 %`; });
+      await S(async () => { await open(O); const s = read(), t = s.nodes.filter((n) => n.kind === "text" && n.label.trim() === O).sort((a, b) => a.y - b.y)[0], b = s.nodes.filter((n) => n.kind === "button" && n.w > 40 && n.w < 64 && n.x > 270).sort((a, z) => a.y - z.y)[0]; if (!t || !b) throw oops("the sheet shows no code or no remark button"); const over = Math.round(t.x + t.w - b.x); if (over > 0 && Math.abs(mid(t) - mid(b)) < b.h) bad.push(`the remark button covers the last ${over} points of "${O}"`); await type({ S: 1 }); await months(ONE); const no = await add(); if (no) throw oops(`Add to cart says "${short(no, 80)}"`); return over > 0 ? `covered: ${over} points` : "the code can be read"; });
+      await S(async () => { await d.toTabs(); await d.goTab(4); await rest(1200); const n = read().nodes.find((x) => x.kind === "text" && x.label.trim() === "Amount"), w = frame.contentWindow.innerWidth; if (!n) throw oops("the cart has no column Amount"); if (n.x + n.w > w + 1) bad.push("the column Amount of the cart is off the screen"); await d.toTabs(); if (bad.length) throw bug(bad.join("; ")); return "all columns are on the screen"; });
+    },
+    async ring_small(S) {
+      await S(async () => { const t = await enter(WHO.A); screen(360, 640); ink.on(); await rest(1200); return t; }); await S(async () => `${await book(P1, { S: 1 })} pc`);
+      await S(async () => {
+        await d.toTabs(); await d.goTab(1); await rest(700); ink.clear(); await d.goTab(0); await rest(2500); const t = ink.find(/^Total Quantity\n/).pop(), r = ink.rings.filter((x) => x.d > 80).pop(); if (!t || !r) throw oops("Home shows no ring with Total Quantity");
+        const hole = (r.d - r.stroke) / 2, up = Math.min(hole, t.h / 2), wide = 2 * Math.sqrt(hole * hole - up * up); if (t.line > wide) throw bug(`"Total Quantity" needs ${Math.round(t.line)} points, inside the ring there are only ${Math.round(wide)} at this height: the words lie on the ring`); return `${Math.round(t.line)} of ${Math.round(wide)} points`;
+      });
+    },
+    async amounts_plain(S) {
+      let t = ""; await S(() => enter(WHO.A)); await S(async () => { const l = await homeSearch("HTLONG"), c = (l[0] || "").match(/OP:([^,]+),/)?.[1]; if (!c) throw oops("the search does not find HTLONG"); return `${await book(c, { S: 9 })} pcs, MRP 1234567`; });
+      await S(async () => { await d.toTabs(); await d.goTab(4); await rest(1200); t = read().nodes.map((n) => n.label).find((x) => /Total Amt/i.test(x)) || ""; await d.toTabs(); if (!t) throw oops("the cart shows no Total Amt"); const plain = /\d{5,}/.test(t), sign = /₹|Rs/i.test(t); if (plain) throw bug(`the cart says "${short(t, 40)}": no commas${sign ? "" : " and no ₹"}`); return t; });
+    },
+    async must_heading(S) {
+      let r = null, both = false; await S(() => enter(WHO.MUST)); await S(async () => { r = await submitStopped(); if (!/must.?buy/i.test(r.asked || "")) { await away(); await d.toTabs(); both = true; for (const c of ["HTMUST-001", "HTMUST-002"]) await book(c, { S: 5 }); r = await submitStopped(); } if (!/must.?buy/i.test(r.asked || "")) { await away(); throw oops("the app does not ask about the must buys, so its page cannot be opened"); } return `${both ? "both must buys booked" : "no must buy booked"}: "${short(r.asked, 70)}"`; });
+      await S(async () => { const b = box()?.buttons.find((n) => /book must/i.test(n.label)); if (!b) throw oops(`the question has no button "Book Must Buys" (${box()?.buttons.map((n) => n.label).join(", ")})`); await press(b, 3000); const s = read(), top = s.nodes.filter((n) => n.kind === "text" && n.y < 100 && n.x > 30).map((n) => n.label.trim()).filter(Boolean), list1 = listed(); await away(); await d.toTabs(); if (!top.some((x) => /[A-Za-z]{3}/.test(x))) throw bug(`the page of the must buys (${list1.join(", ") || "no options"}) has the heading "${top.join(" ")}"`); return `heading "${top.join(" ")}"`; });
+    },
+    async qps_offline(S) {
+      let m = null, again = false; await S(() => enter(WHO.A)); await S(async () => { await d.toTabs(); await d.goTab(3); await rest(900); E.internet("off"); await row(/^QPS Report$/i); await soon((s) => s.nodes.find((n) => n.kind === "text" && /internet|connection|network|failed|wrong/i.test(n.label)) || box(s), 20000); await rest(800); const s = read(); if (box(s)) { const g = box(s); again = g.buttons.some((b) => /again|retry/i.test(b.label)); m = { label: g.text, x: 40 }; await d.dismiss(); } else { m = s.nodes.find((n) => n.kind === "text" && /internet|connection|network|failed|wrong/i.test(n.label)) || null; again = !!s.btn(/again|retry|refresh/i); } return m ? `the app says "${short(m.label, 70)}"` : `no message (screen: ${short(texts(), 60)})`; });
+      await S(async () => { E.internet("on"); await away(); await d.toTabs(); const bad = []; if (!m) bad.push("the page says nothing"); if (m && m.x < 8) bad.push(`the message hangs at the left edge (${Math.round(m.x)} points)`); if (!again) bad.push('there is no "Try again"'); if (bad.length) throw bug(bad.join(", ")); return "in the middle, with a button to try again"; });
+    },
+    async wording(S) {
+      const bad = []; const look1 = (t, re) => { const m = String(t || "").match(re); if (m) bad.push(m[0]); return m; };
+      await S(async () => { const t = await enter(WHO.A); await open("HTONE-001"); await d.goBack(); await rest(1200); const x = read().nodes.map((n) => n.label).find((l) => /Options? \(Tap to book\)/i.test(l)) || ""; look1(x, /^1 Options \(Tap to book\)/); return `${t}: "${short(x, 40)}"`; });
+      await S(async () => { await pick("HTONE-001"); const x = read().text(/Products? Selected/i)?.label || ""; look1(x, /^1 Products Selected/); await away(); return `"${short(x, 40)}"`; });
+      await S(async () => { let said = ""; try { await second(WHO.RATING); } catch (e) { said = `${box()?.text || ""} ${told()} ${e.message}`; } if (box()) await d.dismiss(); await away(); look1(said, /Only Booking retailer type allow [a-z-]+ [a-z-]+/i); return said ? `"${short(said, 90)}"` : "he was added"; });
+      await S(async () => { await tags.on(); await enter(WHO.RATING); await scanMany(P1, P2); await tap(/^(Book Now|Edit)$/i); await rest(900); toasts.length = 0; await tap(/^Add to cart$/i); await rest(900); const t = box()?.text || told(); if (box()) await d.dismiss(); await away(); look1(t, /selet a grade/i); return `"${short(t, 90)}"`; });
+      await S(async () => { if (bad.length) throw bug(`wrong English: ${bad.map((x) => `"${x}"`).join(", ")}`); return "the texts are right"; });
+    },
+    async size_off_moves(S) {
+      const off = (p) => { if (p.Option !== P1) return; p.AvailableSizes = (p.AvailableSizes || []).filter((z) => z !== "M"); p.AvailableSizesWithDeactivated = (p.AvailableSizesWithDeactivated || []).map((z) => ({ ...z, IsDeactevated: z.Size === "M" })); };
+      await S(() => enter(WHO.ORDER, { config: { ShowSizeDeactivation: false }, product: off }));
+      await S(async () => { await open(P1); const z = Object.fromEntries(sheet().boxes.map((b) => [b.label.trim(), +b.value || 0])); await d.toTabs(); if (z.L !== 1 || z.S !== 3 || z.XL !== 4) throw bug(`booked are L 1, S 3, XL 4 (and M 2, switched off), the sheet shows ${list(z)}: the numbers stand under the wrong sizes`); return list(z); });
     },
   };
   // the mode comes with the test case (its step says mode: "..."), see bug-steps.js

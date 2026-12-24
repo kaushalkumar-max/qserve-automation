@@ -13,8 +13,9 @@ export const WHO = {
   OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
-export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning", "Modes for single portals"];
+export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning", "Modes for single portals", "Passwords and private data", "Client Config"];
 const B = (id, topic, name, text, ...steps) => ({ id, topic: BUG_TOPICS[topic], name, text, steps });
+const N = (no, ...b) => ({ ...B(...b), no });               // with its own number: some numbers have only an Asana task (101 source code, 102 portal upload, 111 withdrawn)
 // The app has a mode of its own for some portals (it takes it from the login QR code). Which one a check needs stands in its test case (mode), not here.
 const { A, ORDER, PAGE, C1, MUST, RATING, RTB, OP } = WHO, MODE = `Log in as ${A}, the app in the mode of that portal (this phone only)`, IN = `Log in as ${A}`, TWO = `Log in with two retailers: ${A} and ${WHO.B}`, PHONE = "(this phone only)";
 export const BUGS = [
@@ -221,6 +222,48 @@ export const BUGS = [
     `${IN}, Use P20 is on ${PHONE}`, "HTPLAIN-001 > the product's page > Book All, close the sheet with Back", "A tap on the picture of HTPLAIN-003 does something: its sheet opens or its tick changes"),
   B("nfc_dead", 6, "Scan NFC Code: the button does nothing", "With Enable NFC Home shows a button Scan NFC Code. A tap on it does nothing, there is no message either.",
     `${IN}, Enable NFC is on ${PHONE}`, "Home > Scan NFC Code: the app asks for a tag or says why it cannot"),
+  // ---------- 24 December, third part: the numbers are the ones of the Asana tasks (101, 102 and 111 have no check, see N above) ----------
+  // (these three only say what must be true, the Asana tasks have the details)
+  N(98, "event_password", 10, "Login: the events hold no password", "What the app tells the statistics tool about a login must not hold the password. The Asana task has the details.",
+    `Log in as ${A}, the events are taken on the way`, "Log in by QR code", "No event holds the password"),
+  N(99, "otp_phone", 10, "OTP: checked by the server", "The number that confirms an order must be checked by the server. The Asana task has the details.",
+    `Log in as ${ORDER} (Confirm Order with OTP on, ${PHONE.slice(1)}`, "Cart > SAVE: the page Confirm OTP", "The server checks the number"),
+  N(100, "signup_mails", 10, "Sign-up page: loads only what its form needs", "The page is open to everybody, so its lists may hold only what the form needs. The Asana task has the details.",
+    "Open Sign up", "Its lists hold names only"),
+  N(103, "must_limits", 2, "Must buys: minimum and maximum are not checked", "The file for the must buys has a Minimum Qty and a Maximum Qty (5 and 20 for HTMUST-001). The app neither shows nor checks them.",
+    `Log in as ${MUST}`, "Book HTMUST-001: 3 pcs", "Book HTMUST-001: 36 pcs", "The app says that the must buy has a minimum and a maximum"),
+  N(104, "op_min", 7, "Open Portal: the minimum quantity is not checked", "HTMIN-001 has a minimum of 12 pcs. The venue app refuses less, the Open Portal takes 1 pc.",
+    `Log in as ${OP} (Open Portal)`, "HTMIN-001: October L 1, Add to Cart", "The app refuses less than 12 pcs"),
+  N(105, "op_two_months", 7, "Open Portal: numbers typed in a second month are lost", "Every month has its own button. When numbers are typed in two months, only the month whose button is tapped is kept, nothing says so.",
+    `Log in as ${OP} (Open Portal)`, "HTQPS-001: type October S and November M, tap November's button", "Both months are kept"),
+  N(106, "dead_settings", 11, "Client Config: settings that do nothing in the app", "Some settings of the Client Config are sent to the app with every login, but the app never looks at them. Whoever switches them on thinks that they work.",
+    `Log in as ${A} with the settings off ${PHONE}`, "The same with all of them on", "SAVE, sign, Submit with less than the target (the order is not sent)", "Every setting changes something"),
+  N(107, "sizes_cut", 6, "Size names are cut in the booking sheet", "The boxes for the sizes are too narrow for names of 4 or 5 letters: \"9-10Y\" shows as \"9-1…\", \"FREE\" as \"FR…\".",
+    `${IN} on a phone of 393 × 851`, "HTKIDS-001: its sizes", "HTFREE-001: its size", "Every name can be read in full"),
+  N(108, "op_empty_month", 7, "Open Portal: a month emptied by hand cannot be saved", "All sizes of a booked month are deleted by hand. The button \"Update cart\" disappears, so the change cannot be saved, and the old pieces come back.",
+    `Log in as ${OP} (Open Portal), HTQPS-001: October S 2`, "Open it again and delete the number of every size of October", "October is empty"),
+  N(109, "several_month", 0, "Several options at once: no month is shown", "The sheet for several options has only one minus and plus, without the name of a month. The pieces always go to the first offer month.",
+    IN, "Hold HTPLAIN-001, tick HTPLAIN-002, OK, S 2, 1 set, Add to cart", "The sheet says for which month the pieces are"),
+  N(110, "scan_look", 8, "Scan Multiple QR Code does not know Looks", "The scan button in the middle opens a Look from its QR code. \"Scan Multiple QR Code\" says \"QR Not Found\" to the same code.",
+    IN, "Scan the Look LOOKW1 with the button in the middle", "Scan Multiple QR Code takes the same code"),
+  N(112, "search_marks", 4, "Search: wrong letters are marked, sizes end with a comma", "In the search on Home the typed letters should be marked. Always the first letters of the code are marked instead.",
+    IN, "Home > Search: PLAIN-001", "PLAIN-001 is marked, the sizes do not end with a comma"),
+  N(113, "long_names", 6, "Long names run off the screen", "Long names are not shortened: the retailer's name leaves Home on the right, a long category name pushes Qty and Amount out of the cart.",
+    `${IN} (a long name, ${PHONE.slice(1)} on a phone of 393 × 851`, "Book HTLONG and open the cart", "Everything stands on the screen"),
+  N(114, "big_text", 6, "Large phone text: codes and amounts are covered", "With the phone's text at 130 % the remark button covers the end of every option code, and the column Amount of the cart leaves the screen.",
+    `${IN}, text size 130 %, phone of 393 × 851`, "HTPROMO-001: the whole code can be read", "The cart shows the column Amount"),
+  N(115, "ring_small", 6, "Small phone: \"Total Quantity\" is wider than the ring on Home", "On a phone of 360 points the words in the ring of the Quantity Summary lie over its colour.",
+    `${IN} on a phone of 360 × 640`, "Book HTPLAIN-001: S 1", "Home: \"Total Quantity\" fits into the ring"),
+  N(116, "amounts_plain", 6, "Amounts have no commas and no ₹", "Large amounts are hard to read in the cart: \"Total Amt: 1466775565\".",
+    IN, "Book HTLONG (MRP 1234567): S 9", "The cart shows the amount with commas"),
+  N(117, "must_heading", 2, "Book Must Buys: page without a heading", "The question about missing must buys has the button \"Book Must Buys\". The page behind it has only \" | \" as heading.",
+    `Log in as ${MUST}`, "SAVE, sign, Submit: the question about the must buys", "Book Must Buys: the page has a heading"),
+  N(118, "qps_offline", 3, "QPS report without internet: message at the edge, no \"try again\"", "Without internet the message of the QPS report hangs at the left edge of the screen, and nothing loads the report again.",
+    IN, "Reports > QPS Report without internet", "The message stands in the middle, with a button to try again"),
+  N(119, "wording", 6, "Wrong wording in messages", "Some messages of the app have spelling mistakes or bad English.",
+    `${IN}: the product's page of HTONE-001 (1 option)`, "Hold it, OK: the sheet for several options", `Add Retailers: ${RATING} (a Rating retailer)`, `As ${RATING}: scan two tags, Add to cart without a grade`, "The texts are right"),
+  N(120, "size_off_moves", 0, "Size switched off: pieces stand under the wrong size", "A size is switched off after booking, and \"Show Size Deactivated Products In Reporting (App)\" is off. All numbers behind it move one size, and they are saved like that.",
+    `Log in as ${ORDER} (booked: HTPLAIN-001, L 1, M 2, S 3, XL 4), M is switched off now ${PHONE}`, "HTPLAIN-001: every size still has its own number"),
 ].map((b, i) => ({ no: i + 1, ...b }));
 
 export const bugOf = (id) => BUGS.find((b) => b.id === id) || null;
