@@ -126,6 +126,11 @@ async function loadRuns() {
     .order("created_at", { ascending: false }).limit(20);
   if (data) S.runs = data.map(settled);
 }
+// App bugs: what the last run of each check said, the bug is still in the app or it is fixed
+async function loadBugs() {
+  const { data } = await sb.from("test_runs").select("test_case_key,passed,message").like("test_case_key", "t_bug_%").not("finished_at", "is", null).order("created_at", { ascending: false }).limit(400);
+  S.bugs = {}; for (const r of data || []) S.bugs[r.test_case_key] ??= r.passed ? "fixed" : /App bug:/.test(r.message || "") ? "there" : "";
+}
 async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
   return data ? settled(data) : data;
@@ -235,7 +240,7 @@ function openBox(id) {
   box.innerHTML = `<div class="tl-h"><input type="search" id="caseFind" placeholder="Find in all ${S.cases.length} tests" autocomplete="off" spellcheck="false" aria-label="Find a test" />
       <button class="linkbtn" data-act="pick-all" title="To run them one after another. Tests for the other portal are left out.">Select all ${n} ${b.name} tests</button></div>
     <div class="tl-g" id="caseList"></div>`;
-  box.scrollTop = 0; renderCaseList();
+  box.scrollTop = 0; renderCaseList(); if (id === "bugs") loadBugs().then(renderCaseList).catch(() => {});
   const find = $("#caseFind"); find.addEventListener("input", () => { S.find = find.value; renderCaseList(); });
   if (matchMedia("(hover: hover)").matches) find.focus({ preventScroll: true });
 }
@@ -249,8 +254,8 @@ function renderCaseList() {
     const g = find ? boxOf(c).name : topicOf(c); groups.has(g) ? groups.get(g).push(c) : groups.set(g, [c]);
   }
   const row = (c) => {
-    const { no, name } = shortName(c, !!find), only = isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "";
-    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(c.description || c.name)}">${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
+    const { no, name } = shortName(c, !!find), only = isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "", was = isBugCase(c) && S.bugs?.[c.key];
+    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(c.description || c.name)}">${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${was ? `<em class="${was}" title="${was === "fixed" ? "Its last run passed" : "Its last run found the bug again"}">${was === "fixed" ? "fixed" : "still there"}</em>` : only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
       <button class="tl-run" data-act="run-now" data-key="${esc(c.key)}" title="Run it now" aria-label="Run it now: ${esc(name)}" ${S.local.running ? "disabled" : ""}>${ICON.play}</button></div>`;
   };
   el.innerHTML = [...groups].filter(([, l]) => l.length).map(([t, l]) => `<section><h4>${t}</h4>${l.map(row).join("")}</section>`).join("") || `<div class="muted">No test matches “${esc(S.find.trim())}”.</div>`;

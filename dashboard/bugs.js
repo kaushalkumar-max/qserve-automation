@@ -238,7 +238,11 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   async function tick(v) { if (!read().item(v.list, v.i).length) { q().showItem(v.list, v.i); await rest(300); } await press(read().item(v.list, v.i).find((n) => n.checked != null), 1500); await wsleep(600); }
   const apply = async () => { await tap(/^Apply Filters?$/i); await soon((s) => !filterPage(s), 6000); await rest(2000); };
-  async function coreOnly(on) { await d.goTab(1); await rest(800); const t = read().text(/Core Products? only/i), b = t && read().nodes.filter((n) => n.kind === "button" && Math.abs(mid(n) - mid(t)) < 22 && n.x > t.x).sort((a, z) => z.x - a.x)[0]; if (!b) throw oops('the catalogue has no "Core Products only" switch'); if (b.checked == null || b.checked !== on) await press(b, 1500); }
+  async function coreOnly(on) {
+    await d.toTabs(); await d.goTab(1); await rest(1000); const t = await soon((s) => s.text(/Core Products? only/i), 6000); if (!t) throw oops('the catalogue has no "Core Products only"');
+    const sw = () => { const x = read().text(/Core Products? only/i); return x && read().nodes.filter((n) => n.kind === "button" && Math.abs(mid(n) - mid(x)) < 26).sort((p, r) => (p.checked == null) - (r.checked == null) || Math.abs(p.x + p.w / 2 - x.x) - Math.abs(r.x + r.w / 2 - x.x))[0]; }, b = sw(); if (!b) throw oops('"Core Products only" cannot be tapped');
+    if (b.checked == null || b.checked !== on) await press(b, 1500);
+  }
 
   // ---------- Refresh while the internet drops ----------
   async function refreshCut() {
