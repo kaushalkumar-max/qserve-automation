@@ -286,6 +286,14 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       let said; await S(() => enter(WHO.A)); await S(async () => { said = await refreshCut(); return said ? `the app says "${short(said, 110)}"` : "the app says nothing"; });
       await S(async () => { const n = E.kept("Products"), hit = n && (await d.openOption(P1)); if (!hit) throw bug(`after the Refresh that failed the phone holds ${n} products: every brand is empty, the search finds nothing`); return `${n} products, the search finds ${P1}`; });
     },
+    async login_closed(S) {
+      await S(async () => {
+        const p = await pw(WHO.A); E.wipe(); E.autoSave(false); settings(); await d.load(); listen(); facts.retailer_code = WHO.A; E.internet("slow", 9000); d.login(WHO.A, p).catch(() => { /* the app is closed in the middle */ });
+        let c = null; for (let k = 0; k < 400 && !c; k++) { c = E.calls.find((x) => PRODUCTS.test(x.path)); if (!c) await wsleep(150); } if (!c) throw oops("the login never asked for the products"); await wsleep(1500); await E.close(); E.internet("on"); await wsleep(1200); return "closed while the products were loading";
+      });
+      let home = false; await S(async () => { await E.open(); listen(); await soon((s) => s.nav().length === 5 || s.inputs().length > 1, 60000); await rest(3000); home = read().nav().length === 5; return home ? "the app shows Home, he is logged in" : "the app shows the login page"; });
+      await S(async () => { if (!home) return "he logs in again"; let n = 0; for (let k = 0; k < 40 && !n; k++) { n = E.kept("Products"); if (!n) await wsleep(500); } if (!n) throw bug("he is logged in, but the phone holds no products: no brands, search finds nothing, no message"); return `${n} products`; });
+    },
     async autosave_change(S) {
       let save; await S(() => enter(WHO.SAVE));
       await S(async () => { if ((await inCart("HTSECOND-001")) != null) await d.removeOptions(0); await book("HTSECOND-001", { S: 1, M: 1, L: 1, XL: 1 }); await E.close(); return "4 pcs in the cart, the app is closed"; });

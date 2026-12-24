@@ -20,6 +20,8 @@ export const BUGS = [
   // ---------- orders and saving ----------
   B("refresh_weak", 0, "Refresh on weak internet empties the catalogue", "Menu > Refresh and the internet drops while the products load. The app shows a technical message, and afterwards every brand is empty and search finds nothing. Nothing can be booked until a Refresh works.",
     IN, "Menu > Refresh, the internet drops while the products load", "The catalogue is still there"),
+  B("login_closed", 0, "App closed while it loads the products at login: the catalogue is empty", "Slow internet at login, the retailer closes the app while \"Fetching Products\" is shown and opens it again. He is logged in, but there are no brands and search finds nothing. Nothing says that a Refresh is needed.",
+    `Log in as ${A} on slow internet, close the app while the products load`, "Open the app again", "The catalogue is there, or the app loads it"),
   B("autosave_change", 0, "A change made while the app saves is lost", "The app saves by itself when it is opened. An option changed during that save counts as saved: Submit says \"successful\", the portal keeps the old pieces.",
     `Log in as ${WHO.SAVE}`, "Book HTSECOND-001 (S 1, M 1, L 1, XL 1), close the app", "Open it on slow internet: while it saves, change S from 1 to 9", "Submit", "Live Orders shows 12 pcs like the cart"),
   B("month_added", 0, "Offer month added later: the booking sheet is grey", "A month is added to a product on the portal after a retailer has booked it. At his next login its booking sheet is only a grey page, he cannot change it any more.",
