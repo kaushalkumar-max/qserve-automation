@@ -183,13 +183,20 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .head h1, .head .lead { margin: 0; max-width: none; }
 .tpick { position: relative; }
 .tboxes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.tbox { display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; color: var(--muted); background: var(--card);
+.tbox { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; text-align: left; color: var(--muted); background: var(--card);
   border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); transition: border-color .15s, box-shadow .15s; }
 .tbox > i { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--card2); }
 .tbox > span { flex: 1; min-width: 0; }
 .tbox b { display: block; font-size: 15px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; color: var(--ink); }
 .tbox small { display: block; font-size: 12.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tbox em { font-style: normal; font-size: 13px; font-weight: 600; }
+/* the results of its tests under the name, and how many are new on the upper edge */
+.tbox small.res { display: flex; gap: 10px; font-weight: 600; }
+.tbox small.res u { text-decoration: none; }
+.tbox .ok { color: var(--green); } .tbox .bug { color: #d23a30; } .tbox .bad { color: #b35c00; }
+.tbox strong { position: absolute; top: -10px; right: 12px; padding: 0 9px; border-radius: 99px; background: var(--brand); color: #fff; font: 600 11.5px/19px var(--sans); box-shadow: 0 0 0 3px var(--bg); }
+.tbox strong:hover { background: #d23a30; }
+@media (max-width: 1440px) { .tbox small.res u { display: none; } }
 .tbox > svg { flex: none; transition: transform .15s; }
 .tbox:hover { border-color: var(--line-h); }
 .tbox.on { border-color: var(--brand); }
@@ -224,6 +231,8 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .tl-p b.bug, .tc-l.bug b, .sum.bug i { color: #d23a30; }
 .tl-p b.bad, .tc-l.bad b, .sum.bad i { color: #b35c00; }
 .tl-sum { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; max-width: 100%; }
+.tl-p em.fresh, .sum.new { color: #fff; border-color: var(--brand); background: var(--brand); }
+.sum.new:hover, .sum.new.on { border-color: var(--ink); background: var(--brand); }
 .tl-p em.there { color: #c5342b; border-color: rgba(239,65,54,.4); background: rgba(239,65,54,.07); }
 .sum { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); color: var(--text); font: 600 12.5px var(--sans); cursor: pointer; }
 .sum i { font-style: normal; font-weight: 700; }
