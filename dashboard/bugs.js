@@ -368,7 +368,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async email_hyphen(S) {
       let said = ""; const MAIL = "kaushal@my-shop.example"; await S(() => enter(WHO.ORDER, { config: { DisableSendEmail: false } })); await S(async () => { await d.confirmOrder(say); return "submitted: the same order as before"; });
-      await S(async () => { const c = E.cut(/RequestEmail/i, "before", ""); await tap(/^Send Email$/i); const i = await until((s) => s.inputs()[0] || null, 8000, "the box for the address"); q().setText(i.id, MAIL); await rest(500); toasts.length = 0; const b = read().nodes.filter((n) => n.kind === "button" && /^(send|send email|submit|ok)$/i.test(n.label.trim())).slice(-1)[0]; q().press(b.id); said = await hear(5000); E.rules.length = 0; return `${MAIL}: ${said ? `the app says "${short(said, 80)}"` : c.hit ? "accepted" : "no message"}`; });
+      await S(async () => { const c = E.cut(/RequestEmail/i, "before", ""); const i = await until((s) => s.inputs()[0] || null, 10000, "the box for the address"); q().setText(i.id, MAIL); await rest(600); toasts.length = 0; q().press((await until((s) => s.btn(/^Send Email$/i), 8000, "Send Email")).id); said = await hear(6000, /valid|sent|fail/i); if (c.hit) await rest(800); if (box()) await d.dismiss(); E.rules.length = 0; return `${MAIL}: ${c.hit ? "accepted (the check stops the e-mail here)" : said ? `the app says "${short(said, 80)}"` : "no message"}`; });
       await S(async () => { if (/valid email/i.test(said)) throw bug(`"${MAIL}" is a right address, the app says "${short(said, 60)}": every address with a hyphen in the company name is refused`); return "the address is accepted"; });
     },
     // ---------- several retailers ----------
