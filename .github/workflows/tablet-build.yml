@@ -49,6 +49,13 @@ jobs:
           flutter-version: ${{ steps.app.outputs.flutter }}
           channel: stable
           cache: true
+      # only the public libraries of the Android build, nothing of the app
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-libs-2
       - name: Prepare the copy, fetch the packages
         id: prep
         run: |
@@ -80,7 +87,7 @@ jobs:
           T=$(find lib -name 'main_qserve.dart' | head -1); T=${T:-lib/main.dart}
           echo "## build apk" >> $R
           s=$(date +%s)
-          flutter build apk --release --flavor qserve -t "$T" --target-platform android-arm,android-arm64,android-x64 --no-tree-shake-icons >> $R 2>&1; code=$?
+          flutter build apk --release --flavor qserve -t "$T" --target-platform $(python3 -c "import json;print('android-x64' if json.load(open('../../tabletport/session.json')).get('quick') else 'android-arm,android-arm64,android-x64')") --no-tree-shake-icons >> $R 2>&1; code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "build: exit $code after $(( $(date +%s) - s )) s"
           grep -E "qtest_bridge\.dart|qtest_log\.dart|MainActivity\.kt|RestartActivity\.kt" $R | cut -c1-300 | head -40
@@ -101,7 +108,8 @@ jobs:
             rm -f t.apk t2.apk "out/dashboard/$n.idsig"
             "$B/apksigner" verify "out/dashboard/$n" && echo "$n $(du -m "out/dashboard/$n" | cut -f1) MB"
           }
-          pack QServe-Test.apk 'lib/x86_64/*' 'lib/x86/*'
+          # "quick" builds the emulator's file only
+          if ! grep -q '"quick": true' tabletport/session.json; then pack QServe-Test.apk 'lib/x86_64/*' 'lib/x86/*'; fi
           pack emulator.apk 'lib/arm64-v8a/*' 'lib/armeabi-v7a/*' 'lib/x86/*'
           cp tabletport/page.html out/dashboard/index.html
           echo '{"headers":[{"source":"/(.*)\\.apk","headers":[{"key":"Content-Type","value":"application/vnd.android.package-archive"},{"key":"Content-Disposition","value":"attachment"}]}]}' > out/dashboard/vercel.json

@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
                     i.putExtra("unstash", call.argument<String>("unstash"))
                     startActivity(i)
                     result.success(null)
+                    // like a swipe in the list of open apps: the page is gone, so Android does not open it again by itself
+                    Handler(Looper.getMainLooper()).postDelayed({ finishAndRemoveTask() }, 200)
                 }
                 "crash" -> {
                     result.success(null)

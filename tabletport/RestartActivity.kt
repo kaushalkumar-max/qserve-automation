@@ -1,6 +1,7 @@
 package com.qart.qserve
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -35,14 +36,24 @@ class RestartActivity : Activity() {
         t.gravity = Gravity.CENTER
         t.setBackgroundColor(Color.rgb(16, 20, 38))
         setContentView(t)
+        main.postDelayed({ Thread { work() }.start() }, 600)
+    }
+
+    /** The app's own process ends here (also one that Android has opened again in the meantime). */
+    private fun end() {
         File(filesDir, "qtest-closed.txt").writeText(System.currentTimeMillis().toString())
-        val pid = intent.getIntExtra("pid", 0)
-        if (pid > 0) Process.killProcess(pid)
-        main.postDelayed({ Thread { work() }.start() }, 400)
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        for (k in 0 until 25) {
+            val l = am.runningAppProcesses?.filter { it.processName == packageName } ?: emptyList()
+            if (l.isEmpty()) return
+            for (p in l) Process.killProcess(p.pid)
+            Thread.sleep(120)
+        }
     }
 
     private fun work() {
         try {
+            end()
             val data = File(applicationInfo.dataDir)
             val put = intent.getStringExtra("stash")
             if (put != null) {
