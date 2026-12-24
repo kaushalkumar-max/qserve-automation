@@ -152,6 +152,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   // the options a report's page lists, with their bins
   const optRows = () => { const s = read(); return s.nodes.filter((n) => n.kind === "button" && n.icon === "delete").map((b) => ({ bin: b, code: (s.nodes.filter((n) => n.kind === "button" && n !== b && /[A-Za-z]{2}.*\d/.test(n.label) && Math.abs(mid(n) - mid(b)) < 20).sort((x, y) => x.x - y.x)[0] || {}).label || "" })); };
+  const listed = () => [...new Set(read().nodes.map((n) => String(n.label || "").trim()).filter((t) => /^HT[\w-]*\d$/.test(t)))];
   async function bin(code) { const r = await soon(() => optRows().find((x) => x.code === code) || null, 8000); if (!r) throw oops(`${code} has no bin on this page (screen: ${read().brief()})`); await press(r.bin, 1800); return box()?.text || ""; }
   // a report's rows as text: [{ name, cells, head }]
   const cells = () => read().tables().flatMap((t) => t.rows.slice(1).map((r) => ({ head: t.head, cells: r.cells.map((c) => String(c ?? "").trim()), btns: r.btns })));
@@ -438,7 +439,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async pack_months(S) {
       await S(() => enter(WHO.A, { pack: true })); await S(async () => { await packs("PACK12-001", { "6X9": 1, "7X10": 1 }, ["August", "September"]); return "2 packs in August, 2 in September"; });
-      await S(async () => { await report("OfferMonth Report"); await rest(800); const r = cells().filter((x) => /^(August|September)/.test(x.cells[0])), net = Object.fromEntries(r.map((x) => [x.cells[0], num(col(x, /Net/i))])); await d.toTabs(); const k = Object.keys(net); if (k.length < 2) throw oops(`the report shows ${k.join(", ") || "no months"}`); if (new Set(Object.values(net)).size === 1 && net.August === 48) throw bug(`Net Qty is ${list(net)} - the whole order in every month, right is 24 each`); return `Net Qty ${list(net)}`; });
+      await S(async () => { await report("OfferMonth Report"); await rest(800); const net = {}; for (const g of await d.reportGroups()) { const m = (g.name.match(/August|September/) || [])[0], c = g.head.findIndex((h) => /Net/i.test(h)); if (m && c >= 0) net[m] = g.rows.reduce((t, r) => t + num(r.cells[c]), 0); } await d.toTabs(); const k = Object.keys(net); if (k.length < 2) throw oops(`the report shows ${k.join(", ") || "no months"}`); if (new Set(Object.values(net)).size === 1 && net.August === 48) throw bug(`Net Qty is ${list(net)} - the whole order in every month, right is 24 each`); return `Net Qty ${list(net)}`; });
     },
     async pack_edit(S) {
       let r; await S(() => enter(WHO.A, { pack: true })); await S(async () => { await packs("PACK12-001", { "6X9": 1, "7X10": 1 }, ["August", "September"]); return "2 packs in August, 2 in September = 48 pcs"; });
@@ -448,7 +449,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     // ---------- reports ----------
     async fit_mix(S) {
       await S(() => enter(WHO.A)); await S(async () => { await book(P1, { M: 2 }); await book("HTPRICE-001", { M: 3 }); return `${P1} (Core Shirts) M 2 and HTPRICE-001 (Price Shirts) M 3, both Slim Fit`; });
-      await S(async () => { await report("Size Wise Report At Fit"); await rest(800); const h = read().nodes.find((n) => /Core Shirts/.test(n.label)); if (!h) throw oops(`the report shows no Core Shirts (screen: ${read().brief()})`); const next = read().nodes.filter((n) => /Price Shirts/.test(n.label) && n.y > h.y)[0]; await row(/^M$/, (n) => n.y > h.y && (!next || n.y < next.y)); const c = optRows().map((x) => x.code); await d.toTabs(); if (c.includes("HTPRICE-001") && c.includes(P1)) throw bug(`Core Shirts > M lists ${c.join(" and ")} - HTPRICE-001 is a Price Shirt; "Edit Size" there would change it too`); return `lists ${c.join(", ")}`; });
+      await S(async () => { await report("Size Wise Report At Fit"); await rest(800); const h = read().nodes.find((n) => /Core Shirts/.test(n.label)); if (!h) throw oops(`the report shows no Core Shirts (screen: ${read().brief()})`); const next = read().nodes.filter((n) => /Price Shirts/.test(n.label) && n.y > h.y)[0]; await row(/^M$/, (n) => n.y > h.y && (!next || n.y < next.y)); const c = listed(); await d.toTabs(); if (!c.length) throw oops("the page behind M lists no options"); if (c.includes("HTPRICE-001") && c.includes(P1)) throw bug(`Core Shirts > M lists ${c.join(" and ")} - HTPRICE-001 is a Price Shirt; "Edit Size" there would change it too`); return `lists ${c.join(", ")}`; });
     },
     async qps_names(S) {
       await S(() => enter(WHO.A, { product: (p) => { if (p.Option === "HTQPS-002") p.QPSCode = "QPS10"; } })); await S(async () => { const t = await book("HTQPS-002", { S: 9 }); return `${t} pcs of a product with the code QPS10`; });
@@ -597,7 +598,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   return {
     has: (id) => !!CHECKS[id],
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
-    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap },
+    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step) {
       const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
