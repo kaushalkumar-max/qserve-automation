@@ -232,6 +232,8 @@ const BOXES = [
     topics: BUG_TOPICS.map((t) => [t, new RegExp(`^t_bug_(${BUGS.filter((b) => b.topic === t).map((b) => b.id).join("|")})_debugonly$`)]) },
 ];
 const boxOf = (c) => BOXES[isBugCase(c) ? 3 : isShowCase(c) ? 2 : isOpCase(c) ? 1 : 0];
+// a test that was added in the last three days is "new" (everything up to 24 December, 8 pm, has been seen)
+const isNew = (c) => { const at = Date.parse(c.created_at); return at > Date.parse("2026-12-24T14:30:00Z") && Date.now() - at < 3 * 86400000 && !ownCase(c); };
 const topicOf = (c) => (ownCase(c) ? "Made by you" : (boxOf(c).topics.find(([, key]) => key && key.test(c.key)) || ["More"])[0]);
 const picked = () => S.cases.filter((c) => S.selected.has(c.key));
 // a test's name in the list: without what the box and the topic say already, its number in front
@@ -244,26 +246,35 @@ function shortName(c, full) {
 }
 const svg = (d, n = 18) => `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 
+// under a box's name: ✓ 39  ✕ 9 app bugs. Until its tests have a result, what the box is about
+function boxLine(b) {
+  const l = S.cases.filter((c) => boxOf(c) === b), n = (k) => l.filter((c) => stateOf(c) === k).length, known = b.id === "bugs";
+  const parts = [["ok", known ? "fixed" : "passed"], ["bad", "failed"], ["bug", known ? "not fixed" : "app bugs"]].map(([k, word]) => [k, word, n(k)]).filter(([, , x]) => x);
+  if (!parts.length) return `<small>${b.sub}</small>`;
+  return `<small class="res" title="${parts.map(([, word, x]) => `${x} ${word}`).join(", ")}">${parts.map(([k, word, x], i) => `<span class="${k}">${SIGN[k]} ${x}${i === parts.length - 1 ? ` <u>${x === 1 ? word.replace(/bugs$/, "bug") : word}</u>` : ""}</span>`).join("")}</small>`;
+}
 function renderBoxes() {
   const el = $("#boxes"); if (!el) return;
   const on = new Set(picked().map((c) => boxOf(c).id)); el.classList.toggle("open", !!S.box);
-  el.innerHTML = BOXES.map((b) => `<button class="tbox${on.has(b.id) ? " on" : ""}" data-act="box" data-box="${b.id}" aria-expanded="${S.box === b.id}" aria-controls="tlist">
-      <i>${svg(b.icon)}</i><span><b>${b.name}</b><small>${b.sub}</small></span>
-      <em>${S.cases.filter((c) => boxOf(c) === b).length}</em>${svg('<path d="m6 9 6 6 6-6"/>', 16)}</button>`).join("");
+  el.innerHTML = BOXES.map((b) => { const l = S.cases.filter((c) => boxOf(c) === b), fresh = l.filter(isNew).length;
+    return `<button class="tbox${on.has(b.id) ? " on" : ""}" data-act="box" data-box="${b.id}" aria-expanded="${S.box === b.id}" aria-controls="tlist">
+      <i>${svg(b.icon)}</i><span><b>${b.name}</b>${boxLine(b)}</span>
+      <em>${l.length}</em>${svg('<path d="m6 9 6 6 6-6"/>', 16)}${fresh ? `<strong data-act="fresh" data-box="${b.id}" title="Show the ${fresh} new tests">${fresh} new</strong>` : ""}</button>`; }).join("");
 }
 // a second press on the box, a press anywhere else or Esc closes its list
-function openBox(id) {
+function openBox(id, only = "") {
   const box = $("#tlist"); if (!box) return;
-  S.box = id; S.find = ""; S.only = ""; renderBoxes(); box.hidden = !id; if (!id) return;
+  S.box = id; S.find = ""; S.only = only; renderBoxes(); box.hidden = !id; if (!id) return;
   box.innerHTML = `<div class="tl-h"><input type="search" id="caseFind" placeholder="Find in all ${S.cases.length} tests" autocomplete="off" spellcheck="false" aria-label="Find a test" />
       <div class="tl-sum" id="caseSum"></div><button class="linkbtn" data-act="pick-all" title="To run them one after another. Tests for the other portal are left out."></button></div>
     <div class="tl-g" id="caseList"></div>`;
-  box.scrollTop = 0; renderCaseList(); loadResults().then(renderCaseList).catch(() => {});
+  box.scrollTop = 0; renderCaseList(); loadResults().then(() => { renderBoxes(); renderCaseList(); }).catch(() => {});
   const find = $("#caseFind"); find.addEventListener("input", () => { S.find = find.value; renderCaseList(); });
   if (matchMedia("(hover: hover)").matches) find.focus({ preventScroll: true });
 }
-// the tests of the open box, all of them or only those with this result
-const inBox = (only, list = S.cases) => list.filter((c) => boxOf(c).id === S.box && (!only || stateOf(c) === only));
+// the tests of the open box, all of them, only the new ones or only those with this result
+const fits = (c, only) => !only || (only === "new" ? isNew(c) : stateOf(c) === only);
+const inBox = (only, list = S.cases) => list.filter((c) => boxOf(c).id === S.box && fits(c, only));
 function renderCaseList() {
   const el = $("#caseList"); if (!el || !S.box) return;
   const find = S.find.trim().toLowerCase(), b = BOXES.find((x) => x.id === S.box), groups = new Map();
@@ -271,17 +282,17 @@ function renderCaseList() {
   const all = $('#tlist [data-act="pick-all"]'), sum = $("#caseSum"), known = b.id === "bugs"; if (S.only && !inBox(S.only).length) S.only = "";
   const can = inBox(S.only, allCases()).length, chip = (k, words) => { const n = inBox(k).length; return n ? `<button class="sum ${k}${S.only === k ? " on" : ""}" data-act="only" data-only="${k}" aria-pressed="${S.only === k}" title="${S.only === k ? "Show all tests again" : "Show only these"}">${SIGN[k] ? `<i>${SIGN[k]}</i>` : ""}${n} ${words}</button>` : ""; };
   all.hidden = !!find || !can; all.textContent = S.only ? `Select these ${can}` : `Select all ${can} ${b.name} tests`; sum.hidden = !!find;
-  sum.innerHTML = chip("bug", known ? "still in the app" : "with an app bug") + chip("bad", "failed") + chip("ok", known ? "fixed" : "passed") + (inBox("none").length < inBox().length ? chip("none", "without a saved result") : "");
+  sum.innerHTML = chip("new", "new") + chip("bug", known ? "still in the app" : "with an app bug") + chip("bad", "failed") + chip("ok", known ? "fixed" : "passed") + (inBox("none").length < inBox().length ? chip("none", "without a saved result") : "");
   if (!find) for (const [t] of b.topics) groups.set(t, []);
   for (const c of S.cases) {
     if (find ? !`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")} ${caseTags(c).join(" ")}`.toLowerCase().includes(find) : boxOf(c) !== b) continue;
-    if (!find && S.only && stateOf(c) !== S.only) continue;
+    if (!find && !fits(c, S.only)) continue;
     const g = find ? boxOf(c).name : topicOf(c); groups.has(g) ? groups.get(g).push(c) : groups.set(g, [c]);
   }
   const row = (c) => {
     // in the box App bugs every test shows a bug and runs on Debug: no need to write it into every line
     const { no, name } = shortName(c, !!find), r = lastOf(c), st = stateOf(c), own = !find && isBugCase(c), only = own ? "" : isQaCase(c) ? "QA" : isDebugCase(c) ? "Debug" : "";
-    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(`${c.description || c.name}${r ? `\n\n${lastWords(r)}` : ""}`)}"><b class="${st}"${r ? ` role="img" aria-label="${{ ok: "passed", bug: "app bug", bad: "failed" }[st]}"` : ""}>${SIGN[st]}</b>${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${st === "bug" && !own ? `<em class="there">App bug</em>` : ""}${only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
+    return `<div class="tl-r${S.selected.has(c.key) && S.selected.size === 1 ? " on" : ""}"><button class="tl-p" data-act="pick" data-key="${esc(c.key)}" title="${esc(`${c.description || c.name}${r ? `\n\n${lastWords(r)}` : ""}`)}"><b class="${st}"${r ? ` role="img" aria-label="${{ ok: "passed", bug: "app bug", bad: "failed" }[st]}"` : ""}>${SIGN[st]}</b>${no ? `<i>${no}</i>` : ""}<span>${esc(name)}</span>${isNew(c) ? `<em class="fresh">New</em>` : ""}${st === "bug" && !own ? `<em class="there">App bug</em>` : ""}${only ? `<em title="Runs on the ${only} portal only">${only}</em>` : ""}</button>
       <button class="tl-run" data-act="run-now" data-key="${esc(c.key)}" title="Run it now" aria-label="Run it now: ${esc(name)}" ${S.local.running ? "disabled" : ""}>${ICON.play}</button></div>`;
   };
   el.innerHTML = [...groups].filter(([, l]) => l.length).map(([t, l]) => `<section><h4>${t}</h4>${l.map(row).join("")}</section>`).join("") || `<div class="muted">No test matches “${esc(S.find.trim())}”.</div>`;
@@ -909,6 +920,7 @@ document.addEventListener("click", async (e) => {
   if (t.dataset.filter) { S.filter = t.dataset.filter; renderFilters(); renderRuns(); return; }
   if (t.dataset.portal) { const img = t.querySelector("img"); if (img?.src) openLightbox(img.src, `Real portal - ${t.dataset.portal} the test`); return; }
   const act = t.dataset.act;
+  if (act === "fresh") return openBox(t.dataset.box, "new");
   if (act === "box") return openBox(S.box === t.dataset.box ? null : t.dataset.box);
   if (act === "pick" || act === "pick-all" || act === "run-now") {
     const b = S.box, one = S.cases.find((c) => c.key === t.dataset.key);
