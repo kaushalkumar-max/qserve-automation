@@ -53,7 +53,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   const pw = async (code) => { if (!pws.has(code)) pws.set(code, (await portalAdmin("find_retailer", { query: code })).password); return pws.get(code); };
   async function enter(code, g) {
-    const p = await pw(code); E.wipe(); E.autoSave(false); settings(g); await d.load(); listen();
+    const p = await pw(code); E.wipe(); E.autoSave(false); settings(g); if (g?.mode) E.prefs.set("flutter.appType", JSON.stringify(g.mode)); await d.load(); listen();
     await d.login(code, p); facts.retailer_code = code; facts.retailer_password = p; await rest(1500);
     // these retailers start with an empty cart: what somebody has left there by hand is taken out on this phone
     if (EMPTY.has(code) && E.kept("OrderItem")) { await d.removeOptions(0); await d.toTabs(); await d.goTab(0); await rest(800); }
@@ -730,7 +730,57 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(() => enter(WHO.OP)); await S(async () => { await opAdd(P3, "October", { S: 4 }); await d.toTabs(); const has = await inCart(P3); if (has !== 4) throw oops(`${P3} is not in the cart with 4 pcs (${has})`); await d.goTab(4); const k = (await d.cartBrands()).flatMap((b) => b.rows).find((r) => /Core Shirts/.test(r.category)); await d.goTab(4); await d.openCategory(k); await rest(600); await bin(P3); if (box()) { const y = box().buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } const n = await inCart(P3).catch(() => null); if (n) throw oops(`${P3} is still in the cart`); return "deleted, not in the cart any more"; });
       await S(async () => { const x = await opShown(P3), l = Object.entries(x).filter(([, v]) => Object.keys(v).length); await d.toTabs(); if (l.length) throw bug(`the booking sheet still shows ${l.map(([k, v]) => `${k}: ${list(v)}`).join(" · ")}`); return "no numbers"; });
     },
+    async edit_back(S) {
+      await S(async () => { await tags.on(); return enter(WHO.A); }); await S(async () => { await book(P1, { S: 1, M: 1 }, ONE); await editSize("S", P1, "5", 1); const n = await inCart(P1); if (n !== 6) throw oops(`${P1} has ${n} pcs after Edit Size, not 6`); return "6 pcs"; });
+      await S(async () => { await scanMany(P1); let no = await scanSheet({ S: 2 }, 1); if (!no) no = await scanSave(); const n = await inCart(P1); if (n !== 2) throw oops(`${P1} has ${n} pcs after the scan, not 2${no ? ` (the app says "${short(no, 60)}")` : ""}`); return "2 pcs"; });
+      await S(async () => { await open(P1); const x = shown(); await d.toTabs(); if (x.total !== 2) throw bug(`the cart has 2 pcs, the booking sheet shows ${list(x.sizes)}: ${x.total} pcs`); return words(x); });
+    },
+    // ---------- the app's modes for single portals ----------
+    async mode_nocart(S) {
+      await S(() => enterMode(WHO.A));
+      await S(async () => { await openRaw(P1); const s = read(), m = s.nodes.filter((n) => n.kind === "text" && /^(October|November)$/.test(n.label.trim())).length, a = !!s.btn(/^Add to cart$/i) || !!s.btn(/^Save$/); await d.toTabs(); if (!m || !a) throw bug(`the booking sheet has ${m ? "offer months" : "no offer month"} and ${a ? "a button to save" : "no Add to cart"}: nothing can be booked`); return "both are there"; });
+    },
+    async mode_emptied(S) {
+      await S(() => enterMode(WHO.A)); await S(async () => { await openRaw(P1); await fill({ S: 2 }); await saveMonth("October"); await d.toTabs(); const n = await inCart(P1); if (n !== 2) throw oops(`${P1} has ${n} pcs in the cart, not 2`); return "2 pcs"; });
+      await S(async () => { await openRaw(P1); await fill({ S: "" }); await d.toTabs(); await E.close(); await wsleep(800); await E.open(); listen(); await until((s) => s.nav().length === 5, 60000, "the app after opening it again"); await rest(3000); return "S is empty"; });
+      await S(async () => { const n = await inCart(P1); if (n) throw bug(`${P1} was emptied, the cart still has ${n} pcs of it`); return "not in the cart"; });
+    },
+    async mode_split(S) {
+      const R = "please send early"; await S(() => enterMode(WHO.A)); await S(async () => { await openRaw(P1); await fill({ S: 2 }); await saveMonth("October"); await remark(R); return `remark "${R}"`; });
+      await S(async () => { const t = await soon((s) => s.nodes.find((n) => n.kind === "text" && n.label.trim() === "S2") || null, 5000), b = t && read().nodes.filter((n) => n.kind === "button" && n.x < t.x && Math.abs(mid(n) - mid(t)) < 30).sort((x, y) => y.x - x.x)[0]; if (!b) throw oops("the sheet has no split S2"); await press(b, 1200); return "S2"; });
+      await S(async () => { const now = await remark(null); await away(); await d.toTabs(); if (!now.includes(R)) throw bug(`the remark "${R}" is gone, the box holds "${short(now, 40)}"`); return `"${short(now, 60)}"`; });
+    },
+    async mode_look(S) {
+      const O = "HTMONTH-002"; await S(() => enterMode(WHO.A)); await S(async () => { await pickRaw(O); await several(String(read().inputs()[0].label).trim(), 2, 3); const n = await inCart(O); if (n !== 6) throw oops(`${O} has ${n} pcs in the cart, not 6`); return "6 pcs"; });
+      await S(async () => { await openRaw(O); await d.toTabs(); return "nothing typed"; }); await S(async () => { const n = await inCart(O); if (n !== 6) throw bug(`${O} had 6 pcs, after looking at it ${n ?? 0}`); return "6 pcs"; });
+    },
+    async mode_strip(S) {
+      await S(() => enterMode(WHO.A)); const at = () => read().nodes.find((n) => n.kind === "text" && n.label.trim() === P2 && n.y > 150 && n.h < 24), up = () => soon((s) => s.btn(/^Double Digit$/i), 4000), x = (n) => n.x + n.w / 2;
+      await S(async () => { await openRaw(P1); await d.goBack(); await rest(1500); const t = at(); if (!t) throw oops(`${P2} is not on the product's page`); await hold(x(t), t.y - 12, 60); if (!(await up())) throw oops(`a tap on the picture of ${P2} does not open its sheet`); await d.goBack(); await rest(1200); return "its sheet opens"; });
+      await S(async () => { const t = at(), c = read().nodes.filter((n) => n.kind === "text" && Math.abs(x(n) - x(t)) < 30 && n.y < t.y - 20 && n.y > t.y - 110 && /^[A-Za-z]/.test(n.label)).sort((a, z) => z.y - a.y)[0]; if (!c) throw oops("the picture has no colour strip"); await hold(x(c), mid(c), 60); const ok = await up(); await d.toTabs(); if (!ok) throw bug(`a tap on the strip "${c.label.trim()}" does nothing`); return "its sheet opens"; });
+    },
+    async mode_colours(S) {
+      const count = () => num(read().text(/^Selected\s*:/i)?.label), tickColours = async (...codes) => { await until((s) => s.has(/Products Available/i), 10000, "the choice of colours"); await rest(900); for (const c of codes) { const s = read(), t = s.nodes.filter((n) => String(n.label || "").trim() === c).pop(); if (!t) throw oops(`the choice of colours has no ${c}`); await press(s.nodes.filter((n) => n.kind === "button" && n.x <= t.x + t.w / 2 && n.x + n.w >= t.x + t.w / 2 && n.y <= mid(t) && n.y + n.h >= mid(t)).sort((a, z) => a.w * a.h - z.w * z.h)[0] || t, 700); } await tap(/^Confirm$/i); await rest(1500); const g = box(); if (g) await press(g.buttons.find((b) => /^no$/i.test(b.label)) || g.buttons[0], 900); };
+      await S(async () => { await tags.on(); return enterMode(WHO.A); });
+      await S(async () => { await d.toTabs(); await d.goTab(0); await rest(900); tags.show(P1); await tap(/Multiple QR/i); await until((s) => s.btn(/SCAN PRODUCTS/i), 10000, "the page for several tags"); await tap(/SCAN PRODUCTS/i, undefined, 5000); await tickColours(P1); if (count() !== 1) throw oops(`the list has ${count()} options, not 1`); return "1 option"; });
+      await S(async () => { tags.show(P2); await tap(/^Rescan$/i); await tickColours(P1, P2, P3); const t = told(); return t ? `the app says "${short(t, 60)}"` : "no message"; });
+      await S(async () => { const n = count(); if (n !== 3) throw bug(`three colours were ticked, the list has ${n} option${n === 1 ? "" : "s"}`); return "3 options"; });
+    },
   };
+  // the mode comes with the test case (its step says mode: "..."), see bug-steps.js
+  let mode = "";
+  async function enterMode(code, g = {}) { if (!mode) throw oops("the test case does not say which mode of the app it needs"); return enter(code, { ...g, mode }); }
+  // the booking sheet of a mode: it has no Add to cart that the driver could look for
+  async function openRaw(code) { await d.toTabs(); if (!(await d.openOption(code))) throw oops(`the app's search does not find ${code}`); await until((s) => s.btn(/^Double Digit$/i), 15000, `the booking sheet of ${code}`); await rest(1800); }
+  async function fill(o) { for (const [z, v] of Object.entries(o)) { const b = read().inputs().find((n) => String(n.label).trim() === z); if (!b) throw oops(`the booking sheet has no size ${z}`); q().setText(b.id, String(v)); await rest(700); } }
+  async function saveMonth(m) { const s = read(), t = s.nodes.find((n) => n.kind === "text" && n.label.trim() === m), b = t && s.nodes.find((n) => n.kind === "button" && /^Save$/.test(n.label) && Math.abs(mid(n) - mid(t)) < 26); if (!b) throw oops(`the booking sheet has no Save at ${m}`); await press(b, 1500); }
+  // several options at once, from the product's page
+  async function pickRaw(code) {
+    await openRaw(code); await d.goBack(); await until((s) => s.text(/Options? \(Tap to book\)/i) && !s.btn(/^Double Digit$/i), 8000, "the product's page"); await rest(1200);
+    const t = read().nodes.find((n) => n.kind === "text" && n.label.trim() === code && n.y > 150 && n.h < 24); if (!t) throw oops(`${code} is not on its product's page`);
+    for (const dy of [12, 90, 30]) { if (ticks().length) break; await hold(t.x + t.w / 2, t.y - dy, 1500); } if (!ticks().length) throw oops(`holding ${code} does not start choosing several options`);
+    await tap(/^OK$/); await until((s) => s.has(/Products? Selected/i) && s.inputs().length, 10000, "the sheet for several options"); await rest(900);
+  }
   // ---------- scanning ----------
   // one tag with the button in the middle of the bottom bar
   async function scan(code, ms = 2500) { await d.toTabs(); await d.goTab(0); await rest(800); if (code == null) tags.show(); else tags.show(code); const n = read().nav()[2]; if (!n) throw oops("the scan button is not on screen"); await press(n, ms); }
@@ -775,8 +825,8 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
     tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap, swipe, tapTwice, hold },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
-    async run(id, step) {
-      const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
+    async run(id, step, more) {
+      mode = String(more?.mode || ""); const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
       let k = 0; const S = (fn) => step(b.steps[k++] || `step ${k}`, async () => { const r = await fn(); return typeof r === "string" ? { note: r } : r || {}; });
       try { await CHECKS[id](S); if (k !== b.steps.length) throw new Error(`${id}: ${k} steps ran, its list has ${b.steps.length}`); } finally { done(); }
     },
