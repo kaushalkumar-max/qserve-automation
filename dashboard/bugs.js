@@ -650,8 +650,10 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { const x = await opShown(P1), n = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (n.S) throw bug(`Edit Size wrote S ${n.S} into November too, where S was never booked (${Object.entries(x).map(([k, v]) => `${k}: ${list(v)}`).join(" · ")})`); return Object.entries(x).map(([k, v]) => `${k}: ${list(v)}`).join(" · "); });
     },
     async op_month_bin(S) {
-      let asked; await S(() => enter(WHO.OP)); await S(async () => { await opAdd(P1, "October", { S: 2 }); await opAdd(P1, "November", { M: 3 }); return "October S 2, November M 3"; });
-      await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /Core Shirts/); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); const x = await opShown(P1), n = Object.entries(x).find(([k]) => /November/i.test(k))?.[1] || {}; await d.toTabs(); if (!n.M) throw bug(`the bin in October also deleted the 3 pcs of November${asked ? "" : ", without a question"}`); return `November ${list(n)}`; });
+      let n0 = 0, asked; const count = async () => { await d.toTabs(); const c = await d.cartTotals(); await d.toTabs(); return c.qty; };
+      await S(() => enter(WHO.OP)); await S(async () => { await opAdd(P1, "October", { S: 2 }); await opAdd(P1, "November", { M: 3 }); n0 = await count(); return `October S 2, November M 3; the cart has ${n0} pcs`; });
+      // (the booking sheet still shows the numbers of a deleted option: only the cart tells what is booked)
+      await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /Core Shirts/); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } const n = await count(); if (n === n0) throw oops("the bin did nothing"); if (n !== n0 - 2) throw bug(`the bin in October also deleted the 3 pcs of November${asked ? "" : ", without a question"} (cart ${n0} -> ${n} pcs)`); return `cart ${n0} -> ${n} pcs`; });
     },
     async op_rtb_pieces(S) {
       let n = 0; await S(async () => { const t = await enter(WHO.OPRTB); const l = await live(WHO.OPRTB); n = l && l.listed ? l.quantity : 0; if (!n) throw oops(`Live Orders has no pieces for ${WHO.OPRTB}`); return `${t}, Live Orders ${n} pcs`; });
