@@ -116,13 +116,13 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       let got = {}, diff = [], l = null;
       for (let k = 0; k < 3; k++) {
         if (k) await wsleep(3000);
-        got = await dashboardExcel(c).then((x) => x.active).catch((e) => { if (n) throw e; return {}; }); l = await liveOf(c); diff = compare(want, got, "the portal").diff; if (!diff.length && (l == null || l === n)) return { ok: `${c}: ${n}` };
+        got = await dashboardExcel(c).then((x) => x.active).catch((e) => { if (n) throw e; return {}; }); l = await liveOf(c); diff = compare(want, got, "the portal").diff; if (!diff.length && (l == null || l === n)) return { ok: `${c}: ${n}`, dumb: l == null };
       }
       const all = Object.values(got).reduce((a, x) => a + x.qty, 0), at = (o) => JSON.stringify(Object.entries(o?.lines || {}).sort());
       const off = [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((o) => at(want[o]) !== at(got[o])).map((o) => `${o} ${want[o]?.qty || 0} on the phone, ${got[o]?.qty || 0} on the portal`);
       return { bad: `${codes.length > 1 ? no(codes, i) : c}: his cart showed ${n} pcs, the portal has ${all}${l != null && l !== all ? ` (Live Orders ${l})` : ""}${off.length ? ` - ${off.slice(0, 2).join("; ")}${off.length > 2 ? ` and ${off.length - 2} more` : ""}` : ""}` };
     };
-    const r = await Promise.all(codes.map(one)), bad = r.filter((x) => x.bad); if (bad.length) throw bug(bad.map((x) => x.bad).join(" · ")); return `Excel and Live Orders are right: ${r.map((x) => x.ok).join(" · ")} pcs`;
+    const r = await Promise.all(codes.map(one)), bad = r.filter((x) => x.bad); if (bad.length) throw bug(bad.map((x) => x.bad).join(" · ")); return `${r.some((x) => x.dumb) ? "the Excel is right (Live Orders did not answer)" : "Excel and Live Orders are right"}: ${r.map((x) => x.ok).join(" · ")} pcs`;
   }
   // "Save and Exit" on the card of a retailer who is not open
   async function leave(code) {

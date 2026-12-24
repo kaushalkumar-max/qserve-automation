@@ -272,6 +272,8 @@ export const BUGS = [
     "Log in with two new retailers: the first one, then Add Retailer the second", "Both book HTPLAIN-001 (October 1): the first S 1, the second M 2. Menu > Refresh saves it", "HTPLAIN-001 again: the second one drops his M 2, his card shows 0", "Open the first retailer, SAVE, sign, Submit", "Live Orders: the second retailer has no pieces any more"),
   N(122, "prefill_forgets", 0, "Prefill Ratio forgets a size that one option does not have", "A retailer books S 1, M 2, L 3, XL 4 in every shirt, Prefill Ratio fills it in. One shirt has size M switched off. From the next shirt on M stays empty, nothing says so, and he orders without M.",
     `Log in as ${A}, HTPLAIN-002 has size M switched off now ${PHONE}`, "Book HTPLAIN-001: S 1, M 2, L 3, XL 4", "HTPLAIN-002: S 1, L 3, XL 4 are filled in. Add to cart", "HTPLAIN-003 has M: its 2 pcs are filled in"),
+  N(123, "older_login", 0, "Two phones: what the phone that logged in first submits is lost", "A retailer is logged in on two phones, for example on the tablet of the stand and on his own. An option saved from the phone that logged in later can no longer be changed from the first one: it says \"submitted successfully\", the portal keeps the old pieces. Only options the portal does not have yet are taken over.",
+    "Log in on phone 1 with a new retailer", "Log in on phone 2 with the same retailer, HTPLAIN-001: S 3, SAVE, sign, Submit, Logout", "Phone 1 again, still logged in: HTPLAIN-001 S 5, SAVE, sign, Submit, Logout", "Live Orders: the 5 pcs he submitted last"),
 ].map((b, i) => ({ no: i + 1, ...b }));
 
 export const bugOf = (id) => BUGS.find((b) => b.id === id) || null;
