@@ -735,6 +735,15 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await scanMany(P1); let no = await scanSheet({ S: 2 }, 1); if (!no) no = await scanSave(); const n = await inCart(P1); if (n !== 2) throw oops(`${P1} has ${n} pcs after the scan, not 2${no ? ` (the app says "${short(no, 60)}")` : ""}`); return "2 pcs"; });
       await S(async () => { await open(P1); const x = shown(); await d.toTabs(); if (x.total !== 2) throw bug(`the cart has 2 pcs, the booking sheet shows ${list(x.sizes)}: ${x.total} pcs`); return words(x); });
     },
+    async all_stuck(S) {
+      const x = (n) => n.x + n.w / 2, state = () => ticks().map((n) => +!!n.checked).join(""); await S(() => enter(WHO.A, { config: { UseP20: true } }));
+      await S(async () => { await openRaw(P1); await d.goBack(); await rest(1200); await tap(/^Book All$/i); await until((s) => s.has(/Products? Selected/i), 8000, "the sheet of Book All"); await rest(900); await d.goBack(); await rest(1500); if (!read().text(/Options? \(Tap to book\)/i)) throw oops(`Back does not lead to the product's page (screen: ${read().brief()})`); return ticks().length ? `${ticks().filter((n) => n.checked).length} options are still ticked` : "no ticks"; });
+      await S(async () => { const t = read().nodes.find((n) => n.kind === "text" && n.label.trim() === P3 && n.y > 150 && n.h < 24); if (!t) throw oops(`${P3} is not on the product's page`); const was = state(); await hold(x(t), t.y - 12, 60); const up = await soon((s) => s.btn(/^Double Digit$/i), 4000), now = up ? "" : state(); await d.toTabs(); if (!up && now === was) throw bug(`a tap on the picture of ${P3} does nothing, no sheet and no change of the ticks`); return up ? "its sheet opens" : "its tick changes"; });
+    },
+    async nfc_dead(S) {
+      await S(() => enter(WHO.A, { config: { Enable_NFC: true } }));
+      await S(async () => { await d.toTabs(); await d.goTab(0); await rest(1200); const n = read().nodes.filter((x) => /NFC/i.test(String(x.label))).sort((a, z) => z.w * z.h - a.w * a.h)[0]; if (!n) throw oops("Home has no NFC button"); const was = texts(); toasts.length = 0; await hold(n.x + n.w / 2, mid(n), 60); const said = await hear(4000), now = texts(); if (box()) await d.dismiss(); await d.toTabs(); if (!said && now === was) throw bug("a tap on the button does nothing, no page and no message"); return said ? `the app says "${short(said, 80)}"` : "a page opens"; });
+    },
     // ---------- the app's modes for single portals ----------
     async mode_nocart(S) {
       await S(() => enterMode(WHO.A));

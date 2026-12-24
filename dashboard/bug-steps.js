@@ -217,6 +217,10 @@ export const BUGS = [
     MODE, "Product page: a tap on the picture of HTPLAIN-002 opens its sheet", "A tap on the colour strip opens it too"),
   B("mode_colours", 9, "Mode with a choice of colours: nothing is added", "A scan asks which colours to add. When one of the ticked colours is on the list already, none of the others is added either, and nothing is said.",
     MODE, "Scan HTPLAIN-001, tick HTPLAIN-001, Confirm: 1 option on the list", "Scan HTPLAIN-002, tick all three colours, Confirm", "The list has 3 options"),
+  B("all_stuck", 2, "Book All closed without booking: the pictures take no tap", "With Use P20 the product's page has a button Book All. When its sheet is closed without booking, all options stay ticked and a tap on a picture does nothing: no booking sheet, no untick. Only the X on top or leaving the page helps.",
+    `${IN}, Use P20 is on ${PHONE}`, "HTPLAIN-001 > the product's page > Book All, close the sheet with Back", "A tap on the picture of HTPLAIN-003 does something: its sheet opens or its tick changes"),
+  B("nfc_dead", 6, "Scan NFC Code: the button does nothing", "With Enable NFC Home shows a button Scan NFC Code. A tap on it does nothing, there is no message either.",
+    `${IN}, Enable NFC is on ${PHONE}`, "Home > Scan NFC Code: the app asks for a tag or says why it cannot"),
 ].map((b, i) => ({ no: i + 1, ...b }));
 
 export const bugOf = (id) => BUGS.find((b) => b.id === id) || null;
