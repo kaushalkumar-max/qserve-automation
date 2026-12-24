@@ -13,9 +13,9 @@ export const WHO = {
   OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
-export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning", "Modes for single portals", "Passwords and private data", "Client Config"];
+export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning", "Modes for single portals", "Passwords and private data", "Client Config and upload"];
 const B = (id, topic, name, text, ...steps) => ({ id, topic: BUG_TOPICS[topic], name, text, steps });
-const N = (no, ...b) => ({ ...B(...b), no });               // with its own number: some numbers have only an Asana task (101 source code, 102 portal upload, 111 withdrawn)
+const N = (no, ...b) => ({ ...B(...b), no });               // with its own number: 101 has only an Asana task (nothing to see in the app)
 // The app has a mode of its own for some portals (it takes it from the login QR code). Which one a check needs stands in its test case (mode), not here.
 const { A, ORDER, PAGE, C1, MUST, RATING, RTB, OP } = WHO, MODE = `Log in as ${A}, the app in the mode of that portal (this phone only)`, IN = `Log in as ${A}`, TWO = `Log in with two retailers: ${A} and ${WHO.B}`, PHONE = "(this phone only)";
 export const BUGS = [
@@ -222,7 +222,7 @@ export const BUGS = [
     `${IN}, Use P20 is on ${PHONE}`, "HTPLAIN-001 > the product's page > Book All, close the sheet with Back", "A tap on the picture of HTPLAIN-003 does something: its sheet opens or its tick changes"),
   B("nfc_dead", 6, "Scan NFC Code: the button does nothing", "With Enable NFC Home shows a button Scan NFC Code. A tap on it does nothing, there is no message either.",
     `${IN}, Enable NFC is on ${PHONE}`, "Home > Scan NFC Code: the app asks for a tag or says why it cannot"),
-  // ---------- 24 December, third part: the numbers are the ones of the Asana tasks (101, 102 and 111 have no check, see N above) ----------
+  // ---------- 24 December, third part: the numbers are the ones of the Asana tasks (101 has no check, see N above) ----------
   // (these three only say what must be true, the Asana tasks have the details)
   N(98, "event_password", 10, "Login: the events hold no password", "What the app tells the statistics tool about a login must not hold the password. The Asana task has the details.",
     `Log in as ${A}, the events are taken on the way`, "No event holds the password"),
@@ -230,6 +230,8 @@ export const BUGS = [
     `Log in as ${ORDER} (Confirm Order with OTP on, ${PHONE.slice(1)}`, "Cart > SAVE: the page Confirm OTP", "The server checks the number"),
   N(100, "signup_mails", 10, "Sign-up page: loads only what its form needs", "The page is open to everybody, so its lists may hold only what the form needs. The Asana task has the details.",
     "Open Sign up", "Its lists hold names only"),
+  N(102, "mrp_paise", 11, "Data Upload: MRP with paise is saved as 0.00", "HTPAISE-001 was uploaded with the MRP 99.99 (Data Upload > Product). The portal said \"InsertionComplete\" and saved 0.00. After a fix the row has to be uploaded once more, then this check turns green.",
+    IN, "HTPAISE-001 has the MRP 99.99"),
   N(103, "must_limits", 2, "Must buys: minimum and maximum are not checked", "The file for the must buys has a Minimum Qty and a Maximum Qty (5 and 20 for HTMUST-001). The app neither shows nor checks them.",
     `Log in as ${MUST}`, "Book HTMUST-001: 3 pcs", "Book HTMUST-001: 36 pcs", "The app says that the must buy has a minimum and a maximum"),
   N(104, "op_min", 7, "Open Portal: the minimum quantity is not checked", "HTMIN-001 has a minimum of 12 pcs. The venue app refuses less, the Open Portal takes 1 pc.",
@@ -246,6 +248,8 @@ export const BUGS = [
     IN, "Hold HTPLAIN-001, tick HTPLAIN-002, OK, S 2, 1 set, Add to cart", "The sheet says for which month the pieces are"),
   N(110, "scan_look", 8, "Scan Multiple QR Code does not know Looks", "The scan button in the middle opens a Look from its QR code. \"Scan Multiple QR Code\" says \"QR Not Found\" to the same code.",
     IN, "Scan the Look LOOKW1 with the button in the middle", "Scan Multiple QR Code takes the same code"),
+  N(111, "picture_foreign", 6, "Option with an empty picture address: a foreign site is asked", "When the portal sends an empty address for the picture, the big picture is asked for at a short link of another company. No option on debug has an empty address today.",
+    `Log in as ${A}, HTPLAIN-001 has an empty picture address ${PHONE}`, "HTPLAIN-001: tap the small picture in the booking sheet", "Only our own addresses are asked"),
   N(112, "search_marks", 4, "Search: wrong letters are marked, sizes end with a comma", "In the search on Home the typed letters should be marked. Always the first letters of the code are marked instead.",
     IN, "Home > Search: PLAIN-001", "PLAIN-001 is marked, the sizes do not end with a comma"),
   N(113, "long_names", 6, "Long names run off the screen", "Long names are not shortened: the retailer's name leaves Home on the right, a long category name pushes Qty and Amount out of the cart.",

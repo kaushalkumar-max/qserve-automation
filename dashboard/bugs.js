@@ -854,6 +854,21 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await scan(L, 5000); const g = box(); one = g ? "" : texts(); const t = g ? g.text : one; if (g) await d.dismiss(); await away(); await d.toTabs(); if (!one || NONE.test(t)) throw oops(`the button in the middle does not know ${L} either ("${short(t, 60)}")`); return `the Look opens: ${short(one, 60)}`; });
       await S(async () => { const l = await scanMany(L); if (box()) await d.dismiss(); await d.toTabs(); if (l[0]) throw bug(`Scan Multiple QR Code says "${short(l[0].replace(L + ": ", ""), 60)}" to the same code`); return "its options are on the list"; });
     },
+    async picture_foreign(S) {
+      // debug sends an address or nothing for every option, never an empty text: this phone gets one for a single option
+      const seen = []; await S(() => enter(WHO.A, { product: (p) => { if (p.Option === P1) p.ImageUrl = ""; } }));
+      await S(async () => {
+        await open(P1); const w = frame.contentWindow, I = w.HTMLImageElement.prototype, src = Object.getOwnPropertyDescriptor(I, "src"); // a picture from somewhere else is noted and not loaded
+        Object.defineProperty(I, "src", { ...src, set(u) { let h = ""; try { const a = new URL(String(u), w.location.href); if (/^https?:$/.test(a.protocol) && a.origin !== location.origin && !/(^|\.)qartsolutions\.com$/.test(a.host)) h = a.host; } catch { /* no address */ } if (h) seen.push(h); src.set.call(this, h ? "data:," : u); } });
+        try { const b = read().nodes.find((n) => n.kind === "button" && n.x < 40 && n.w > 90 && n.h > 60 && n.y > 100); if (!b) throw oops("the booking sheet has no picture to tap"); await press(b, 3000); await rest(1500); } finally { Object.defineProperty(I, "src", src); }
+        await away(); await d.toTabs(); return seen.length ? `asked for a picture: ${[...new Set(seen)].join(", ")}` : "no other address was asked";
+      });
+      await S(async () => { if (seen.length) throw bug(`the picture viewer asks ${[...new Set(seen)].join(", ")} for the picture, this address does not belong to QArt`); return "only our own addresses"; });
+    },
+    async mrp_paise(S) {
+      const O = "HTPAISE-001"; let mrp = null; await S(() => enter(WHO.A, { see: [[PRODUCTS, (j) => { const p = (Array.isArray(j) ? j : j.Products || j.Data || []).find((x) => x.Option === O); if (p) mrp = +p.MRP; return false; }]] }));
+      await S(async () => { if (mrp == null) throw oops(`${O} is not in the catalogue: upload its row again (Data Upload > Product, MRP 99.99)`); if (Math.abs(mrp - 99.99) > 0.001) throw bug(`${O} was uploaded with the MRP 99.99, the portal has ${mrp.toFixed(2)}`); return "99.99"; });
+    },
     async search_marks(S) {
       const T = "PLAIN-001"; let comma = "", marked = null; await S(async () => { const t = await enter(WHO.A); ink.on(); return t; });
       await S(async () => { ink.clear(); const l = await homeSearch(T), hit = l.find((x) => x.includes(P1)); if (!hit) throw oops(`searching ${T} does not find ${P1}`); if (/,\s*$/.test(hit)) comma = hit.trim().split(/\s+/).slice(-1)[0]; const p = ink.texts.filter((x) => x.text.toUpperCase() === P1).pop(); marked = p && p.parts.filter((x) => x.t).length > 1 ? p.parts.filter((x) => x.t).map((x) => x.t) : null; await d.toTabs(); return `${P1} is found${marked ? `, marked in two pieces: ${marked.join(" | ")}` : ""}`; });
@@ -873,7 +888,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async ring_small(S) {
       await S(async () => { const t = await enter(WHO.A); screen(360, 640); ink.on(); await rest(1200); return t; }); await S(async () => `${await book(P1, { S: 1 })} pc`);
       await S(async () => {
-        await d.toTabs(); await d.goTab(0); await rest(1200); const t0 = () => ink.find(/^Total Quantity\s+\d/).pop(), r0 = () => ink.rings.filter((x) => x.d > 80).pop();
+        await d.toTabs(); await d.goTab(0); await rest(1200); const t0 = () => ink.find(/^Total Quantity\s+\d/).pop(), r0 = () => ink.rings.filter((x) => x.stroke > 12).pop();
         for (let k = 0; k < 3 && !(t0() && r0()); k++) { await d.goTab(1); await rest(700); await d.goTab(0); await rest(1800); } const t = t0(), r = r0(); if (!t || !r) throw oops("Home shows no ring with Total Quantity");
         const hole = (r.d - r.stroke) / 2, up = Math.min(hole, t.h / 2), wide = 2 * Math.sqrt(hole * hole - up * up); if (t.line > wide) throw bug(`"Total Quantity" needs ${Math.round(t.line)} points, inside the ring there are only ${Math.round(wide)} at this height: the words lie on the ring`); return `${Math.round(t.line)} of ${Math.round(wide)} points`;
       });
@@ -894,7 +909,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       const bad = []; const look1 = (t, re) => { const m = String(t || "").match(re); if (m) bad.push(m[0]); return m; };
       await S(async () => { const t = await enter(WHO.A); await open("HTONE-001"); await d.goBack(); await rest(1200); const x = read().nodes.map((n) => n.label).find((l) => /Options? \(Tap to book\)/i.test(l)) || ""; look1(x, /^1 Options \(Tap to book\)/); return `${t}: "${short(x, 40)}"`; });
       await S(async () => { await pick("HTONE-001"); const x = read().text(/Products? Selected/i)?.label || ""; look1(x, /^1 Products Selected/); await away(); return `"${short(x, 40)}"`; });
-      await S(async () => { const t = await refused(WHO.RATING); look1(t, /Only Booking retailer type allow [a-z-]+ [a-z-]+/i); return t ? `"${short(t.replace(/Something went wrong!?\s*·?\s*/i, ""), 90)}"` : "the app says nothing"; });
+      await S(async () => { const t = await refused(WHO.RATING); look1(t, /Only Booking retailer type allow for multi-retailer login/i); return t ? `"${short(t.replace(/Something went wrong!?\s*·?\s*/i, ""), 90)}"` : "the app says nothing"; });
       await S(async () => { await tags.on(); await enter(WHO.RATING); await scanMany(P1, P2); await tap(/^(Book Now|Edit)$/i); await rest(900); toasts.length = 0; await tap(/^Add to cart$/i); await rest(900); const t = box()?.text || told(); if (box()) await d.dismiss(); await away(); look1(t, /selet a grade/i); return `"${short(t, 90)}"`; });
       await S(async () => { if (bad.length) throw bug(`wrong English: ${bad.map((x) => `"${x}"`).join(", ")}`); return "the texts are right"; });
     },
