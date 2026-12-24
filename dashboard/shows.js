@@ -30,7 +30,7 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
   async function login(n, name, settings) {
     const codes = [];
     for (let i = 1; i <= n; i++) { codes.push((await portalAdmin("create_retailer", { type: "Booking", name: `Claude Show ${name}${n > 1 ? " " + i : ""}` })).code); say(`${codes.length} of ${plural(n, "new retailer")}`); }
-    await tags.on(); await enter(codes[0], settings); for (const c of codes.slice(1)) await second(c);
+    await tags.on(); await enter(codes[0], settings); for (const c of codes.slice(1)) { say(`${codes.indexOf(c)} of ${n} logged in`); await second(c); }
     M = Object.fromEntries(codes.map((c) => [c, {}])); await goods(codes[0]); return codes;
   }
   const no = (codes, i) => `retailer ${i + 1} (${codes[i]})`;
@@ -105,26 +105,24 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   const liveOf = async (c) => { const l = live ? await live(c).catch(() => null) : null; return l ? (l.listed ? l.quantity : 0) : null; };
   async function saved(codes) {
-    let q0 = []; for (let k = 0; k < 5; k++) { q0 = []; for (const c of codes) q0.push(await liveOf(c)); if (codes.every((c, i) => q0[i] == null || q0[i] === cartOf(c))) return `on the portal: ${codes.map(cartOf).join(" · ")} pcs`; await wsleep(3000); }
-    const i = codes.findIndex((c, j) => q0[j] !== cartOf(c)); throw bug(`the app has saved, but Live Orders shows ${q0[i]} pcs for ${no(codes, i)}, his cart has ${cartOf(codes[i])}`);
+    let l = []; for (let k = 0; k < 5; k++) { if (k) await wsleep(3000); l = await Promise.all(codes.map(liveOf)); if (codes.every((c, i) => l[i] == null || l[i] === cartOf(c))) return `on the portal: ${codes.map(cartOf).join(" · ")} pcs`; }
+    const i = codes.findIndex((c, j) => l[j] != null && l[j] !== cartOf(c)); throw bug(`the app has saved, but Live Orders shows ${l[i]} pcs for ${no(codes, i)}, his cart has ${cartOf(codes[i])}`);
   }
   async function submit(from) { if (from) await go(from); const r = await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await wsleep(1200); return `submitted in ${r?.seconds ?? "?"}s, logged out${r?.notes?.length ? ` · ${r.notes.join(" · ")}` : ""}`; }
   // everybody's order on the portal = what his sheet showed when it was booked. Otherwise: what is different, in words
   async function portal(codes) {
-    const bad = [], good = [];
-    for (let i = 0; i < codes.length; i++) {
-      const c = codes[i], mine = M[c] || {}, want = Object.fromEntries(Object.entries(mine).filter(([, x]) => pcs(x)).map(([o, x]) => [o, { qty: pcs(x), lines: Object.fromEntries(Object.entries(x.months).flatMap(([m, n]) => Object.entries(x.sizes).map(([z, v]) => [`${m} ${z}`, v * n]))) }]));
+    const one = async (c, i) => {
+      const mine = M[c] || {}, n = cartOf(c), want = Object.fromEntries(Object.entries(mine).filter(([, x]) => pcs(x)).map(([o, x]) => [o, { qty: pcs(x), lines: Object.fromEntries(Object.entries(x.months).flatMap(([m, k]) => Object.entries(x.sizes).map(([z, v]) => [`${m} ${z}`, v * k]))) }]));
       let got = {}, diff = [], l = null;
-      for (let k = 0; k < 4; k++) {
-        got = await dashboardExcel(c).then((x) => x.active).catch((e) => { if (cartOf(c)) throw e; return {}; }); l = await liveOf(c); diff = compare(want, got, "the portal").diff;
-        if (!diff.length && (l == null || l === cartOf(c))) break; await wsleep(3000);
+      for (let k = 0; k < 3; k++) {
+        if (k) await wsleep(3000);
+        got = await dashboardExcel(c).then((x) => x.active).catch((e) => { if (n) throw e; return {}; }); l = await liveOf(c); diff = compare(want, got, "the portal").diff; if (!diff.length && (l == null || l === n)) return { ok: `${c}: ${n}` };
       }
-      const all = sum(Object.fromEntries(Object.entries(got).map(([o, x]) => [o, x.qty])));
-      if (!diff.length && (l == null || l === cartOf(c))) { good.push(`${c}: ${cartOf(c)}`); continue; }
-      const off = [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((o) => JSON.stringify(Object.entries(want[o]?.lines || {}).sort()) !== JSON.stringify(Object.entries(got[o]?.lines || {}).sort())).map((o) => `${o} ${want[o]?.qty || 0} on the phone, ${got[o]?.qty || 0} on the portal`);
-      bad.push(`${codes.length > 1 ? no(codes, i) : c}: his cart showed ${cartOf(c)} pcs, the portal has ${all}${l != null && l !== all ? ` (Live Orders ${l})` : ""}${off.length ? ` - ${off.slice(0, 3).join("; ")}${off.length > 3 ? ` and ${off.length - 3} more` : ""}` : ""}`);
-    }
-    if (bad.length) throw bug(bad.join(" · ")); return `Excel and Live Orders are right: ${good.join(" · ")} pcs`;
+      const all = Object.values(got).reduce((a, x) => a + x.qty, 0), at = (o) => JSON.stringify(Object.entries(o?.lines || {}).sort());
+      const off = [...new Set([...Object.keys(want), ...Object.keys(got)])].filter((o) => at(want[o]) !== at(got[o])).map((o) => `${o} ${want[o]?.qty || 0} on the phone, ${got[o]?.qty || 0} on the portal`);
+      return { bad: `${codes.length > 1 ? no(codes, i) : c}: his cart showed ${n} pcs, the portal has ${all}${l != null && l !== all ? ` (Live Orders ${l})` : ""}${off.length ? ` - ${off.slice(0, 2).join("; ")}${off.length > 2 ? ` and ${off.length - 2} more` : ""}` : ""}` };
+    };
+    const r = await Promise.all(codes.map(one)), bad = r.filter((x) => x.bad); if (bad.length) throw bug(bad.map((x) => x.bad).join(" · ")); return `Excel and Live Orders are right: ${r.map((x) => x.ok).join(" · ")} pcs`;
   }
   // "Save and Exit" on the card of a retailer who is not open
   async function leave(code) {

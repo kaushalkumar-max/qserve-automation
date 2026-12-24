@@ -451,10 +451,10 @@ async function nsmDump(s, b, kind, read) {
     const day = (n) => new Date(Date.now() + 19800000 - n * 86400000).toISOString().slice(0, 10).split("-").reverse().join("/");   // India's date, as the page sends it
     const range = K.days ? `&fromDate=${encodeURIComponent(day(K.days))}&tillDate=${encodeURIComponent(day(0))}` : "";
     await s.go(P + "RequestDump?DumpType=" + K.type + range, { headers: { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" } });
-    requested = true; const t0 = Date.now(), n0 = (await latest()).length; nextAt = t0 + 60 * 60 * 1000;
-    for (let i = 0; i < 45; i++) {   // the files are written in a few seconds, one NSM after the other
-      const l = await latest();
-      if (l.length && l.length >= n0 && l.every((x) => x.at >= t0 - 5000)) break;
+    requested = true; const t0 = Date.now(), nsms = ((await s.json(P + "GetDump")) || []).length; nextAt = t0 + 60 * 60 * 1000;
+    for (let i = 0, had = -1, still = 0; i < 45; i++) {   // the files are written in some seconds, one NSM after the other
+      const n = (await latest()).filter((x) => x.at >= t0 - 5000).length; still = n === had ? still + 1 : 0; had = n;
+      if ((nsms && n >= nsms) || (n && still >= 8)) break;
       await new Promise((ok) => setTimeout(ok, 2000));
     }
   } else note = `the portal allows one ${K.say} request an hour - the last one was ${new Date(lastReq).toISOString()}, next at ${new Date(nextAt).toISOString()}`;
