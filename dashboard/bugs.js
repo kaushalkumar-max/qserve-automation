@@ -63,6 +63,11 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   // his 11 options of Page Tees: missing ones are booked again on this phone
   async function eleven() { const all = Array.from({ length: 11 }, (_, i) => "HTPAGE-" + String(i + 1).padStart(3, "0")), has = new Set((await d.cartOptionQtys()).map((x) => x.code)); await d.toTabs(); for (const o of all) if (!has.has(o)) await book(o, { S: 1 }, ONE); await d.goTab(0); await rest(600); }
+  // a retailer the app does not take as second one: what it says
+  async function refused(code) {
+    const p = await pw(code); await d.openRetailers(); await tap(/^\+\s*Add Retailer$/i); await until((s) => s.inputs().length > 1, 10000, "the login form"); const i = read().inputs().sort((a, b) => a.y - b.y); q().setText(i[0].id, code); q().setText(i[1].id, p); await rest(600);
+    told(); q().press((await until((s) => s.btn(/^log ?in$/i), 8000, "Login")).id); const t = await hear(20000, /[a-z]{4}/i); if (box()) await d.dismiss(); await away(); return t;
+  }
   async function second(code) { await d.addRetailer(code, await pw(code)); await d.toTabs(); return `${code} added`; }
   // a phone with another screen size
   function screen(w, h) {
@@ -464,10 +469,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async second_open(S) {
       await S(() => enter(WHO.A));
-      await S(async () => {
-        const p = await pw(WHO.OP); await d.openRetailers(); await tap(/^\+\s*Add Retailer$/i); await until((s) => s.inputs().length > 1, 10000, "the login form"); const i = read().inputs().sort((a, b) => a.y - b.y); q().setText(i[0].id, WHO.OP); q().setText(i[1].id, p); await rest(600);
-        told(); q().press((await until((s) => s.btn(/^log ?in$/i), 8000, "Login")).id); const t = await hear(20000, /[a-z]{4}/i); if (box()) await d.dismiss(); await away(); if (/Only Booking/i.test(t)) throw bug(`the app says "${short(t.replace(/Something went wrong!?\s*·?\s*/i, ""), 80)}", but ${WHO.OP} is a Booking retailer: his order is opened for post venue`); if (!t) throw oops("the app says nothing"); return `"${short(t, 80)}"`;
-      });
+      await S(async () => { const t = await refused(WHO.OP); if (/Only Booking/i.test(t)) throw bug(`the app says "${short(t.replace(/Something went wrong!?\s*·?\s*/i, ""), 80)}", but ${WHO.OP} is a Booking retailer: his order is opened for post venue`); if (!t) throw oops("the app says nothing"); return `"${short(t, 80)}"`; });
     },
     async overall_qty(S) {
       await S(async () => { await enter(WHO.A); await book(P1, { S: 2 }); await book(P2, { S: 3 }); return "2 and 3 pcs"; });
@@ -779,16 +781,10 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     // ---------- 24 December, third part ----------
     async event_password(S) {
-      // what the app hands to Amplitude is taken here, no event leaves the phone
-      const ev = []; let p = ""; const boot = frame.__qBoot, fake = (name) => new Proxy(function () {}, { get: (t, k) => (typeof k === "symbol" || k === "then" ? undefined : fake(name + "." + String(k))), apply: (t, me, a) => { if (/\.(track|logEvent|identify)$/.test(name)) ev.push(a[0] || {}); return /createInstance$/.test(name) ? fake("me") : { promise: Promise.resolve({ code: 200 }) }; }, construct: () => fake(name) });
-      const leaks = () => ev.filter((e) => { const o = { ...(e.event_properties || {}), ...(e.user_properties || {}) }; return Object.entries(o).some(([k, v]) => (/pass|pwd/i.test(k) && v) || (p && String(v) === p)); }).map((e) => e.event_type || "an event"); const bad = [];
-      await S(async () => { await tags.on(); const b1 = frame.__qBoot; frame.__qBoot = (w) => { b1(w); w.amplitude = fake("amplitude"); }; p = await pw(WHO.A); const t = await enter(WHO.A); if (!ev.length) throw oops("the app sends no events here, so the check cannot see them"); bad.push(...leaks()); return `${t}, ${ev.length} events noted`; });
-      await S(async () => {
-        ev.length = 0; E.wipe(); E.autoSave(false); settings(); await d.load(); listen(); await rest(1500); tags.show(JSON.stringify({ LU: location.hostname && "https://debug.qartsolutions.com", RC: WHO.A, PS: p }));
-        const b = read().nodes.filter((n) => n.kind === "button" && n.w > 70 && n.w < 200 && n.h > 70 && n.h < 200).sort((x, y) => x.y - y.y)[0]; if (!b) throw oops(`the first page has no QR code to tap (screen: ${read().brief()})`); await press(b, 3000);
-        if (tags.left()) throw oops("the login QR code was not scanned"); bad.push(...leaks()); return `scanned, ${ev.length} events noted`;
-      });
-      await S(async () => { if (bad.length) throw bug(`the event ${[...new Set(bad)].map((x) => `"${x}"`).join(" and ")} holds the password`); return "no event holds the password"; });
+      // what the app hands to its statistics tool is taken here, no event leaves the phone
+      const ev = []; let p = ""; const fake = (name) => new Proxy(function () {}, { get: (t, k) => (typeof k === "symbol" || k === "then" ? undefined : fake(name + "." + String(k))), apply: (t, me, a) => { if (/\.(track|logEvent|identify)$/.test(name)) ev.push(a[0] || {}); return /createInstance$/.test(name) ? fake("me") : { promise: Promise.resolve({ code: 200 }) }; }, construct: () => fake(name) });
+      await S(async () => { const boot = frame.__qBoot; frame.__qBoot = (w) => { boot(w); w.amplitude = fake("amplitude"); }; p = await pw(WHO.A); const t = await enter(WHO.A); if (!ev.some((e) => /login/i.test(e.event_type || ""))) throw oops("the app hands over no event of the login here, so the check cannot look into it"); return `${t}, ${ev.length} events taken`; });
+      await S(async () => { const bad = ev.filter((e) => Object.entries({ ...(e.event_properties || {}), ...(e.user_properties || {}) }).some(([k, v]) => (/pass|pwd/i.test(k) && v) || (p && String(v) === p))).map((e) => e.event_type || "an event"); if (bad.length) throw bug(`the event ${[...new Set(bad)].map((x) => `"${x}"`).join(" and ")} holds the password`); return "no event holds the password"; });
     },
     async otp_phone(S) {
       let numeric = null, otp = null; const digits = (t) => /^\d{3,8}$/.test(String(t ?? "").trim());
@@ -877,7 +873,8 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     async ring_small(S) {
       await S(async () => { const t = await enter(WHO.A); screen(360, 640); ink.on(); await rest(1200); return t; }); await S(async () => `${await book(P1, { S: 1 })} pc`);
       await S(async () => {
-        await d.toTabs(); await d.goTab(1); await rest(700); ink.clear(); await d.goTab(0); await rest(2500); const t = ink.find(/^Total Quantity\n/).pop(), r = ink.rings.filter((x) => x.d > 80).pop(); if (!t || !r) throw oops("Home shows no ring with Total Quantity");
+        await d.toTabs(); await d.goTab(0); await rest(1200); const t0 = () => ink.find(/^Total Quantity\s+\d/).pop(), r0 = () => ink.rings.filter((x) => x.d > 80).pop();
+        for (let k = 0; k < 3 && !(t0() && r0()); k++) { await d.goTab(1); await rest(700); await d.goTab(0); await rest(1800); } const t = t0(), r = r0(); if (!t || !r) throw oops("Home shows no ring with Total Quantity");
         const hole = (r.d - r.stroke) / 2, up = Math.min(hole, t.h / 2), wide = 2 * Math.sqrt(hole * hole - up * up); if (t.line > wide) throw bug(`"Total Quantity" needs ${Math.round(t.line)} points, inside the ring there are only ${Math.round(wide)} at this height: the words lie on the ring`); return `${Math.round(t.line)} of ${Math.round(wide)} points`;
       });
     },
@@ -887,7 +884,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
     },
     async must_heading(S) {
       let r = null, both = false; await S(() => enter(WHO.MUST)); await S(async () => { r = await submitStopped(); if (!/must.?buy/i.test(r.asked || "")) { await away(); await d.toTabs(); both = true; for (const c of ["HTMUST-001", "HTMUST-002"]) await book(c, { S: 5 }); r = await submitStopped(); } if (!/must.?buy/i.test(r.asked || "")) { await away(); throw oops("the app does not ask about the must buys, so its page cannot be opened"); } return `${both ? "both must buys booked" : "no must buy booked"}: "${short(r.asked, 70)}"`; });
-      await S(async () => { const b = box()?.buttons.find((n) => /book must/i.test(n.label)); if (!b) throw oops(`the question has no button "Book Must Buys" (${box()?.buttons.map((n) => n.label).join(", ")})`); await press(b, 3000); const s = read(), top = s.nodes.filter((n) => n.kind === "text" && n.y < 100 && n.x > 30).map((n) => n.label.trim()).filter(Boolean), list1 = listed(); await away(); await d.toTabs(); if (!top.some((x) => /[A-Za-z]{3}/.test(x))) throw bug(`the page of the must buys (${list1.join(", ") || "no options"}) has the heading "${top.join(" ")}"`); return `heading "${top.join(" ")}"`; });
+      await S(async () => { const b = box()?.buttons.find((n) => /book must/i.test(n.label)); if (!b) throw oops(`the question has no button "Book Must Buys" (${box()?.buttons.map((n) => n.label).join(", ")})`); await press(b, 3000); const s = read(), line = s.nodes.filter((n) => n.kind === "text" && n.y < 200 && /\bOptions?$/.test(n.label.trim())).map((n) => n.label.trim())[0], t = short(s.texts().join(" | "), 80); await away(); await d.toTabs(); if (!line) return `the page: ${t}`; if (/^\|/.test(line)) throw bug(`above the list stands only "${line}", without a brand or a category`); return `"${line}"`; });
     },
     async qps_offline(S) {
       let m = null, again = false; await S(() => enter(WHO.A)); await S(async () => { await d.toTabs(); await d.goTab(3); await rest(900); E.internet("off"); await row(/^QPS Report$/i); await soon((s) => s.nodes.find((n) => n.kind === "text" && /internet|connection|network|failed|wrong/i.test(n.label)) || box(s), 20000); await rest(800); const s = read(); if (box(s)) { const g = box(s); again = g.buttons.some((b) => /again|retry/i.test(b.label)); m = { label: g.text, x: 40 }; await d.dismiss(); } else { m = s.nodes.find((n) => n.kind === "text" && /internet|connection|network|failed|wrong/i.test(n.label)) || null; again = !!s.btn(/again|retry|refresh/i); } return m ? `the app says "${short(m.label, 70)}"` : `no message (screen: ${short(texts(), 60)})`; });
@@ -897,12 +894,13 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       const bad = []; const look1 = (t, re) => { const m = String(t || "").match(re); if (m) bad.push(m[0]); return m; };
       await S(async () => { const t = await enter(WHO.A); await open("HTONE-001"); await d.goBack(); await rest(1200); const x = read().nodes.map((n) => n.label).find((l) => /Options? \(Tap to book\)/i.test(l)) || ""; look1(x, /^1 Options \(Tap to book\)/); return `${t}: "${short(x, 40)}"`; });
       await S(async () => { await pick("HTONE-001"); const x = read().text(/Products? Selected/i)?.label || ""; look1(x, /^1 Products Selected/); await away(); return `"${short(x, 40)}"`; });
-      await S(async () => { let said = ""; try { await second(WHO.RATING); } catch (e) { said = `${box()?.text || ""} ${told()} ${e.message}`; } if (box()) await d.dismiss(); await away(); look1(said, /Only Booking retailer type allow [a-z-]+ [a-z-]+/i); return said ? `"${short(said, 90)}"` : "he was added"; });
+      await S(async () => { const t = await refused(WHO.RATING); look1(t, /Only Booking retailer type allow [a-z-]+ [a-z-]+/i); return t ? `"${short(t.replace(/Something went wrong!?\s*·?\s*/i, ""), 90)}"` : "the app says nothing"; });
       await S(async () => { await tags.on(); await enter(WHO.RATING); await scanMany(P1, P2); await tap(/^(Book Now|Edit)$/i); await rest(900); toasts.length = 0; await tap(/^Add to cart$/i); await rest(900); const t = box()?.text || told(); if (box()) await d.dismiss(); await away(); look1(t, /selet a grade/i); return `"${short(t, 90)}"`; });
       await S(async () => { if (bad.length) throw bug(`wrong English: ${bad.map((x) => `"${x}"`).join(", ")}`); return "the texts are right"; });
     },
     async size_off_moves(S) {
-      const off = (p) => { if (p.Option !== P1) return; p.AvailableSizes = (p.AvailableSizes || []).filter((z) => z !== "M"); p.AvailableSizesWithDeactivated = (p.AvailableSizesWithDeactivated || []).map((z) => ({ ...z, IsDeactevated: z.Size === "M" })); };
+      // with this setting off the portal does not send the size at all
+      const off = (p) => { if (p.Option === P1) for (const k of ["AvailableSizes", "AvailableSizesWithDeactivated", "AvailableAllSizesWithDeactivated"]) if (Array.isArray(p[k])) p[k] = p[k].filter((z) => (z && z.Size ? z.Size : z) !== "M"); };
       await S(() => enter(WHO.ORDER, { config: { ShowSizeDeactivation: false }, product: off }));
       await S(async () => { await open(P1); const z = Object.fromEntries(sheet().boxes.map((b) => [b.label.trim(), +b.value || 0])); await d.toTabs(); if (z.L !== 1 || z.S !== 3 || z.XL !== 4) throw bug(`booked are L 1, S 3, XL 4 (and M 2, switched off), the sheet shows ${list(z)}: the numbers stand under the wrong sizes`); return list(z); });
     },

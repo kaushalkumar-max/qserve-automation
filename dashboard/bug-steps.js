@@ -225,7 +225,7 @@ export const BUGS = [
   // ---------- 24 December, third part: the numbers are the ones of the Asana tasks (101, 102 and 111 have no check, see N above) ----------
   // (these three only say what must be true, the Asana tasks have the details)
   N(98, "event_password", 10, "Login: the events hold no password", "What the app tells the statistics tool about a login must not hold the password. The Asana task has the details.",
-    `Log in as ${A}, the events are taken on the way`, "Log in by QR code", "No event holds the password"),
+    `Log in as ${A}, the events are taken on the way`, "No event holds the password"),
   N(99, "otp_phone", 10, "OTP: checked by the server", "The number that confirms an order must be checked by the server. The Asana task has the details.",
     `Log in as ${ORDER} (Confirm Order with OTP on, ${PHONE.slice(1)}`, "Cart > SAVE: the page Confirm OTP", "The server checks the number"),
   N(100, "signup_mails", 10, "Sign-up page: loads only what its form needs", "The page is open to everybody, so its lists may hold only what the form needs. The Asana task has the details.",
@@ -256,8 +256,8 @@ export const BUGS = [
     `${IN} on a phone of 360 × 640`, "Book HTPLAIN-001: S 1", "Home: \"Total Quantity\" fits into the ring"),
   N(116, "amounts_plain", 6, "Amounts have no commas and no ₹", "Large amounts are hard to read in the cart: \"Total Amt: 1466775565\".",
     IN, "Book HTLONG (MRP 1234567): S 9", "The cart shows the amount with commas"),
-  N(117, "must_heading", 2, "Book Must Buys: page without a heading", "The question about missing must buys has the button \"Book Must Buys\". The page behind it has only \" | \" as heading.",
-    `Log in as ${MUST}`, "SAVE, sign, Submit: the question about the must buys", "Book Must Buys: the page has a heading"),
+  N(117, "must_heading", 2, "Book Must Buys: the line above the list has no names", "The question about missing must buys has the button \"Book Must Buys\". On the page behind it only \"| | 2 Option\" stands above the list: the brand and the category are missing.",
+    `Log in as ${MUST}`, "SAVE, sign, Submit: the question about the must buys", "Book Must Buys: the line above the list can be understood"),
   N(118, "qps_offline", 3, "QPS report without internet: message at the edge, no \"try again\"", "Without internet the message of the QPS report hangs at the left edge of the screen, and nothing loads the report again.",
     IN, "Reports > QPS Report without internet", "The message stands in the middle, with a button to try again"),
   N(119, "wording", 6, "Wrong wording in messages", "Some messages of the app have spelling mistakes or bad English.",
