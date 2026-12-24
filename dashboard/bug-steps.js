@@ -36,6 +36,8 @@ export const BUGS = [
     `Log in as ${ORDER} (booked: HTPLAIN-001, L 1, M 2, S 3, XL 4), size M is switched off now ${PHONE}`, "Size report > M > Edit Size: 9", "M still has 2 pcs, or the app says that the size is off"),
   B("month_bin", 0, "Offer Month report: the bin deletes every month", "The bin of an option in one month deletes the option in all months, without a question.",
     IN, "Book HTPLAIN-001: 5 pcs in October, 10 in November", "Offer Month report > October > bin", "November still has its 10 pcs"),
+  B("double_bin", 0, "A double tap on the bin deletes two options", "The bin asks nothing and the list moves up at once. The second tap of a double tap hits the next option and deletes it too.",
+    IN, "Book HTPAGE-001, HTPAGE-002 and HTPAGE-003", "Cart > Page Tees: tap the bin of the first option twice, fast", "Two options are left"),
   B("remark_books", 0, "Remark \"Ok\" books without \"Add to cart\"", "Sizes typed, a remark written, Ok, then Back: the option is in the cart although \"Add to cart\" was never pressed. It also gets past the minimum quantity.",
     IN, "HTPLAIN-001: type S 3 and October 1, write a remark, Ok, Back", "The cart is empty"),
   B("remark_stays", 0, "A deleted option keeps its old remark", "An option with a remark is deleted and opened again: the old remark is still there and is sent with the new booking.",

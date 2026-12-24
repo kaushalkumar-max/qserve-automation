@@ -70,7 +70,9 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   async function hold(x, y, ms = 1200) { const ev = finger(); ev("pointerdown", x, y, true); await wsleep(ms); ev("pointerup", x, y, false); await rest(900); }
   // a real swipe from y0 to y1 (the page moves only if a finger can move it)
-  async function swipe(x, y0, y1) { const ev = finger(); ev("pointerdown", x, y0, true); for (let i = 1; i <= 12; i++) { await wsleep(16); ev("pointermove", x, y0 + (y1 - y0) * i / 12, true); } await wsleep(60); ev("pointerup", x, y1, false); await rest(900); }
+  async function swipe(x, y0, y1, x1 = x) { const ev = finger(); ev("pointerdown", x, y0, true); for (let i = 1; i <= 12; i++) { await wsleep(16); ev("pointermove", x + (x1 - x) * i / 12, y0 + (y1 - y0) * i / 12, true); } await wsleep(60); ev("pointerup", x1, y1, false); await rest(900); }
+  // two real taps on one spot, as fast fingers do it
+  async function tapTwice(n, gap = 150) { const ev = finger(), x = n.x + n.w / 2, y = n.y + n.h / 2; for (let i = 0; i < 2; i++) { ev("pointerdown", x, y, true); await wsleep(45); ev("pointerup", x, y, false); if (!i) await wsleep(gap); } await rest(2000); }
   async function menu(re) { await d.toTabs(); await d.openMenu(); await tap(re); }
 
   // ---------- one option: search, sizes, months, Add to cart ----------
@@ -330,6 +332,14 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
       let asked = ""; await S(() => enter(WHO.A)); await S(async () => { const t = await book(P1, { S: 5 }, TWO); return `${t} pcs: October 5, November 10`; });
       await S(async () => { await report("OfferMonth Report"); await groupRow(/October/, /./); asked = await bin(P1); if (asked) { const y = box()?.buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y); } await d.toTabs(); return asked ? `the app asks "${short(asked, 80)}"` : "deleted in October, no question"; });
       await S(async () => { const n = await inCart(P1); if (n !== 10) throw bug(`the bin in October deleted ${P1} in every month${asked ? "" : ", without a question"}: ${n ? `${n} pcs` : "nothing"} left, November had 10 pcs`); return "10 pcs left (November)"; });
+    },
+    async double_bin(S) {
+      const O = ["HTPAGE-001", "HTPAGE-002", "HTPAGE-003"]; await S(() => enter(WHO.A)); await S(async () => { for (const o of O) await book(o, { S: 1 }, ONE); return "3 options, 1 pc each"; });
+      await S(async () => {
+        await d.goTab(4); const k = (await d.cartBrands()).flatMap((b) => b.rows).find((r) => /Page Tees/.test(r.category)); if (!k) throw oops("the cart has no Page Tees"); await d.goTab(4); await d.openCategory(k); await rest(600); const b = () => d.listRows(read())[0]?.bin, W = frame.contentWindow.innerWidth; if (!b()) throw oops("the list has no bin");
+        for (let i = 0; i < 3 && b().x + b().w > W - 2; i++) await swipe(W - 40, b().y + b().h / 2, b().y + b().h / 2, 60); await tapTwice(b()); await d.toTabs(); return "tapped twice within a fifth of a second";
+      });
+      await S(async () => { const l = (await d.cartOptionQtys()).map((x) => x.code); await d.toTabs(); if (l.length === 3) throw oops("the taps have not reached the bin"); if (l.length < 2) throw bug(`two options are gone (left: ${l.join(", ") || "nothing"}): the second tap hit the next option, no question was asked`); return `left: ${l.join(", ")}`; });
     },
     async remark_books(S) {
       await S(() => enter(WHO.A)); await S(async () => { await open(P1); await type({ S: 3 }); await months(ONE); await remark("please send early"); await d.goBack(); await rest(900); await d.toTabs(); return 'Remark "Ok", then the phone\'s Back; "Add to cart" was not pressed'; });
@@ -666,7 +676,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   return {
     has: (id) => !!CHECKS[id],
     // the same hands for a test of another kind: with(fn) runs it and tidies the phone afterwards
-    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap, swipe, hold },
+    tools: { E, enter, second, pw, listen, told, hear, settings, screen, menu, open, type, months, add, book, shown, words, list, sheet, remark, pick, chosen, several, bookTwo, report, seek, row, groupRow, optRows, listed, bin, cells, editSize, refreshCut, homeSearch, brandSearch, names, sign, submitStopped, away, filterOpen, values, tick, apply, coreOnly, grade, rtbTable, packs, looksPage, lookGroup, lookGroups, part, opAdd, opShown, bookOne: book, q, read, press, tap, swipe, tapTwice, hold },
     with: async (fn) => { try { return await fn(); } finally { done(); } },
     async run(id, step) {
       const b = bugOf(id); if (!b || !CHECKS[id]) throw oops(`there is no check called "${id}"`);
