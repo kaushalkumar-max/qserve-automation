@@ -13,9 +13,10 @@ export const WHO = {
   OPRTB: "47091",                                // RTB, 52 pcs booked at the venue, his order is opened for post venue
   P1: "87224", P2: "87325",                      // two booking retailers with an order each: HTPLAIN-001, S 2 and M 3
 };
-export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning"];
+export const BUG_TOPICS = ["Orders and saving", "Several retailers", "Must buys, rating, RTB, packs", "Reports", "Search, filter, core products", "Looks", "Screens", "Open Portal", "Scanning", "Modes for single portals"];
 const B = (id, topic, name, text, ...steps) => ({ id, topic: BUG_TOPICS[topic], name, text, steps });
-const { A, ORDER, PAGE, C1, MUST, RATING, RTB, OP } = WHO, IN = `Log in as ${A}`, TWO = `Log in with two retailers: ${A} and ${WHO.B}`, PHONE = "(this phone only)";
+// The app has a mode of its own for some portals (it takes it from the login QR code). Which one a check needs stands in its test case (mode), not here.
+const { A, ORDER, PAGE, C1, MUST, RATING, RTB, OP } = WHO, MODE = `Log in as ${A}, the app in the mode of that portal (this phone only)`, IN = `Log in as ${A}`, TWO = `Log in with two retailers: ${A} and ${WHO.B}`, PHONE = "(this phone only)";
 export const BUGS = [
   // ---------- orders and saving ----------
   B("refresh_weak", 0, "Refresh on weak internet empties the catalogue", "Menu > Refresh and the internet drops while the products load. The app shows a technical message, and afterwards every brand is empty and search finds nothing. Nothing can be booked until a Refresh works.",
@@ -202,9 +203,27 @@ export const BUGS = [
     `${IN}, HTPLAIN-001 has two related products nobody has ${PHONE}`, "HTPLAIN-001 > View Related: the app says that there are none"),
   B("op_deleted", 7, "Open Portal: a deleted option still shows its old numbers", "An option is deleted in the cart. Its booking sheet still has the old pieces, as if it were booked.",
     `Log in as ${OP} (Open Portal)`, "HTPLAIN-003: October S 4, then delete it in the cart", "Open HTPLAIN-003 again: no numbers"),
+  B("edit_back", 3, "Edit Size comes back after a new scan", "The phone remembers a size that was changed with Edit Size. When the same option is scanned again with other pieces, the cart is right, but its booking sheet still shows the old ones, and Add to cart books them again.",
+    IN, "Book HTPLAIN-001: S 1, M 1. Size report > S > Edit Size: 5", "Scan Multiple QR Code: HTPLAIN-001, S 2, 1 set, Save: 2 pcs in the cart", "The booking sheet of HTPLAIN-001 shows S 2 too"),
+  B("mode_nocart", 9, "One portal's mode: no offer month and no Add to cart", "The app has a mode of its own for some portals. In one of them the booking sheet has neither offer months nor the button Add to cart, so nothing can be booked with it. The Asana task says which portal.",
+    MODE, "HTPLAIN-001: the booking sheet has offer months and Add to cart"),
+  B("mode_emptied", 9, "Mode with Save per month: an emptied option stays in the cart", "All sizes of a booked option are emptied. Its sheet looks as if nothing were booked, but the cart keeps the old pieces, and they are submitted.",
+    MODE, "HTPLAIN-001: S 2, Save at October: 2 pcs in the cart", "Empty S, close the sheet, close the app and open it again", "HTPLAIN-001 is not in the cart any more"),
+  B("mode_split", 9, "Mode with splits: a split wipes the remark", "A remark is typed for an option, then the split S1, S2 or S3 is chosen: the remark is gone, only the split is left.",
+    MODE, "HTPLAIN-001: S 2, Save at October, remark \"please send early\"", "Tap the split S2", "The remark is still there"),
+  B("mode_look", 9, "Mode that saves by itself: looking at an option changes its pieces", "An option booked with 3 sets is opened and closed again, nothing is typed. The app saves it with 1 set, the other pieces are gone.",
+    MODE, "Hold HTMONTH-002: 2 pcs, 3 sets, Add to cart: 6 pcs", "Open HTMONTH-002 and close it again", "The cart still has 6 pcs of it"),
+  B("mode_strip", 9, "Mode with a colour strip: the strip takes no tap", "The name of the colour lies across the picture of every option. A tap on it does nothing, the rest of the picture opens the booking sheet.",
+    MODE, "Product page: a tap on the picture of HTPLAIN-002 opens its sheet", "A tap on the colour strip opens it too"),
+  B("mode_colours", 9, "Mode with a choice of colours: nothing is added", "A scan asks which colours to add. When one of the ticked colours is on the list already, none of the others is added either, and nothing is said.",
+    MODE, "Scan HTPLAIN-001, tick HTPLAIN-001, Confirm: 1 option on the list", "Scan HTPLAIN-002, tick all three colours, Confirm", "The list has 3 options"),
+  B("all_stuck", 2, "Book All closed without booking: the pictures take no tap", "With Use P20 the product's page has a button Book All. When its sheet is closed without booking, all options stay ticked and a tap on a picture does nothing: no booking sheet, no untick. Only the X on top or leaving the page helps.",
+    `${IN}, Use P20 is on ${PHONE}`, "HTPLAIN-001 > the product's page > Book All, close the sheet with Back", "A tap on the picture of HTPLAIN-003 does something: its sheet opens or its tick changes"),
+  B("nfc_dead", 6, "Scan NFC Code: the button does nothing", "With Enable NFC Home shows a button Scan NFC Code. A tap on it does nothing, there is no message either.",
+    `${IN}, Enable NFC is on ${PHONE}`, "Home > Scan NFC Code: the app asks for a tag or says why it cannot"),
 ].map((b, i) => ({ no: i + 1, ...b }));
 
 export const bugOf = (id) => BUGS.find((b) => b.id === id) || null;
 export const isBug = (type) => type === "bug";
-export const BUG_BLOCKS = { bug: { label: "Bug check", params: { id: { type: "choice", options: BUGS.map((b) => b.id), default: BUGS[0].id, label: "bug" } } } };
+export const BUG_BLOCKS = { bug: { label: "Bug check", params: { id: { type: "choice", options: BUGS.map((b) => b.id), default: BUGS[0].id, label: "bug" }, mode: { type: "text", default: "", label: "mode of the app" } } } };
 export const bugNames = (b) => bugOf(b.id)?.steps || [`Bug check ${b.id}`];

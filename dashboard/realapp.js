@@ -920,7 +920,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   if (!steps.length) throw new StepFailed("this test case has no steps");
   // checks of known bugs: each brings its own steps, its own retailer and its own phone (bugs.js)
   const bugs = steps.filter((x) => isBug(x.type));
-  if (bugs.length) { const C = bugCheck({ d, frame: env.frame, facts, live: env.portalLive, say: (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } } }); for (const b of bugs) await C.run(b.id, step); return; }
+  if (bugs.length) { const C = bugCheck({ d, frame: env.frame, facts, live: env.portalLive, say: (t) => { try { if (env.progress) env.progress(t); } catch { /* only a message */ } } }); for (const b of bugs) await C.run(b.id, step, b); return; }
   // a step that needs the app open, with no Log in before it, logs in inside its own row (rows stay aligned)
   const runStep = step;
   step = (n, fn) => runStep(n, async () => {
