@@ -120,7 +120,7 @@ export function bugCheck({ frame, d, say = () => {}, facts = {}, live = null }) 
   const inCart = async (code) => { const r = (await d.cartOptionQtys()).find((x) => x.code === code); await d.toTabs(); return r ? r.qty : null; };
   // the remark behind the button on top of the booking sheet; text = null only reads it
   async function remark(text) {
-    const b = read().nodes.filter((n) => n.kind === "button" && n.w > 40 && n.w < 56 && n.x > frame.contentWindow.innerWidth - 110).sort((a, z) => a.y - z.y)[0]; if (!b) throw oops("the booking sheet has no remark button");
+    const b = read().nodes.filter((n) => n.kind === "button" && n.w > 40 * (frame.remote?.factor || 1) && n.w < 56 && n.x > frame.contentWindow.innerWidth - 110).sort((a, z) => a.y - z.y)[0]; if (!b) throw oops("the booking sheet has no remark button");
     await press(b); const i = read().inputs().slice(-1)[0], was = String(i?.value || "");
     if (text != null) { q().setText(i.id, text); await rest(500); await tap(/^ok$/i); await rest(1000); }
     return was;
