@@ -9,6 +9,7 @@ import { driver, snapshot, TESTS, StepFailed, BLOCKS, BRANDS, normalizeSteps, st
 import { realDriver, runReal, REAL_STEPS } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { isTs } from "./tradeshow-steps.js";
+import { isBug, BUGS, BUG_TOPICS } from "./bug-steps.js";
 import { handNet } from "./phone-env.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
@@ -192,7 +193,7 @@ function renderRunner() {
   if (!S.run && $("#liveTop")) $("#liveTop").innerHTML = liveLine(null);
 }
 
-// ---------------- the tests, in three boxes ----------------
+// ---------------- the tests, in four boxes ----------------
 // A box opens the list of its own tests, sorted by topic. A test finds its box by what it does and its topic by its key.
 const BOXES = [
   { id: "wop", name: "WOP", sub: "Without Open Portal", icon: '<path d="M6 8h12l1 12H5z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/>', topics: [
@@ -203,13 +204,15 @@ const BOXES = [
   { id: "show", name: "Tradeshow", sub: "Problems at the show", icon: '<path d="M4 9.5 5.6 4h12.8L20 9.5a2.7 2.7 0 0 1-5.3 0 2.7 2.7 0 0 1-5.4 0 2.7 2.7 0 0 1-5.3 0zM5.8 12.6V20h12.4v-7.4"/>', topics: [
     ["Logging in", /^t_show_login_/], ["Submitting", /^t_show_(submit|multi)_/], ["Internet and saving", /^t_show_(offline|autosave|weak|slow)/],
     ["Phones", /^t_show_(two|phone|next|clock)/], ["Deactivated options", /^t_show_deact_/], ["OTP", /^t_show_otp/], ["Packs and P20", /^t_show_(pack|bookall|p20)/]] },
+  { id: "bugs", name: "App bugs", sub: "Red until the app is fixed", icon: '<path d="M8.5 9a3.5 3.5 0 0 1 7 0M7 12a5 5 0 0 1 10 0v3.5a5 5 0 0 1-10 0zM12 10.5V20M3.5 13.5H7M17 13.5h3.5M4.5 8l2.7 2M19.5 8l-2.7 2M4.8 19.5l2.7-2M19.2 19.5l-2.7-2"/>',
+    topics: BUG_TOPICS.map((t) => [t, new RegExp(`^t_bug_(${BUGS.filter((b) => b.topic === t).map((b) => b.id).join("|")})_debugonly$`)]) },
 ];
-const boxOf = (c) => BOXES[isShowCase(c) ? 2 : isOpCase(c) ? 1 : 0];
+const boxOf = (c) => BOXES[isBugCase(c) ? 3 : isShowCase(c) ? 2 : isOpCase(c) ? 1 : 0];
 const topicOf = (c) => (ownCase(c) ? "Made by you" : (boxOf(c).topics.find(([, key]) => key && key.test(c.key)) || ["More"])[0]);
 const picked = () => S.cases.filter((c) => S.selected.has(c.key));
 // a test's name in the list: without what the box and the topic say already, its number in front
 function shortName(c, full) {
-  const m = c.name.match(/^(?:Show|Open Portal ·) (\d+\w?)(?: ·|\.) (.+)$/);
+  const m = c.name.match(/^(?:Show|Bug|Open Portal ·) (\d+\w?)(?: ·|\.) (.+)$/);
   let name = m ? m[2] : c.name;
   if (!full) name = name.replace(/^(?:Booking|Reports|Export cart|Copy order) · |^Order Module /, "");
   name = name.replace(/ \(QA\)$/, ""); if (name.length > 44) name = name.replace(/ \([^()]*\)$/, "");
@@ -398,11 +401,13 @@ function giftPictures(w) {
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
 const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
-const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
+const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || isBug(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
 // what goes wrong at a tradeshow (internet, a closed app, two phones ...)
 const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
+// one known bug of the app each: red as long as the bug is in the app
+const isBugCase = (c) => (c.steps || []).some((x) => x && isBug(x.type));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)

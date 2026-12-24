@@ -53,7 +53,11 @@ function phone(frame, hand) {
       P.given = { ...g }; return true;
     }],
   ];
-  const giver = (url, base) => { const p = path(url, base).path, r = GIVE.find(([re, on]) => re.test(p) && on()); return r ? (text) => { const j = JSON.parse(text); return r[2](j, r[1]()) ? JSON.stringify(j) : text; } : null; };
+  //   give.answers = [[/GetProductsWithSizes$/i, (json) => { ...change it... }]]   any other answer of the server, for this phone only
+  const giver = (url, base) => {
+    const p = path(url, base).path, r = GIVE.find(([re, on]) => re.test(p) && on()), more = (P.give.answers || []).filter(([re]) => re.test(p)); if (!r && !more.length) return null;
+    return (text) => { const j = JSON.parse(text); let changed = !!r && r[2](j, r[1]()); for (const [, fn] of more) changed = fn(j) !== false || changed; return changed ? JSON.stringify(j) : text; };
+  };
   // the app reads the answer as bytes or as text: both say the same
   function giveTo(win, x, fn) {
     const XP = win.XMLHttpRequest.prototype, raw = Object.getOwnPropertyDescriptor(XP, "response").get; let text = null, bytes = null;
@@ -78,7 +82,7 @@ function phone(frame, hand) {
     XP.send = function (body) {
       const x = this, q = x.__q || { m: "GET", u: "", h: [] }, args = arguments;
       if (!outside(q.u, base())) return xs.apply(x, args);
-      const c = note(q.m, q.u);
+      const c = note(q.m, q.u); c.sent = () => { try { return typeof body === "string" ? body : body && body.byteLength != null ? new win.TextDecoder().decode(body) : ""; } catch { return ""; } };
       // from now on the app hears only what we let through
       if (!x.__qguard) { x.__qguard = true; for (const t of ["readystatechange", "progress", "load", "loadend", "error", "abort", "timeout"]) x.addEventListener(t, (e) => { if (x.__qdead && !e.__q) e.stopImmediatePropagation(); }, true); }
       c.fail = (why) => { if (x.__qdead) return; settle(c, why || "no internet"); x.__qdead = true; try { xa.call(x); } catch { /* not sent */ } x.dispatchEvent(mine("error")); x.dispatchEvent(mine("loadend")); };
