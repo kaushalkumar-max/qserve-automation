@@ -1,0 +1,220 @@
+// Free work on a real tablet (QServe Test) with the dashboard's own hands: the app driver (realid.js), the tools of the bug checks
+// (bugs.js) and the situations of the tradeshow tests (shows.js). ci/tablet-drive.mjs loads this file into the page of the remote
+// control when the queue has an item with "lab": "L.something()". What is seen goes to the log of the session, pictures to its
+// encrypted pictures. Everything happens on the test portals with retailers made for it.
+(async () => {
+  const [I, R, B, S, W0, X, P, SH] = await Promise.all(["realid", "realapp", "bugs", "sim", "wtimer", "cart-export", "bug-steps", "shows"].map((f) => import(`/${f}.js`)));
+  const zz = W0.wsleep, T = window.qTablet?.(), tab = !!(T && T.state === "on"), frame = tab ? T.frame : document.querySelector("#simFrame"), base = R.realDriver(frame), d = I.idDriver(frame, tab ? T.driver(base) : base);
+  const clock = (t = Date.now()) => new Date(t).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" }), secs = (ms) => (ms / 1000).toFixed(1), short = (t, n = 160) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+  const L = (window.L = { T, d, S, X, zz, said: [], notes: [] }), say = (L.say = (m) => { const l = `${clock()} ${m}`; L.said.push(l); console.log("LAB " + l); });
+  const found = (L.found = (m) => { L.notes.push(m); say("!! " + m); });
+  const stop = () => { if (window.__labStop) throw new Error("asked to stop"); };
+  window.__labStop = false; window.__pics = [];
+
+  // the tablet as the "phone" of the bug checks: closed and opened for real, everything else is the real thing and has no switch
+  if (tab && !frame.__qLab) {
+    frame.__qLab = true; const w = frame.contentWindow; w.MutationObserver ||= class { observe() {} disconnect() {} }; w.document ||= { documentElement: null };
+    const calls = [];
+    frame.__qPhone = {
+      prefs: { set() {}, get(k) { const v = T.prefs?.[String(k).replace(/^flutter\./, "")]; return v == null ? undefined : JSON.stringify(v); } }, give: {}, given: {}, calls, rules: [], live: new Set(), held: [], frame, offline: false,
+      wipe() {}, autoSave() {}, internet() {}, kept: () => 1, boot() {}, close: () => T.close(), cut() { throw new Error("a tablet has no internet switch"); },
+      // the app saves by itself right after it is opened: counted as one call that takes some seconds
+      open: async () => { await T.open(); calls.push({ path: "/api/Order/Save", at: Date.now(), ms: 9000, end: 200 }); },
+    };
+  }
+  const portal = () => window.__qPortal || "debug", live = (code) => fetch(`/api/portal-live?retailer=${encodeURIComponent(code)}&portal=${portal()}`).then((r) => r.json());
+  const C = B.bugCheck({ frame, d, live, say: () => {} }), K = (L.K = C.tools), read = () => d.read(), q = () => d.q();
+  const press = async (n, ms = 900) => { q().press(n.id); await d.drawn(1); await d.rest(ms); };
+  const box = () => { const g = read().dialog(); return g && !(/Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait/i.test(g.text) && g.text.length < 80) ? g : null; };
+
+  // ---------- looking ----------
+  L.mem = () => { const m = T?.mem; return m ? `${m.used} MB (graphics ${m.graphics}, native ${m.native}, java ${m.java}, free ${m.free}, files ${m.files}, threads ${m.threads})` : "-"; };
+  L.scr = (n = 700) => { const s = read(); return `[${s.route.kind || ""} ${s.route.name || ""}]${T?.net ? " (busy)" : ""} ` + s.texts().join(" | ").slice(0, n) + (s.toast ? " ## " + s.toast : ""); };
+  L.btns = () => read().nodes.filter((n) => n.kind === "button").map((n) => `${n.label || n.icon || "?"}@${n.x},${n.y},${n.w}x${n.h}`).join(" | ").slice(0, 1800);
+  L.pic = async (name, scale = 1.33) => { try { const p = tab ? await T.picture(scale) : null; if (p) window.__pics.push([name, p]); return !!p; } catch { return false; } };
+  L.ms = async (fn) => { const a = performance.now(), r = await fn(); return [Math.round(performance.now() - a), r]; };
+  // what the screen showed when, while something else happens
+  L.diary = () => {
+    const D = { on: true, l: [] }; let last = "";
+    (async () => { while (D.on) { try { const s = read(), g = s.dialog(), k = [s.nav().length === 5 ? "tabs" : `${s.route.kind || "-"}`, g ? `"${short(g.text, 60)}"` : "", T?.net ? "busy" : ""].filter(Boolean).join(" "); if (k !== last) { last = k; D.l.push([Date.now(), k]); } } catch { /* between two pages */ } await zz(100); } })();
+    D.end = () => { D.on = false; const a = D.l[0]?.[0] || 0; return D.l.map(([t, k]) => `${secs(t - a)}s ${k}`).join(" > "); }; return D;
+  };
+  // one piece of work: how long it took, what went wrong, a picture when it did
+  L.do = async (name, fn) => {
+    stop(); const a = Date.now(); say(`> ${name}`);
+    try { const r = await fn(); say(`< ${name} · ${secs(Date.now() - a)}s${r != null && r !== "" ? ` · ${typeof r === "string" ? r : JSON.stringify(r)}` : ""} · ${L.mem()}`); return r; } catch (e) {
+      if (/asked to stop/.test(e.message || "")) throw e;
+      say(`x ${name} · ${secs(Date.now() - a)}s · ${short(e.message || e, 400)} · screen: ${L.scr(300)}`); await L.pic("err-" + name);
+      if (tab && T.fell) { const c = T.crashWhy(); found(`the app closed by itself in "${name}": ${c} · ${L.mem()}`); for (let k = 0; k < 120 && !T.live(); k++) await zz(1000); T.fell = null; await zz(8000); }
+      return null;
+    }
+  };
+
+  // ---------- products, orders ----------
+  const sum = (o) => Object.values(o || {}).reduce((a, v) => a + (+v || 0), 0), pcs = (L.pcs = (x) => sum(x?.sizes) * sum(x?.months)), total = (M) => Object.values(M).reduce((a, x) => a + pcs(x), 0);
+  const some = (o) => JSON.stringify(Object.entries(o || {}).filter(([, v]) => +v).map(([k, v]) => [String(k).trim(), +v]).sort()), same = (a, b) => some(a?.sizes) === some(b?.sizes) && some(a?.months) === some(b?.months);
+  const words = (L.words = (x) => (pcs(x) ? `${Object.entries(x.sizes).map(([k, v]) => `${k} ${v}`).join(", ")} · ${Object.entries(x.months).map(([k, v]) => `${k} ${v}`).join(", ")}` : "nothing"));
+  L.dice = (seed) => { let x = seed % 2147483647 || 7; return (n) => (x = (x * 48271) % 2147483647) % n; };
+  // what can be scanned: every option once, with its code and sizes, mixed. o = { brands: /mens/i, sizes: at least so many }
+  L.pool = async (code, { brands = /^(mens|womens|mufti)$/i, sizes = 3, seed = 7 } = {}) => {
+    const seen = new Set(), l = []; for (const p of await S.catalogueFor(code)) { const qr = String(p.QRCode || "").trim(), z = (p.AvailableSizes || []).map((x) => String(x?.Size ?? x?.size ?? x).trim()).filter(Boolean); if (!p.Option || !qr || p.Deactivated || p.IsCore || /^true$/i.test(p.P20 || "") || +p.MinimumArticleQuantity > 1 || !brands.test(String(p.Brand || "").trim()) || z.length < sizes || seen.has(p.Option) || seen.has(qr)) continue; seen.add(p.Option); seen.add(qr); l.push({ option: p.Option, qr, brand: p.Brand, category: p.Category, sizes: z, months: p.OfferMonths || [] }); }
+    const r = L.dice(seed); for (let i = l.length - 1; i > 0; i--) { const j = r(i + 1); [l[i], l[j]] = [l[j], l[i]]; } return l;
+  };
+  L.make = async (name, type = "Booking") => (await S.portalAdmin("create_retailer", { type, name: `Claude K9 ${name}`, region: "North" })).code;
+  // the portal's Excel of his order, size by size, and Live Orders, against what was booked. "" = the same
+  L.portal = async (code, M) => {
+    const want = Object.fromEntries(Object.entries(M).filter(([, x]) => pcs(x)).map(([o, x]) => [o, { qty: pcs(x), lines: Object.fromEntries(Object.entries(x.months).flatMap(([m, k]) => Object.entries(x.sizes).map(([z, v]) => [`${m} ${z}`, v * k]))) }])), n = total(M); let bad = "";
+    for (let k = 0; k < 4; k++) { if (k) await zz(4000); const got = await X.dashboardExcel(code).then((x) => x.active).catch((e) => { if (n) bad = short(e.message, 90); return {}; }), l = await live(code).catch(() => null), diff = X.compare(want, got, "the portal").diff; if (!diff.length && (!l || (l.listed ? l.quantity : 0) === n)) return ""; bad = `app ${n} pcs in ${Object.keys(want).length} options, portal ${Object.values(got).reduce((a, x) => a + x.qty, 0)} in ${Object.keys(got).length}, Live Orders ${l ? (l.listed ? l.quantity : 0) : "?"} · ${X.listDiff(diff)}`; }
+    return bad;
+  };
+  // the app's cart against what was booked
+  L.cart = async (M, deep) => {
+    const c = await d.cartTotals(), n = Object.values(M).filter(pcs).length, bad = c.options !== n || c.qty !== total(M) ? [`the cart says ${c.options} options, ${c.qty} pcs - booked ${n}, ${total(M)}`] : [];
+    if (deep || bad.length) { const l = await d.cartOptionQtys(); for (const [o, x] of Object.entries(M)) { const r = l.find((y) => y.code === o); if (pcs(x) !== (r?.qty || 0)) bad.push(`${o}: cart ${r ? r.qty : "missing"}, booked ${pcs(x)}`); } for (const y of l) if (!M[y.code]) bad.push(`${y.code}: ${y.qty} pcs in the cart, not booked`); }
+    await d.toTabs(); return bad.slice(0, 6).join(" · ");
+  };
+
+  // ---------- the hands ----------
+  L.start = async (code) => { await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
+  // the next retailer in the same app, as at a show: the first page after Logout, a code for the camera that opens the login page
+  // (it carries no login: "0" and "0"), then his ID and password
+  L.next = async (code) => {
+    await d.until((s) => s.has(/^Scan QR Code here$/i) || d.loginPage(s), 40000, "the first page after Logout");
+    for (let k = 0; k < 3 && !d.loginPage(read()); k++) {
+      const s = read(), t = s.text(/^Scan QR Code here$/i), b = s.nodes.filter((n) => n.kind === "button" && n.y > t.y && n.w > 40 && n.h > 40).sort((a, z) => a.y - z.y)[0]; if (!b) throw new Error("no picture of a QR code to tap on the first page: " + L.btns());
+      K.tags.show(JSON.stringify({ LU: `https://${portal()}.qartsolutions.com`, RC: "0", PS: "0" })); q().press(b.id); await d.soon((x) => d.loginPage(x), 15000);
+    }
+    if (!d.loginPage(read())) throw new Error("the login page did not open after the code was scanned"); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end();
+  };
+  L.scan = async (c) => { await d.toTabs(); K.tags.show(c.qr); await d.act((s) => s.nav()[2] || null, (s) => (s.nodes.length > 0 && s.nav().length !== 5) || !!s.dialog(), "the scan button", { wait: 8000 }); if (!(await d.soon(() => K.sheet(), 15000))) throw new Error(`the booking sheet of ${c.option} did not open (screen: ${L.scr(200)})`); await d.sheetReady(c.option); return K.sheet(); };
+  // one option as a person does it, with the time of every part
+  L.book = async (c, sizes, months, M) => {
+    const t = {}; let a = performance.now(); const lap = (k) => { const b = performance.now(); t[k] = Math.round(b - a); a = b; };
+    await d.toTabs(); lap("home"); await L.scan(c); lap("scan"); await K.type(sizes); await K.months(months || { [K.sheet().months[0].name]: 1 }); lap("type"); const x = K.shown(), no = x.total !== pcs(x) ? `${c.option}: the sheet's total is ${x.total}, ${words(x)} are ${pcs(x)}` : ""; if (no) found(no);
+    q().press(K.sheet().adds[0].id); if (!(await d.soon((s) => box() || !d.sheetOf(s), 20000))) throw new Error(`${c.option}: Add to cart does nothing`); if (box()) { const g = box().text; await d.dismiss(); throw new Error(`${c.option}: the app says "${short(g, 90)}"`); } lap("add"); await d.toTabs(); lap("back");
+    if (M) M[c.option] = { sizes: x.sizes, months: x.months }; return t;
+  };
+  L.finish = async (code, M, why = "") => {                          // SAVE, signature, Submit, Logout, the portal
+    const [ms, r] = await L.ms(() => d.confirmOrder(() => {})), a = Date.now(); await d.logoutAfterSubmit(); const out = secs(Date.now() - a), bad = await L.portal(code, M); if (bad) found(`${why}after Submit of ${code}: ${bad}`);
+    return `submitted (the app took ${r?.seconds ?? "?"}s, all of it ${secs(ms)}s${r?.notes?.length ? `, it said ${r.notes.join(" / ")}` : ""}), logged out ${out}s, portal ${bad ? "DIFFERENT" : "the same"}: ${Object.keys(M).length} options, ${total(M)} pcs`;
+  };
+  // closed as with a swipe (or an empty battery) and opened again. now = without waiting for anything
+  L.swipe = async (pause = 1500) => { await T.close(); await zz(pause); await T.open(); T.fell = null; await d.until((s) => s.nav().length === 5 || s.has(/^Scan QR Code here$/i) || s.has(/submitted\s+successfully/i) || d.loginPage(s), 90000, "the app after it was opened again"); await d.rest(2500); };
+  L.kill = async () => { await T.restart({ login: false }); T.fell = null; await d.soon((s) => s.nav().length === 5 || s.has(/^Scan QR Code here$/i) || s.has(/submitted\s+successfully/i) || d.loginPage(s), 60000); await d.rest(3000); };
+  L.finger = (x, y, ms = 45) => T.touch([[0, "down", x, y], [ms, "up", x, y]]);
+  L.taps = (n, times, gap = 120) => { const x = n.x + n.w / 2, y = n.y + n.h / 2, l = []; for (let i = 0; i < times; i++) l.push([i ? gap : 0, "down", x, y], [45, "up", x, y]); return T.touch(l); };
+  const few = (r, z, n = 2) => { const o = {}; for (let i = 0; i < n; i++) o[z[r(z.length)]] = 1 + r(9); return o; };
+
+  // ================================================== the work ==================================================
+  // retailers one after the other in the same app: n of them, k options each
+  L.day = async ({ n = 8, k = 12, seed = 11, pic = true } = {}) => {
+    const r = L.dice(seed), rows = []; let pool = null;
+    for (let i = 0; i < n; i++) {
+      const M = {}, code = await L.make(`Day ${i + 1}`); pool ||= await L.pool(code, { seed });
+      const how = await L.do(`retailer ${i + 1} of ${n}: ${code} logs in`, () => (i ? L.next(code) : L.start(code))); if (how == null) { await L.do("start again", () => L.start(code)); }
+      const c0 = await d.cartTotals().catch(() => null); await d.toTabs(); await d.goTab(0); await d.rest(800); if (c0 && (c0.options || c0.qty)) found(`a new retailer (${code}, number ${i + 1} in this app) starts with ${c0.options} options, ${c0.qty} pcs in the cart`);
+      if (i < 3 && pic) await L.pic(`day${i + 1}-home`); say(`Home: ${L.scr(260)}`);
+      const l = pool.splice(0, k), ts = []; for (const c of l) { stop(); const t = await L.book(c, few(r, c.sizes), null, M).catch((e) => { found(`${code}: ${short(e.message, 200)}`); return null; }); if (t) ts.push(t); if (pic && i < 3 && ts.length === 2) { await L.scan(c).catch(() => {}); await zz(2500); await L.pic(`day${i + 1}-sheet`); await d.toTabs(); } }
+      const bad = await L.cart(M, true); if (bad) found(`${code}: ${bad}`);
+      const avg = ts.length ? secs(ts.reduce((a, t) => a + sum(t), 0) / ts.length) : "?", m0 = T?.mem?.used; const e = await L.do(`${code} submits`, () => L.finish(code, M)); await zz(4000);
+      rows.push(`${i + 1}: ${avg}s an option, ${m0} MB, after Logout ${T?.mem?.used} MB, files ${T?.mem?.files}, threads ${T?.mem?.threads}`); say("DAY " + rows[rows.length - 1]); if (e == null) await L.do("start again", () => d.load());
+    }
+    return rows.join(" || ");
+  };
+
+  // a cart with very many options: login, cart, reports, booking, changing, deleting
+  L.big = async (code, { reports = true, books = 8 } = {}) => {
+    const M = {}; await L.do(`login of ${code} with his big cart`, async () => `${await L.start(code)}`); await L.pic("big-home"); say(`Home: ${L.scr(300)}`);
+    const D = L.diary(); let c = null; await L.do("open the cart", async () => { const [ms, x] = await L.ms(() => d.cartTotals()); c = x; return `${secs(ms)}s: ${x.options} options, ${x.qty} pcs`; }); say("diary: " + D.end()); await L.pic("big-cart");
+    await L.do("open the biggest category of the cart", async () => { const l = (await d.cartBrands()).flatMap((b) => b.rows).sort((a, b) => b.options - a.options), x = l[0]; const [ms] = await L.ms(async () => { await d.openCategory(x); await d.soon((s) => d.listRows(s).length > 0, 60000); }); const s = read(); await L.pic("big-category"); return `${x.category} (${x.options}): ${secs(ms)}s · ${s.text(/^\d+[–-]\d+ of \d+$/)?.label || ""}`; }); await d.toTabs();
+    if (reports) {
+      await d.goTab(3); await d.rest(900); const names = []; const l = () => read().lists.find((x) => !x.grid && x.count > 2); for (let i = 0; i < (l()?.count || 0); i++) { if (!read().item(l().i, i).length) { q().showItem(l().i, i); await d.rest(300); } const b = read().item(l().i, i).find((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)); if (b) names.push(b.label); } say("reports: " + names.join(", "));
+      for (const n of names) { stop(); await L.do(`report ${n}`, async () => { const E = L.diary(), a = performance.now(); await K.report(n); const ms = performance.now() - a, t = E.end(); const s = read(); await d.toTabs(); return `${secs(ms)}s (2.5s of it are waiting) · ${short(s.texts().slice(0, 14).join(" | "), 150)} · ${short(t, 200)}`; }); }
+    }
+    if (books) { const pool = (await L.pool(code, { brands: /^mufti$/i, seed: 5 })).slice(0, books), r = L.dice(3), ts = []; for (const p of pool) { stop(); const t = await L.book(p, few(r, p.sizes), null, M).catch((e) => { found(short(e.message, 200)); return null; }); if (t) { ts.push(t); say(`booked ${p.option}: ${JSON.stringify(t)} = ${secs(sum(t))}s`); } } say(`BIG ${ts.length} more options in the app opened new: ${secs(ts.reduce((a, t) => a + sum(t), 0) / (ts.length || 1))}s each`); }
+    const c2 = await d.cartTotals(); await d.toTabs(); if (c && books && (c2.options !== c.options + Object.keys(M).length || c2.qty !== c.qty + total(M))) found(`big cart: ${c.options} options, ${c.qty} pcs and ${Object.keys(M).length} more with ${total(M)} pcs are ${c2.options} options, ${c2.qty} pcs in the cart`);
+    return `${c2.options} options, ${c2.qty} pcs`;
+  };
+
+  // the catalogue: all of a brand scrolled through, then the pages of many options with their photos
+  L.photos = async (code, { brand = "Mufti", step = 6, open = 60 } = {}) => {
+    await L.do(`login of ${code}`, () => L.start(code)); await L.do(`open ${brand}`, () => d.openBrandById(brand)); await d.rest(2500); await L.pic("brand-top"); const g = () => d.gridOf(read()), n = g()?.count || 0; say(`${brand}: ${n} products, ${L.mem()}`);
+    await L.do("scroll to the end", async () => { let last = 0; for (let i = 0; i < 4000; i++) { stop(); const x = g(); if (!x) throw new Error("the grid is gone"); const to = Math.min(x.count - 1, last + step); q().showItem(x.i, to); await zz(450); if (to === last) { await d.rest(1500); if ((g()?.count || 0) - 1 <= last) break; } last = to; if (i % 20 === 0) say(`product ${last} of ${g()?.count}: ${L.mem()}`); } return `${last + 1} products`; }); await L.pic("brand-end"); await d.toTabs();
+    await L.do(`open ${open} products one after the other`, async () => {
+      await d.openBrandById(brand); await d.rest(1500);
+      for (let i = 0; i < open; i++) { stop(); const t = await d.tile(i * 3, null); if (!t.n) break; q().press(t.n.id); await d.sheetReady("").catch(() => {}); await zz(700); if (i === 2) await L.pic("product-sheet"); if (K.sheet()) { await d.goBack(); await d.rest(500); } if (i === 2) { await L.pic("product-page"); say("product page: " + L.scr(400) + " ## " + L.btns()); } for (let k = 0; k < 2; k++) { await T.stroke(330, 260, 70, 260); await zz(500); } if (i % 10 === 0) say(`product page ${i + 1}: ${L.mem()}`); for (let k = 0; k < 4 && !g(); k++) { await d.goBack(); await d.rest(500); } }
+    }); await d.toTabs(); return L.mem();
+  };
+
+  // the app is gone at the worst moment (battery empty, closed by a swipe): what is left?
+  L.kills = async () => {
+    const r = L.dice(23), M = {}, code = await L.make("Closed App"), pool = await L.pool(code, { seed: 23 }), now = (id) => { q().press(id); return T.restart({ login: false }); };
+    const state = () => { const s = read(); return s.nav().length === 5 ? "Home" : s.has(/submitted\s+successfully/i) ? "submitted" : d.loginPage(s) ? "login" : L.scr(160); };
+    await L.do(`login of ${code}`, () => L.start(code));
+    for (let i = 0; i < 4; i++) await L.do(`closed in the moment of Add to cart (${i + 1})`, async () => {
+      const c = pool.shift(); await L.scan(c); await K.type(few(r, c.sizes, 3)); await K.months({ [K.sheet().months[0].name]: 1 }); const x = K.shown(); await now(K.sheet().adds[0].id); T.fell = null; await d.until((s) => s.nav().length === 5, 60000, "Home"); await d.rest(2500);
+      const l = await d.cartOptionQtys(); await d.toTabs(); const h = l.find((y) => y.code === c.option); if (h) { if (h.qty !== pcs(x)) found(`closed at Add to cart: ${c.option} has ${h.qty} pcs, typed were ${pcs(x)}`); M[c.option] = { sizes: x.sizes, months: x.months }; } return `${c.option} ${h ? `is in the cart with ${h.qty} of ${pcs(x)} pcs` : "is NOT in the cart"}`;
+    });
+    for (let i = 0; i < 6; i++) { const c = pool.shift(); await L.do(`book ${c.option}`, () => L.book(c, few(r, c.sizes), null, M)); }
+    await L.do("closed on the signature page", async () => { const no = await K.sign(); if (no) return no; await L.kill(); const s = state(), bad = s === "Home" ? await L.cart(M, true) : ""; if (bad) found("closed on the signature page: " + bad); return `opens with ${s}`; });
+    for (const wait of [0, 700, 1800]) await L.do(`closed ${wait} ms after Submit`, async () => {
+      const no = await K.sign(); if (no) return no; const b = read().btn(/^Submit$/); q().press(b.id); if (wait) await zz(wait); await T.restart({ login: false }); T.fell = null; await zz(4000); await d.soon((s) => s.nav().length === 5 || s.has(/submitted\s+successfully/i) || d.loginPage(s) || s.has(/^Scan QR Code here$/i), 60000); await d.rest(2500);
+      const s = state(), l = await live(code).catch(() => null), at = `Live Orders ${l ? (l.listed ? `${l.quantity} pcs` : "not there") : "?"}`; await L.pic(`after-submit-${wait}`); if (s === "Home") { const bad = await L.cart(M, true); if (bad) found(`closed ${wait} ms after Submit: ${bad}`); return `opens with Home, the cart is ${bad ? "wrong" : "complete"} · ${at}`; }
+      if (s === "submitted") { await d.logoutAfterSubmit(); await L.do("login again", () => L.next(code)); return `opens with "submitted successfully" · ${at}`; } return `opens with ${s} · ${at}`;
+    });
+    await L.do("the order at the end", () => L.finish(code, M, "closed several times, "));
+    await L.do("closed right after Logout", async () => { await L.kill(); return `opens with ${state()}`; });
+    // closed while the products are loading after the login
+    for (const wait of [1200, 3500, 6000]) await L.do(`closed ${wait} ms after LOGIN`, async () => {
+      if (state() !== "login") await d.load(); const pw = await K.pw(code), i = read().inputs().sort((a, b) => a.y - b.y); await d.rest(2500); q().setText(i[0].id, code); q().setText(i[1].id, pw); await d.rest(700); q().press(read().btn(/^log ?in$/i).id); await zz(wait); await T.restart({ login: false }); T.fell = null; await zz(6000); await d.soon((s) => s.nav().length === 5 || d.loginPage(s) || s.has(/^Scan QR Code here$/i), 60000); await d.rest(4000);
+      const s = state(); await L.pic(`after-login-${wait}`); if (s !== "Home") return `opens with ${s}`; const c = await d.cartTotals(); await d.toTabs(); await d.goTab(1); await d.rest(2500); const cat = read().nodes.filter((n) => n.kind === "button" && /options?$/i.test(n.label)).map((n) => n.label).join(", "); await d.toTabs(); if (!cat) found(`closed ${wait} ms after LOGIN: the app opens with Home, but the catalogue is empty`); if (c.options !== Object.keys(M).length) found(`closed ${wait} ms after LOGIN: the app opens with ${c.options} options in the cart, his order has ${Object.keys(M).length}`); return `opens with Home: cart ${c.options} options, ${c.qty} pcs · catalogue: ${short(cat, 160) || "EMPTY"}`;
+    });
+    return L.notes.join(" || ") || "nothing wrong";
+  };
+
+  // a retailer who books for a long time and changes a lot; the app saves by itself in between. After every few steps the cart is
+  // compared with what he did, at the end the portal
+  L.soak = async ({ minutes = 40, seed = 1, name = "Long Day", submit = true, weights = {} } = {}) => {
+    const r = L.dice(seed * 7919 + 13), M = {}, code = await L.make(name), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), end = Date.now() + minutes * 60000, log = []; let bad0 = L.notes.length;
+    const one = (l) => l[r(l.length)], booked = () => Object.keys(M).filter((o) => pcs(M[o])), wrong = (t) => found(`step ${log.length}: ${t}`);
+    const look = async (o) => { const x = K.shown(); if (!same(x, M[o] || {})) wrong(`${o} opens with ${words(x)}, booked was ${words(M[o])}`); };
+    const put = async (o) => { q().press(K.sheet().adds[0].id); if (!(await d.soon((s) => box() || !d.sheetOf(s), 20000))) throw new Error(`${o}: Add to cart does nothing`); if (box()) { const g = box().text; await d.dismiss(); throw new Error(`${o}: the app says "${short(g, 90)}"`); } await d.rest(700); };
+    const change = async (o) => { const s = K.sheet(), z = s.boxes.filter((b) => b.enabled).map((b) => b.label.trim()), k = one(z), v = r(5) ? 1 + r(9) : 0, now = { ...M[o].sizes }; if (v) now[k] = v; else delete now[k]; if (!sum(now)) now[k] = 1; await K.type(now); if (!r(5) && s.months.length > 1) { const m = { ...M[o].months }, w = one(s.months.map((x) => x.name)); m[w] = (m[w] || 0) + 1; await K.months(m); } const x = K.shown(); if (x.total !== pcs(x)) wrong(`${o}: the sheet's total is ${x.total}, ${words(x)} are ${pcs(x)}`); await put(o); M[o] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${o} -> ${words(M[o])}`; };
+    const act = {
+      async neu() { const c = pool.find((x) => !M[x.option]); await L.scan(c); await look(c.option); const m = K.sheet().months.map((x) => x.name), z = few(r, c.sizes, 1 + r(4)); if (!r(8)) z[one(c.sizes)] = 10 + r(80); await K.type(z); await K.months(r(4) || m.length < 2 ? { [m[0]]: 1 + (r(6) ? 0 : 1) } : { [m[0]]: 1, [m[1]]: 1 + r(2) }); const x = K.shown(); if (x.total !== pcs(x)) wrong(`${c.option}: the sheet's total is ${x.total}, ${words(x)} are ${pcs(x)}`); await put(c.option); M[c.option] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${c.option} ${words(M[c.option])}`; },
+      async again() { const o = one(booked()); await L.scan(by[o]); await look(o); return change(o); },
+      async cart() { const o = one(booked()), c = by[o]; await d.goTab(4); const l = (await d.cartBrands()).flatMap((b) => b.rows).filter((x) => x.category === c.category && x.options > 0); for (const x of l) { await d.goTab(4); await d.openCategory(x); for (let k = 0; k < 30; k++) { const row = d.listRows(read()).find((y) => y.code === o); if (row) { const b = read().nodes.find((n) => n.kind === "button" && String(n.label).trim() === o) || row.btn; if (!b) throw new Error(`${o} cannot be tapped in the cart`); await press(b, 1200); if (!(await d.soon(() => K.sheet(), 12000))) throw new Error(`${o} tapped in the cart: no booking sheet (screen: ${L.scr(200)})`); await d.sheetReady(o); await look(o); return "from the cart: " + await change(o); } const nx = read().icon("next"); if (!nx) break; await press(nx, 700); } } wrong(`${o} (${pcs(M[o])} pcs) is not in the cart's lists`); await d.toTabs(); return ""; },
+      async bin() { const o = one(booked()); if (!(await d.removeOption(o))) wrong(`${o} is not in the cart, it cannot be deleted`); delete M[o]; await d.toTabs(); return `${o} deleted`; },
+      async zero() { const o = one(booked()); await L.scan(by[o]); await look(o); await K.type({}); q().press(K.sheet().adds[0].id); const g = await d.soon(() => box(), 5000), y = g && g.buttons.find((b) => /^yes$/i.test(b.label)); if (!y) { wrong(`${o} emptied: ${g ? g.text : "no question"}`); await d.toTabs(); return ""; } await press(y, 2000); delete M[o]; await d.toTabs(); return `${o} emptied`; },
+      async many() { const f = pool.filter((x) => !M[x.option]), z = f[0].sizes.join("|"), l = f.filter((x) => x.sizes.join("|") === z && x.months.join() === f[0].months.join()).slice(0, 3 + r(4)), s = few(r, f[0].sizes, 2); const no = (await K.scanMany(...l.map((x) => x.qr))).filter(Boolean); if (no.length) throw new Error(no.join(" / ")); const t = await K.scanSheet(s, 1) || await K.scanSave(); if (t && !/saved|success|added/i.test(t)) throw new Error(`Scan Multiple: "${short(t, 90)}"`); for (const c of l) { await L.scan(c); const x = K.shown(); if (some(x.sizes) !== some(s)) wrong(`Scan Multiple: ${c.option} has ${words(x)}, typed was ${JSON.stringify(s)}`); M[c.option] = { sizes: x.sizes, months: x.months }; await d.toTabs(); } return `${l.length} together: ${l.map((x) => x.option).join(", ")}`; },
+      async swipe() { await L.swipe(500 + r(4000)); const b = await L.cart(M, true); if (b) wrong("closed and opened: " + b); return "closed and opened"; },
+      async kill() { const c = pool.find((x) => !M[x.option]); await L.scan(c); const z = few(r, c.sizes, 3); await K.type(z); await K.months({ [K.sheet().months[0].name]: 1 }); const x = K.shown(); q().press(K.sheet().adds[0].id); await T.restart({ login: false }); T.fell = null; await d.until((s) => s.nav().length === 5, 60000, "Home"); await d.rest(2500); const h = (await d.cartOptionQtys()).find((y) => y.code === c.option); await d.toTabs(); if (h) { M[c.option] = { sizes: x.sizes, months: x.months }; if (h.qty !== pcs(x)) wrong(`closed at Add to cart: ${c.option} ${h.qty} pcs, typed ${pcs(x)}`); } return `closed at Add to cart: ${c.option} ${h ? "is in" : "is not in"}`; },
+      async pause() { const s = 20 + r(60); await zz(s * 1000); return `${s}s nothing`; },
+      async report() { const n = one(["Brand Report", "MRP Report", "Size Wise Report At Category", "Color Report"]); await K.report(n); const g = (await d.reportGroups()).reduce((a, x) => a + (x.qty || 0), 0); await d.toTabs(); if (g !== total(M)) wrong(`${n}: ${g} pcs, booked ${total(M)}`); return n; },
+      async refresh() { await K.menu(/^Refresh$/i); await zz(2000); for (let k = 0; k < 200; k++) { const s = read(); if (s.nav().length === 5 && !T.net && !s.dialog()) break; if (box()) { wrong(`Refresh says ${short(box().text)}`); await d.dismiss(); } await zz(500); } await d.rest(2500); const b = await L.cart(M, true); if (b) wrong("after Refresh: " + b); return "Refresh"; },
+    };
+    const bag = Object.entries({ neu: 10, again: 5, cart: 2, bin: 2, zero: 1, many: 1, swipe: 1, kill: 1, pause: 1, report: 1, refresh: 1, ...weights }).flatMap(([k, v]) => Array(v).fill(k));
+    await L.do(`login of ${code}`, () => L.start(code)); let n = 0;
+    while (Date.now() < end) {
+      stop(); const k = booked().length < 4 ? "neu" : one(bag); n++;
+      try { const t = await act[k](); log.push(`${k}: ${t}`); say(`${n}. ${k}: ${t} [${booked().length} options, ${total(M)} pcs, ${T?.mem?.used} MB]`); } catch (e) {
+        if (/asked to stop/.test(e.message)) throw e; log.push(`${k}: x`); wrong(`${k}: ${short(e.message, 260)}`); await L.pic(`soak-${n}-${k}`); if (T?.fell) { for (let j = 0; j < 120 && !T.live(); j++) await zz(1000); T.fell = null; await zz(8000); } try { if (box()) await d.dismiss(); await d.toTabs(); } catch { /* next step */ }
+        // what the app really has now is the new start, so that one mistake is told once
+        try { const l = await d.cartOptionQtys(); await d.toTabs(); for (const o of Object.keys(M)) if (!l.some((y) => y.code === o)) delete M[o]; for (const y of l) if (!M[y.code] || pcs(M[y.code]) !== y.qty) { await L.scan(by[y.code]); const x = K.shown(); M[y.code] = { sizes: x.sizes, months: x.months }; await d.toTabs(); } } catch (e2) { say("could not read the cart again: " + short(e2.message)); }
+        continue;
+      }
+      if (n % 6 === 0) { const b = await L.cart(M, n % 18 === 0).catch((e) => "could not be read: " + short(e.message)); if (b) wrong(b); }
+    }
+    const b = await L.cart(M, true); if (b) wrong("at the end: " + b);
+    if (submit) { await L.do(`${code} submits`, () => L.finish(code, M)); await L.do("login again", () => L.next(code)); const c = await L.cart(M, true); if (c) wrong("after the next login: " + c); }
+    return `${n} steps, ${booked().length} options, ${total(M)} pcs, ${L.notes.length - bad0} things found · ${L.notes.slice(bad0).join(" || ").slice(0, 2500)}`;
+  };
+
+  // one of the tradeshow situations (show-steps.js) on this tablet
+  L.show = async (id) => {
+    const F = {}, V = SH.showPlay({ frame, d, facts: F, live, say: () => {} }), out = [];
+    try { await V.run(id, async (name, fn) => { stop(); const a = Date.now(); try { const r = await fn(); out.push(`ok ${name}`); say(`  ok ${secs(Date.now() - a)}s ${name}${r?.note ? " -> " + short(r.note, 260) : ""}`); return r; } catch (e) { say(`  x ${secs(Date.now() - a)}s ${name} -> ${short(e.message, 600)}`); await L.pic(`show-${id}`); throw e; } }); say(`SHOW ${id}: passed · ${L.mem()}`); return `${id} passed`; } catch (e) { if (/asked to stop/.test(e.message)) throw e; found(`${id}: ${short(e.message, 600)}`); if (T?.fell) { for (let j = 0; j < 120 && !T.live(); j++) await zz(1000); T.fell = null; } return `${id} NOT passed`; }
+  };
+  L.shows = async (...ids) => { const o = []; for (const i of ids) o.push(await L.show(i)); return o.join(" · "); };
+  return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
+})()

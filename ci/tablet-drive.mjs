@@ -28,7 +28,7 @@ http.createServer(async (req, res) => {
 const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-background-timer-throttling"] });
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 940 } }), page = await ctx.newPage();
 page.on("pageerror", (e) => log("page error: " + (e.stack || e.message).slice(0, 500), "error"));
-page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|favicon/.test(m.text())) log("console: " + m.text().slice(0, 400), "error"); });
+page.on("console", (m) => { if (/^LAB /.test(m.text())) return log(m.text().slice(4)); if (m.type() === "error" && !/Failed to load resource|favicon/.test(m.text())) log("console: " + m.text().slice(0, 400), "error"); });
 page.on("dialog", (d) => d.accept().catch(() => {}));
 
 // ---- a real tablet at BrowserStack (the user's own account): opened with the app on it for the time of the tests, then given back.
@@ -63,9 +63,10 @@ async function deviceLog(id) {
 
 async function pictures(id, note) {                                   // encrypted, for whoever has the key
   try {
-    fs.mkdirSync("shots", { recursive: true }); fs.rmSync("shots/tablet.png", { force: true }); await page.screenshot({ path: "shots/page.png" }).catch(() => {});
+    fs.mkdirSync("shots", { recursive: true }); fs.rmSync("shots/tablet.png", { force: true }); for (const f of fs.readdirSync("shots")) if (/^lab-/.test(f)) fs.rmSync("shots/" + f); await page.screenshot({ path: "shots/page.png" }).catch(() => {});
     const p = await page.evaluate(async () => { try { return window.qTablet()?.live() ? await window.qTablet().picture(1.5) : "none is connected"; } catch (e) { return "error " + e.message; } }).catch((e) => "error " + e.message);
     if (/^data:/.test(p || "")) fs.writeFileSync("shots/tablet.png", Buffer.from(p.split(",")[1], "base64")); else log("no picture of the tablet: " + p);
+    for (let i = 0; i < 200; i++) { const x = await page.evaluate(() => (window.__pics || []).shift() || null).catch(() => null); if (!x) break; fs.writeFileSync(`shots/lab-${String(i + 1).padStart(2, "0")}-${String(x[0]).replace(/[^\w-]+/g, "_").slice(0, 60)}.png`, Buffer.from(String(x[1]).split(",")[1] || "", "base64")); }
     fs.writeFileSync("shots/note.txt", note || "");
     sh(`openssl rand -out k2.bin 32 && tar czf shots.tgz shots && openssl enc -aes-256-cbc -pbkdf2 -salt -in shots.tgz -out shots.enc -pass file:k2.bin && openssl pkeyutl -encrypt -pubin -inkey ci/pub.pem -pkeyopt rsa_padding_mode:oaep -in k2.bin -out shots.key.enc && rm -f k2.bin shots.tgz`);
     sh(`git fetch -q origin ci-azure && git checkout -q -B ci-azure FETCH_HEAD && mkdir -p tablet-session && cp ../shots.enc ../shots.key.enc tablet-session/ && echo "${id}" > tablet-session/shots.id && git add tablet-session && git commit -qm "Tablet pictures ${id}" && git push -q origin ci-azure`, { cwd: TOP + "/repo" });
@@ -107,6 +108,12 @@ async function doIt(q) {
 async function play(q) {
   log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return { good: false, why: "the tablet did not connect" };
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
+  // lab: "..." = free work on the tablet with the tools of ci/lab.js. Another id in the branch asks it to stop
+  if (q.lab) {
+    let over = false; const watch = (async () => { while (!over) { await sleep(15000); if (over) break; try { const n = pull(); if (n.stop || n.id !== String(q.id).replace(/ · \d+$/, "")) { log("the list is changed: the work on the tablet is asked to stop"); await page.evaluate(() => { window.__labStop = true; }); break; } } catch { /* next time */ } } })();
+    try { await page.evaluate(fs.readFileSync(SRC + "/ci/lab.js", "utf8")); const r = await page.evaluate(q.lab); log("lab: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("lab error: " + String(e.stack || e.message || e).slice(0, 1800), "error"); }
+    over = true; watch.catch(() => {});
+  }
   if (q.tests?.length) {
     await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "", box = "", photo = 0, photoAt = Date.now();
     for (;;) {
@@ -133,6 +140,6 @@ while (Date.now() < END) {
     const now = fs.readFileSync(SRC + "/ci/tablet-drive.mjs", "utf8"); if (now !== SELF) { fs.writeFileSync("drive.mjs", now); log("a newer remote control takes over"); await flush(); process.exit(75); }
     if (q.id !== last) { last = q.id; fs.writeFileSync(DONE, last); await doIt(q); }
   } catch (e) { log("remote control: " + String(e.message || e).slice(0, 600), "error"); }
-  await sleep(8000);
+  await sleep(4000);
 }
 await deviceOff(false, "the session of the remote control ended"); log("remote control ends"); await flush(); await sleep(2500); process.exit(0);
