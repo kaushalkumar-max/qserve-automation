@@ -9,9 +9,11 @@ the portal lets only versions up to 810010 log in.
 - `main_test.dart` is the way in: it starts the test part and then the app's own `main()`.
 - `qtest_tablet.dart` is the test part. The scan of the screen comes from `webport/qtest_bridge.dart`, so every element has the
   same ID as in the web build. The other side is `dashboard/tablet.js`.
-- `GuardActivity.kt`: the page below the app, in a process of its own. It writes the tablet into the list of the dashboard, opens the
+- `GuardActivity.kt`: the page below the app, in a process and a task of its own (after a crash Android also closes the next page of the
+  same task, so it must not be in the app's). It writes the tablet into the list of the dashboard, opens the
   app, and after a crash sends the reason and the crash lines and opens the app again.
-- `TestPart.kt`: listens beside the app: memory, close and open, and the code that the open camera "sees" in a scan test.
+- `TestPart.kt`: listens beside the app: memory, close and open, a freeze (the main thread does not answer), and the code that the
+  open camera "sees" in a scan test.
 - `test.keystore`: a key for this test app only (password `qserve-test`), public on purpose like Android's debug keys, so that a
   new version installs over the old one.
 - `.github/workflows/tablet-build.yml` builds it. The app itself is never stored in this repository: it goes to a protected

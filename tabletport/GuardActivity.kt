@@ -23,8 +23,9 @@ import java.io.File
 
 /**
  * "QServe Test" (tabletport/): the page below the app. It opens the app, and it is what is left when the app is gone, because it
- * runs in a process of its own. Then it closes and opens the app for a test, or, after a crash, tells the dashboard why the app
- * ended and opens it again, so that nobody has to stand beside the tablet.
+ * has a process and a task of its own (after a crash Android also closes the next page of the same task). Then it closes and opens
+ * the app for a test, or, after a crash, tells the dashboard why the app ended and opens it again, so that nobody has to stand
+ * beside the tablet.
  */
 class GuardActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -100,6 +101,10 @@ class GuardActivity : Activity() {
                 }
                 link = order.optString("link")
             } else if (opened) {
+                // the app is gone, or somebody pressed the icon again: then the app is still there and only comes to the front
+                for (k in 0 until 15) { if (app() == null) break; Thread.sleep(100) }
+                val there = app()
+                if (there != null) { main.post { working = false; try { there.moveToFront() } catch (e: Exception) { open("") } }; return }
                 quick = if (System.currentTimeMillis() - openedAt < 40000) quick + 1 else 0
                 say("The app has closed. It is opened again.")
                 Thread.sleep(1200)
@@ -123,14 +128,29 @@ class GuardActivity : Activity() {
         main.post { open(link) }
     }
 
+    /** The app is opened the way the tablet's home screen does it: in its own task, from the start. */
     private fun open(link: String) {
         opened = true
         working = false
         openedAt = System.currentTimeMillis()
-        val i = Intent().setClassName(packageName, "@APP_PAGE@").addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        val i = Intent().setClassName(packageName, "@APP_PAGE@")
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         // the app's own login link (portal and retailer), instead of the QR code
-        if (link.startsWith("qserve://")) i.setAction(Intent.ACTION_VIEW).data = Uri.parse(link) else i.action = Intent.ACTION_MAIN
+        if (link.startsWith("qserve://")) {
+            i.action = Intent.ACTION_VIEW
+            i.data = Uri.parse(link)
+        } else {
+            i.action = Intent.ACTION_MAIN
+            i.addCategory(Intent.CATEGORY_LAUNCHER)
+        }
         startActivity(i)
+    }
+
+    /** The app's own task, while its process runs and it has a page. */
+    private fun app(): ActivityManager.AppTask? {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        if (am.runningAppProcesses?.any { it.processName == packageName } != true) return null
+        return try { am.appTasks.firstOrNull { it.taskInfo.baseActivity?.className == "@APP_PAGE@" } } catch (e: Exception) { null }
     }
 
     /** The app's own process ends here (also one that Android has opened again in the meantime). */

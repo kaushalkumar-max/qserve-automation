@@ -94,8 +94,9 @@ for n in ("GuardActivity.kt", "TestPart.kt"):
 report.append("added: GuardActivity.kt (the page below the app), TestPart.kt")
 START = re.compile(r"\n?[ \t]*<intent-filter>\s*<action android:name=\"android\.intent\.action\.MAIN\"\s*/>\s*<category android:name=\"android\.intent\.category\.LAUNCHER\"\s*/>\s*</intent-filter>")
 s, k = START.subn("", s, count=1)
-page = ('\n  <!-- QServe Test: the page below the app, in a process of its own -->\n'
-        '  <activity android:name=".GuardActivity" android:process=":guard" android:exported="true" android:launchMode="standard"\n'
+page = ('\n  <!-- QServe Test: the page below the app, in a process and a task of its own -->\n'
+        '  <activity android:name=".GuardActivity" android:process=":guard" android:exported="true" android:launchMode="singleTask"\n'
+        '      android:taskAffinity="${applicationId}.guard" android:excludeFromRecents="true"\n'
         '      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"\n'
         '      android:theme="@android:style/Theme.Black.NoTitleBar">\n'
         '    <intent-filter>\n      <action android:name="android.intent.action.MAIN"/>\n      <category android:name="android.intent.category.LAUNCHER"/>\n    </intent-filter>\n'

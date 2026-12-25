@@ -77,6 +77,7 @@ Future<void> _begin() async {
     if (_qOwner.isNotEmpty) _qHeard = _qDrivenAt = _ms();
     _qNative.setMethodCallHandler((MethodCall c) async {
       if (c.method == 'tags') _qTags = (c.arguments as num).toInt();
+      if (c.method == 'page') _qOther = c.arguments != true;
     });
     SchedulerBinding.instance.addPersistentFrameCallback((_) {
       _qFrame++;
@@ -186,10 +187,12 @@ _QNode? _same(int look, int id) {
   return best < 0 ? null : now.nodes[best];
 }
 
-/// false while another page of Android is in front (the camera page of the scanner)
+/// false while another page of Android is in front (the camera page of the scanner). A small window of Android on top of the app
+/// (a message about the battery or an update) only takes the focus away: the app goes on, and so does the test
+bool _qOther = false;
 bool get _front {
   final AppLifecycleState? s = WidgetsBinding.instance.lifecycleState;
-  return s == null || s == AppLifecycleState.resumed;
+  return !_qOther && (s == null || s == AppLifecycleState.resumed || s == AppLifecycleState.inactive);
 }
 
 bool _idleNow() => _front && SchedulerBinding.instance.transientCallbackCount == 0 && !SchedulerBinding.instance.hasScheduledFrame;
@@ -450,10 +453,9 @@ void _tick() {
 
 /// how much memory the app uses, for the dashboard
 Future<void> _vitals() async {
-  if (!_watched) return;
   try {
-    final Map<Object?, Object?>? m = await _qNative.invokeMethod<Map<Object?, Object?>>('memory');
-    if (m != null) _qLine.tell(<String, Object?>{'mem': m.map((Object? k, Object? v) => MapEntry<String, Object?>('$k', v))});
+    final Map<Object?, Object?>? m = await _qNative.invokeMethod<Map<Object?, Object?>>('memory', <String, Object?>{'driven': _qDriven});
+    if (m != null && _watched) _qLine.tell(<String, Object?>{'mem': m.map((Object? k, Object? v) => MapEntry<String, Object?>('$k', v))});
   } catch (_) {}
 }
 
@@ -504,6 +506,8 @@ Future<Object?> _do(String op, List<dynamic> a, int no) async {
       await _qNative.invokeMethod<void>('camera');
       return null;
     case 'crash': // only to check that a crash is noticed and told
+      _qDone = no;
+      _keep();
       await _qNative.invokeMethod<void>('crash');
       return null;
     case 'prefs':

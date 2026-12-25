@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -33,7 +34,9 @@ import kotlin.math.abs
 class TestPart : ContentProvider() {
     override fun onCreate(): Boolean {
         val app = context!!.applicationContext
-        (app as? Application)?.registerActivityLifecycleCallbacks(Pages(app))
+        val pages = Pages(app)
+        (app as? Application)?.registerActivityLifecycleCallbacks(pages)
+        pages.watch()
         return true
     }
     override fun query(u: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
@@ -52,6 +55,29 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
     private var codes = ArrayDeque<String>()
     private var play = false                // a scan test is running: the scanner gets its codes from the test
     private var look = 1000L                // the camera is open this long before it "sees" the code
+    @Volatile private var driven = 0L       // when a dashboard was last known to test on this tablet
+    @Volatile private var beat = SystemClock.uptimeMillis()
+
+    /**
+     * A freeze is no crash: Android says nothing as long as nobody touches the screen. So it is watched here: does the app's main
+     * thread still answer? After 20 seconds the place where it hangs is told, after 2 minutes in a test the app is ended (a person
+     * would close it), and the page below opens it again. Every 5 minutes a sign of life for the list of the dashboard.
+     */
+    fun watch() {
+        Thread {
+            var told = false
+            var life = SystemClock.uptimeMillis()
+            while (true) {
+                main.post { beat = SystemClock.uptimeMillis() }
+                Thread.sleep(3000)
+                val quiet = SystemClock.uptimeMillis() - beat
+                if (quiet < 9000) told = false
+                if (quiet > 20000 && !told) { told = true; Tablet.hangs(app, quiet / 1000) }
+                if (quiet > 120000 && driven > 0 && beat - driven < 60000) { Tablet.hangs(app, quiet / 1000); android.os.Process.killProcess(android.os.Process.myPid()) }
+                if (SystemClock.uptimeMillis() - life > 300000 && front != null) { life = SystemClock.uptimeMillis(); Thread { Tablet.tell(app, "open", 0) }.start() }
+            }
+        }.apply { isDaemon = true; name = "qtest-watch" }.start()
+    }
 
     // the screen stays on during a test, also on the pages the app opens (the scanner is a page of its own)
     override fun onActivityCreated(a: Activity, s: Bundle?) { a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
@@ -59,9 +85,13 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
     override fun onActivityResumed(a: Activity) {
         front = a
         connect(a)
+        if (a === page) line?.invokeMethod("page", true)
         if (play && a.javaClass.name.endsWith(".BarcodeScannerActivity")) camera(a)
     }
-    override fun onActivityPaused(a: Activity) { if (front === a) front = null }
+    override fun onActivityPaused(a: Activity) {
+        if (front === a) front = null
+        if (a === page) line?.invokeMethod("page", false)
+    }
     override fun onActivityStopped(a: Activity) {}
     override fun onActivitySaveInstanceState(a: Activity, o: Bundle) {}
     override fun onActivityDestroyed(a: Activity) { if (page === a) { page = null; line = null; engine = null } }
@@ -89,6 +119,7 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
             when (call.method) {
                 "info" -> result.success(info())
                 "memory" -> Thread {
+                    driven = if (call.argument<Boolean>("driven") == true) SystemClock.uptimeMillis() else 0L
                     val m = memory()
                     main.post { result.success(m) }
                 }.start()
@@ -104,8 +135,8 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
                 "restart" -> {
                     File(app.filesDir, "qtest-order.json").writeText(JSONObject(call.arguments as Map<*, *>).toString())
                     result.success(null)
-                    // back to the page below (GuardActivity): every page of the app above it is closed
-                    a.startActivity(Intent(a, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                    // back to the page below (GuardActivity): it ends the app and carries the order out
+                    a.startActivity(Intent(a, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION))
                 }
                 else -> result.notImplemented()
             }
@@ -171,6 +202,7 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
         return mapOf(
             "used" to m.totalPss / 1024,                       // MB: what Android counts for this app
             "native" to Debug.getNativeHeapAllocatedSize() / 1048576,
+            "graphics" to (m.getMemoryStat("summary.graphics")?.toIntOrNull() ?: 0) / 1024,
             "java" to (r.totalMemory() - r.freeMemory()) / 1048576,
             "free" to mi.availMem / 1048576, "ram" to mi.totalMem / 1048576, "low" to mi.lowMemory,
             "files" to (File("/proc/self/fd").list()?.size ?: 0), "threads" to (File("/proc/self/task").list()?.size ?: 0),
@@ -224,6 +256,28 @@ object Tablet {
         return false
     }
 
+    /** The app does not react any more: where its main thread is, and what happened before. */
+    fun hangs(c: Context, seconds: Long) {
+        File(c.filesDir, "qtest-hangs.txt").writeText("${System.currentTimeMillis()}")
+        val at = Looper.getMainLooper().thread.stackTrace.take(60).joinToString("\n") { "  $it" }
+        send(c, "the app has not reacted for $seconds seconds. Its main thread is at:\n$at\n" + lines())
+    }
+
+    /** The last lines of the app and of Android about it, without anything that could be a login. */
+    private val never = Regex("pass|token|authorization|\"PS\"|bearer|qserve://", RegexOption.IGNORE_CASE)
+    private fun lines(): String = try {
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-b", "main,system,crash", "-t", "4000"))
+        val keep = Regex("^[\\d-]+ [\\d:.]+ [EF]/|AndroidRuntime|DEBUG|libc\\s*\\(|FATAL|OutOfMemory|backtrace|ANR|lmkd|AudioTrack|Camera|art\\s*\\(|SQLite|ObjectBox|HWUI|OpenGL|Vulkan|flutter", RegexOption.IGNORE_CASE)
+        val noise = Regex("SurfaceView@|BLASTBuffer|ViewRootImpl|InsetsController|DrmState|DrmObj|CFMS::|SMPTE")
+        p.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) && !noise.containsMatchIn(it) && !never.containsMatchIn(it) }.takeLast(350).joinToString("\n") { it.take(240) }
+    } catch (x: Exception) { "" }
+
+    private fun send(c: Context, text: String) {
+        val all = JSONArray()
+        text.chunked(3500).take(40).forEachIndexed { i, s -> all.put(JSONObject().put("session", "tablet-crash-${code(c)}").put("level", "error").put("msg", "${System.currentTimeMillis() / 1000} part ${i + 1}: $s")) }
+        for (k in 0 until 3) { if (call("webapp_logs", "POST", all.toString()) != null) break; Thread.sleep(1500) }
+    }
+
     /**
      * Why the app ended, with the crash lines Android kept about it: for the developers. Each end is told once. Nothing of the
      * app's data. page = its page is gone too, also when Android knows no reason. Returns the reason, or "" when there is nothing new.
@@ -235,7 +289,6 @@ object Tablet {
         if (e == null && !page) return ""
         if (e != null) told.writeText("${e["at"]}")
         val why = "${e?.get("why") ?: "the page was closed"}"
-        val never = Regex("pass|token|authorization|\"PS\"|bearer|qserve://", RegexOption.IGNORE_CASE)
         val out = StringBuilder()
         out.append(JSONObject((e ?: mapOf<String, Any?>("why" to why)).filterKeys { it != "trace" }).toString()).append('\n')
         val x = e?.get("trace") as? ApplicationExitInfo
@@ -246,19 +299,12 @@ object Tablet {
             if (x.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
                 val useful = Regex("\\.so\\b|\\.odex|\\.oat|SIG[A-Z]{3}|SEGV_|[Aa]bort|_Z[A-Z0-9]\\w+|::|\\)$")
                 val names = Regex("[ -~]{6,300}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }
-                    .filter { useful.containsMatchIn(it) && !never.containsMatchIn(it) && !it.contains("http") }.take(260).toList()
+                    .filter { useful.containsMatchIn(it) && !never.containsMatchIn(it) && !it.contains("http") }.map { it.trim('"', '(', ' ') }.distinct().take(160).toList()
                 for (n in names) out.append(n.take(200)).append('\n')
             }
         } catch (x1: Exception) { }
-        try {
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-b", "main,system,crash", "-t", "4000"))
-            val keep = Regex("AndroidRuntime|DEBUG|libc\\s*\\(|FATAL|OutOfMemory|Fatal|backtrace|ANR|lmkd|MediaPlayer|AudioTrack|Camera|art\\s*\\(|SQLite|ObjectBox|HWUI|OpenGL|Vulkan|flutter", RegexOption.IGNORE_CASE)
-            val l = p.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) && !never.containsMatchIn(it) }.takeLast(350)
-            for (s in l) out.append(s.take(240)).append('\n')
-        } catch (x1: Exception) { }
-        val all = JSONArray()
-        out.toString().chunked(3500).take(40).forEachIndexed { i, s -> all.put(JSONObject().put("session", "tablet-crash-${code(c)}").put("level", "error").put("msg", "${System.currentTimeMillis() / 1000} part ${i + 1}: $s")) }
-        for (k in 0 until 3) { if (call("webapp_logs", "POST", all.toString()) != null) break; Thread.sleep(1500) }
+        out.append(lines())
+        send(c, out.toString())
         return why
     }
 
@@ -267,12 +313,14 @@ object Tablet {
         if (Build.VERSION.SDK_INT < 30) return emptyList()
         val f = File(c.filesDir, "qtest-closed.txt")
         val ours = if (f.exists()) f.readText().trim().toLongOrNull() ?: 0L else 0L
+        val h = File(c.filesDir, "qtest-hangs.txt")
+        val hung = if (h.exists()) h.readText().trim().toLongOrNull() ?: 0L else 0L
         return try {
             val am = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             am.getHistoricalProcessExitReasons(c.packageName, 0, 12).filter { it.processName == c.packageName }.take(5).map {
                 mapOf(
                     "at" to it.timestamp,
-                    "why" to when (it.reason) {
+                    "why" to if (it.reason == ApplicationExitInfo.REASON_SIGNALED && abs(it.timestamp - hung) < 15000) "not responding" else when (it.reason) {
                         ApplicationExitInfo.REASON_ANR -> "not responding"
                         ApplicationExitInfo.REASON_CRASH -> "crash"
                         ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"
