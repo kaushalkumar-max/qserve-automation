@@ -399,5 +399,16 @@
     const dig = (v, k = "") => { if (typeof v === "string") { const m = v.match(/^[\w-]+\.([\w-]+)\.[\w-]+$/); if (m) try { out.push(`${k}: ${hours(JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))}`); } catch { /* no token */ } } else if (v && typeof v === "object") for (const [a, b] of Object.entries(v)) dig(b, a); };
     await K.enter(code, { see: [[/\/Login(_2)?$/i, (j) => { dig(j); return false; }]] }); await d.toTabs(); return `login of ${code} is good for: ${out.join(" · ") || "no token with a time in the answer"}`;
   };
+  // the tablet's own keyboard: a finger taps a size box, the keyboard opens, what can still be reached? Then the search on Home
+  L.keyboard = async (code) => {
+    await L.do(`login of ${code}`, () => L.start(code)); const pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 77, sizes: 6 }), at = (n) => (n ? `${n.label || n.icon}@${n.x},${n.y},${n.w}x${n.h}` : "not there"), out = [], tell = (t) => { out.push(t); say("  " + t); }, addOf = () => read().btn(/^Add to cart$/i);
+    await L.do("booking sheet", async () => {
+      await L.scan(pool[0]); await d.rest(800); await L.pic("kb1-sheet"); tell(`screen ${read().size?.join("x") || T.H}, without the keyboard: ${at(addOf())}`); const b = K.sheet().boxes.filter((x) => x.enabled)[0]; await L.finger(b.x + b.w / 2, b.y + b.h / 2); await zz(2500); await L.pic("kb2-first-size"); tell(`with the keyboard: ${at(addOf())} · size box ${at(K.sheet()?.boxes.filter((x) => x.enabled)[0])}`);
+      q().setText(K.sheet().boxes.filter((x) => x.enabled)[0].id, "3"); await zz(1200); const l = K.sheet().boxes.filter((x) => x.enabled), z = l[l.length - 1]; await L.finger(z.x + z.w / 2, z.y + z.h / 2); await zz(1500); await L.pic("kb3-last-size"); tell(`last size box ${at(z)}`);
+      await T.stroke(200, Math.round(T.H * 0.45), 200, Math.round(T.H * 0.2)); await zz(1200); await L.pic("kb4-scrolled"); tell(`after a swipe up: ${at(addOf())}`); const m = K.sheet().months[0]; tell(`first month ${m.name}: ${at(m.plus)}`); const v = m.value; await L.finger(m.plus.x + m.plus.w / 2, m.plus.y + m.plus.h / 2); await zz(900); tell(`a finger on + : ${v} -> ${K.sheet()?.months[0].value}`); const a = addOf(); await L.finger(a.x + a.w / 2, a.y + a.h / 2); await zz(3000); await L.pic("kb5-added"); const g = box(); tell(`a finger on Add to cart: ${g ? `"${short(g.text, 80)}"` : K.sheet() ? "the sheet is still open" : "the sheet is closed"}`); if (g) await d.dismiss(); await d.toTabs(); const c = await d.cartTotals(); await d.toTabs(); tell(`cart: ${c.options} options, ${c.qty} pcs`);
+    });
+    await L.do("search on Home", async () => { await d.goTab(0); const i = read().nodes.find((n) => n.y > 80 && n.y < 260 && /search/i.test(String(n.label))); tell("search box " + at(i)); if (i) { await L.finger(i.x + i.w / 2, i.y + i.h / 2); await zz(2500); await L.pic("kb6-search"); const t = read().inputs()[0]; if (t) { q().setText(t.id, pool[1].option.slice(0, 4)); await zz(2500); await L.pic("kb7-hits"); tell("hits: " + L.scr(300)); } } await d.toTabs(); });
+    return out.join(" || ").slice(0, 3000);
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
