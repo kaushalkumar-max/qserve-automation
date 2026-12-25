@@ -138,7 +138,7 @@
       for (const n of names) { stop(); await L.do(`report ${n}`, async () => { const E = L.diary(), a = performance.now(); await L.report(n); const ms = performance.now() - a, t = E.end(); const s = read(); await d.toTabs(); return `${secs(ms)}s · ${short(s.texts().slice(0, 14).join(" | "), 150)} · ${short(t, 200)}`; }); }
     }
     if (books) { const pool = (await L.pool(code, { brands: /^mufti$/i, seed: 5 })).slice(0, books), r = L.dice(3), ts = []; for (const p of pool) { stop(); const t = await L.book(p, few(r, p.sizes), null, M).catch((e) => { found(short(e.message, 200)); return null; }); if (t) { ts.push(t); say(`booked ${p.option}: ${JSON.stringify(t)} = ${secs(sum(t))}s`); } } say(`BIG ${ts.length} more options in the app opened new: ${secs(ts.reduce((a, t) => a + sum(t), 0) / (ts.length || 1))}s each`); }
-    const c2 = await d.cartTotals(); await d.toTabs(); if (c && books && (c2.options !== c.options + Object.keys(M).length || c2.qty !== c.qty + total(M))) found(`big cart: ${c.options} options, ${c.qty} pcs and ${Object.keys(M).length} more with ${total(M)} pcs are ${c2.options} options, ${c2.qty} pcs in the cart`);
+    if (tab) await L.do("pace with the big cart, app opened new", () => L.pace(code, 10, { seed: 6 })); const c2 = await d.cartTotals(); await d.toTabs(); if (!tab && c && books && (c2.options !== c.options + Object.keys(M).length || c2.qty !== c.qty + total(M))) found(`big cart: ${c.options} options, ${c.qty} pcs and ${Object.keys(M).length} more with ${total(M)} pcs are ${c2.options} options, ${c2.qty} pcs in the cart`);
     return `${c2.options} options, ${c2.qty} pcs`;
   };
 
@@ -150,6 +150,16 @@
       await d.openBrandById(brand); await d.rest(1500);
       for (let i = 0; i < open; i++) { stop(); const t = await d.tile(i * 3, null); if (!t.n) break; q().press(t.n.id); await d.sheetReady("").catch(() => {}); await zz(700); if (i === 2) await L.pic("product-sheet"); if (K.sheet()) { await d.goBack(); await d.rest(500); } if (i === 2) { await L.pic("product-page"); say("product page: " + L.scr(400) + " ## " + L.btns()); } for (let k = 0; k < 2; k++) { await T.stroke(330, 260, 70, 260); await zz(500); } if (i % 10 === 0) say(`product page ${i + 1}: ${L.mem()}`); for (let k = 0; k < 4 && !g(); k++) { await d.goBack(); await d.rest(500); } }
     }); await d.toTabs(); return L.mem();
+  };
+
+  // how long the app does not react after a tap (asked again and again how it is)
+  L.block = async (ms = 8000) => { const l = [], t0 = performance.now(); while (performance.now() - t0 < ms) { const a = performance.now(); await T.ask("env", {}); l.push([Math.round(a - t0), Math.round(performance.now() - a)]); await zz(30); } const long = l.filter((x) => x[1] > 350); return `longest ${secs(Math.max(...l.map((x) => x[1])))}s, together ${secs(long.reduce((a, x) => a + x[1], 0))}s${long.length ? ` (${long.slice(0, 8).map((x) => `at ${secs(x[0])}s: ${secs(x[1])}s`).join(", ")})` : ""}`; };
+  // the pace of the scan tests (the same steps), and how long the app is stuck after Add to cart
+  L.pace = async (code, n = 10, { seed = 91, brands = /^mufti$/i, M = {} } = {}) => {
+    const inCart = new Set((await d.cartOptionQtys()).map((x) => x.code)); await d.toTabs(); const l = (await L.pool(code, { brands, seed })).filter((x) => !inCart.has(x.option)), mem = {};
+    const [ms, r] = await L.ms(() => d.scanBook(l.slice(0, n), n, { sizes: 2, pcs: 1, sets: 1 }, K.tags, mem, () => {})); const got = r.out.length; say(`PACE ${inCart.size} options in the cart: ${secs(ms / (got || 1))}s for each of ${got} more${r.problems.length ? ` (${short(JSON.stringify(r.problems), 200)})` : ""}`);
+    const st = []; for (const c of l.slice(n, n + 3)) { await L.scan(c); await K.type({ [c.sizes[0]]: 1 }); await K.months({ [K.sheet().months[0].name]: 1 }); q().press(K.sheet().adds[0].id); st.push(await L.block(7000)); await d.toTabs(); }
+    for (const x of st) say(`STUCK after Add to cart with ${inCart.size + got} options: ${x}`); return `${secs(ms / (got || 1))}s each, stuck: ${st.join(" / ")}`;
   };
 
   // the app is gone at the worst moment (battery empty, closed by a swipe): what is left?
@@ -304,6 +314,7 @@
     const code = await L.make("Save While Open"), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 83, sizes: 4 }), M = {}, out = [], tell = (t) => { out.push(t); say("SAVE " + t); };
     await L.do(`login of ${code}`, () => L.start(code));
     const look = async (c, note) => { const l = (await d.cartOptionQtys()).find((y) => y.code === c.option); await d.toTabs(); await L.scan(c); const x = K.shown(), s = K.sheet(); await L.pic(`save-${note}`); await d.toTabs(); return { qty: l ? l.qty : 0, x, total: s.total, boxes: s.boxes.length }; };
+    const done = [], later = async () => { if (!done.length) return; const x = done[done.length - 1], b = await look(x.c, x.how + "-later"), w = pcs(M[x.c.option]), pt = await L.portal(code, M); tell(`${x.how}, after the next save: ${x.c.option} should have ${w} pcs, cart ${b.qty}, the sheet shows ${words(b.x)}, its total ${b.total} · the whole order on the portal: ${pt || "right"}`); };
     for (const how of ways) await L.do(`the app saves while: ${how}`, async () => {
       if (L.nextSave(75000) !== L.nextSave()) await L.until(L.nextSave() + 6000);                    // the option has to be booked in the same five minutes
       const at = L.nextSave(75000), c = pool.shift(), z = c.sizes, row = async () => { await d.goTab(4); for (const x of (await d.cartBrands()).flatMap((b) => b.rows).filter((y) => y.category === c.category && y.options > 0)) { await d.goTab(4); await d.openCategory(x); for (let k = 0; k < 30; k++) { if (d.listRows(read()).some((y) => y.code === c.option)) return true; const nx = read().icon("next"); if (!nx) break; await press(nx, 700); } } throw new Error("not in the cart's list"); };
@@ -315,9 +326,9 @@
       if (how === "press") { await L.scan(c); await K.type({ [z[0]]: 5 }, true); await L.until(at + 250); await add(); await d.toTabs(); M[c.option] = now; }
       await d.rest(1500); const want = M[c.option], w = pcs(want), a = await look(c, how), ok = (v) => (v.qty === w && (how === "bin" || same(v.x, want)) ? "right" : "WRONG");
       tell(`${how}: ${c.option} should have ${w} pcs (${words(want)}). Cart: ${a.qty} pcs, the sheet shows ${words(a.x)}, its total ${a.total} -> ${ok(a)}`); if (ok(a) !== "right") found(`${c.option} was open (${how}) while the app saved by itself: he changed it to ${w} pcs, the cart has ${a.qty}, the sheet shows ${words(a.x)}`);
-      await L.until(L.nextSave() + 12000); const b = await look(c, how + "-later"), pt = await L.portal(code, M); tell(`${how}, after the next save: cart ${b.qty} pcs, sheet ${words(b.x)} -> ${ok(b)} · portal ${pt || "right"}`);
-      if (how !== "bin" && ok(b) !== "right") { await L.do("taken out of the cart again", async () => { await d.removeOption(c.option); await d.toTabs(); delete M[c.option]; }); }
+      await later(); done.push({ c, how });
     });
+    await L.do("after the last save", async () => { await L.until(L.nextSave() + 12000); await later(); });
     await L.do("submit at the end", () => L.finish(code, M, "app saved while open: ")); return out.join(" || ").slice(0, 3600);
   };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
