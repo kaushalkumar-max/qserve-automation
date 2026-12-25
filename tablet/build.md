@@ -1,25 +1,13 @@
 # Tablet app (summary - details are encrypted)
 - app: oldCode @ 0a20d9d · version 8.10.002+810002 · Flutter 3.29.2
-- patches (exit 0):
-  - pubspec: cart backup kept out of Firebase, version 8.10.010+9810010 (source 8.10.002+810002), 2 source folders
-  - test part added (scan of the web build: yes)
-  - test part starts with the app: yes
-  - Slack: 4 methods silent, 6 addresses taken out
-  - lib/view/splash/splash_screen.dart: starts with the login page, or where the app was
-  - QR code at the start: 1 check(s), 1 panel(s)
-  - step log kept for the dashboard: 33 files
-  - online checks follow the internet switch: 2 (not covered: 0)
-  - background saves off during a normal test: 2 timer(s), 1 function(s); 6 short timer(s) left alone
-  - tablet number shown: 1 runApp (lib/main.dart)
-  - export cart handed to the dashboard: 1
-  - clock: 57 places
-  - camera: 2 place(s)
-  - records kept on the tablet can be counted: yes
+- patches (exit 1):
+  - added beside the app: lib/main_test.dart, lib/qtest_bridge.dart
   - own app: com.qart.qserve.test (2 place(s) in Gradle, 2 in the Firebase settings)
-  - plugins built for Android SDK 36
-  - Android part: MainActivity, RestartActivity
-- packages exit: 0 · build exit: 0
-- page: https://qserve-test-manager-4y6fdtjya-kaushalkumar-max.vercel.app
-- run: 51663987941 · commit 27c214223b2763b138f8a876833e67050734b457
-- emulator.apk: 40 MB
+  - build machine: memory, plugins compiled for Android SDK 36
+  - changed files: android/app/build.gradle, android/app/google-services.json, android/app/src/distributor/google-services.json, android/app/src/main/AndroidManifest.xml, android/app/src/qserve/google-services.json, android/build.gradle, android/gradle.properties
+  - new files: lib/main_test.dart, lib/qtest_bridge.dart
+  - MISSING: MainActivity
+- packages exit: 0 · build exit: 
+- page: 
+- run: 51738207387 · commit 14494cea21f11f048ea4d7dc0b15c2eeaf73c468
 - errors in the test part:
