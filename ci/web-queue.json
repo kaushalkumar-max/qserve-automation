@@ -1,1 +1,1 @@
-{"id":"web 1","web":true,"tests":[{"key":"t_show_save_sheet","mode":"real"},{"key":"t_show_save_list","mode":"real"}],"shot":true}
+{"id":"web 2","items":[{"web":true,"js":"(async () => { document.querySelector('#phoneMode [data-mode=\"real\"]').click(); await new Promise((r) => setTimeout(r, 9000)); return 'Real app chosen'; })()","lab":"L.token('26789')"}]}
