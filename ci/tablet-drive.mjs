@@ -90,7 +90,7 @@ async function open(want) {
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
 async function doIt(q) {
-  if (!q.device) return play(q); let r = null;
+  if (!q.device) return play(q); let r = null; fs.rmSync("shots", { recursive: true, force: true });
   try { await deviceOn(q); await sleep(12000); await devicePicture("device-1"); r = await play(q); } catch (e) { log("BrowserStack: " + String(e.message || e).slice(0, 700), "error"); }
   await devicePicture("device-2").catch(() => {}); await deviceOff(!!r?.good, r?.why || "not run"); await pictures(q.id, JSON.stringify(q).slice(0, 2000));
 }
@@ -98,8 +98,9 @@ async function play(q) {
   log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return { good: false, why: "the tablet did not connect" };
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
   if (q.tests?.length) {
-    await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "";
+    await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "", photo = 0, photoAt = Date.now();
     for (;;) {
+      if (D.id && photo < 14 && Date.now() - photoAt > 25000) { photoAt = Date.now(); await devicePicture(`run-${String(++photo).padStart(2, "0")}`).catch(() => {}); }
       await sleep(4000); const s = await page.evaluate(() => { const x = window.qSuiteState || {}, T = window.qTablet?.(); return { done: x.done, total: x.total, now: x.now, results: x.results, at: document.querySelector("#liveBottom .now")?.innerText || "", mem: T?.mem ? `${T.mem.used} MB, free ${T.mem.free}, files ${T.mem.files}, threads ${T.mem.threads}` : "", st: T?.state, crash: T?.crash ? T.crashText() : "" }; });
       if (s.done !== seen) { for (const r of (s.results || []).slice(Math.max(0, seen))) log("RESULT " + r); seen = s.done; }
       if (s.at !== now) { now = s.at; if (s.mem !== mem) mem = s.mem; log(`· ${now} [${s.st}; ${mem}${s.crash ? "; " + s.crash : ""}]`); }
@@ -108,7 +109,7 @@ async function play(q) {
     }
     const h = await page.evaluate(() => JSON.stringify((window.__qhist || []).slice(-40))).catch(() => ""); log("last steps: " + h.slice(0, 3000));
   }
-  for (const a of [].concat(q.after || [])) { try { const r = await page.evaluate(a); log("after: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("after, error: " + String(e.message || e).slice(0, 1500), "error"); } await devicePicture("device-after").catch(() => {}); }
+  let n = 0; for (const a of [].concat(q.after || [])) { try { const r = await page.evaluate(a); log("after: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("after, error: " + String(e.message || e).slice(0, 1500), "error"); } await devicePicture(`after-${++n}`).catch(() => {}); }
   const l = await page.evaluate(() => window.qSuiteState?.results || []).catch(() => []);
   if (q.shot !== false && !q.device) await pictures(q.id, JSON.stringify(q).slice(0, 2000));
   log(`== ${q.id} done ==`); return { good: l.length > 0 && l.every((x) => /: passed/.test(x)), why: l.join(" | ").slice(0, 240) };
