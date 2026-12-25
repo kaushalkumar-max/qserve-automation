@@ -872,7 +872,7 @@ async function runOne(c, batch, q, appVersion) {
     catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 700); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
     rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
     steps.push(rec);
-    await save({ steps });
+    await save({ steps, ...(facts.retailer_code ? { retailer_code: facts.retailer_code } : {}) });   // the list shows the retailer the test made, not the login one
     refreshRun();
     if (!rec.passed) throw new StepFailed(name);
     return rec.detail;
