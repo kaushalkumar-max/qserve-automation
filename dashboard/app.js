@@ -451,7 +451,8 @@ const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
 // what goes wrong at a tradeshow (internet, a closed app, two phones ...)
-const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
+const isScanCase = (c) => (c.steps || []).some((x) => x && x.type === "scan_book");
+const isShowCase = (c) => isScanCase(c) || (c.steps || []).some((x) => x && isTs(x.type));
 // one known bug of the app each: red as long as the bug is in the app
 const isBugCase = (c) => (c.steps || []).some((x) => x && isBug(x.type));
 // the app on the tablet is not changed for a test: what needs a phone the test can bend (no internet, faked settings, another
@@ -465,7 +466,7 @@ const allCases = () => S.cases.filter((c) => (S.portal === "qa" ? !isDebugCase(c
 // made by the user in the builder: only these can be deleted (every test can be edited)
 const ownCase = (c) => /^custom_/.test(c.key);
 // what a test needs, in a few words (shown beside it)
-const caseTags = (c) => [isRealCase(c) && "Real app only", isQaCase(c) && "QA portal only", isDebugCase(c) && "Debug portal only"].filter(Boolean);
+const caseTags = (c) => [isRealCase(c) && (isPhoneCase(c) ? "Real app only" : "Real app or tablet"), isQaCase(c) && "QA portal only", isDebugCase(c) && "Debug portal only"].filter(Boolean);
 function fitPortal() {
   const sel = S.cases.filter((c) => S.selected.has(c.key)); if (S.local.running || sel.length !== 1) return false;
   const want = isQaCase(sel[0]) ? "qa" : isDebugCase(sel[0]) ? "debug" : S.portal; if (want === S.portal) return false;
