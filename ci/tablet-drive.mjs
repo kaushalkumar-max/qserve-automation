@@ -5,11 +5,13 @@
 // branch. What happens is written to the test log table (insert only); pictures go to the ci-azure branch, encrypted.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execSync } from "node:child_process";
 import { chromium } from "playwright-core";
-const LIVE = "https://qserve-test-manager.vercel.app", TOP = process.cwd(), SRC = TOP + "/live-src", ROOT = SRC + "/dashboard", RUN = process.env.RUN_NO || "0", END = Date.now() + (+(process.env.MINUTES || 60) - 2) * 60000;
+// WEB_ONLY: a second session for the Real app and the Simulator, while the tablet has work of its own (its list is ci/web-queue.json)
+const WEB = !!process.env.WEB_ONLY, LIVE = "https://qserve-test-manager.vercel.app", TOP = process.cwd(), SRC = TOP + "/live-src", ROOT = SRC + "/dashboard", RUN = process.env.RUN_NO || "0", END = Date.now() + (+(process.env.MINUTES || 60) - 2) * 60000;
 const SB = "https://iswxmlqbhndhhetvicfy.supabase.co", KEY = "sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ", TYPE = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml" };
+const DIR = WEB ? "web-session" : "tablet-session";
 const sh = (c, o = {}) => execSync(c, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, ...o }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let buf = [];
-const log = (m, level = "info") => { m = String(m); m = m.replace(/((?:password|"pw"|"PS"|pwd)["']?\s*[:=]\s*["']?)[^"',\s}]+/gi, "$1***"); console.log(new Date().toISOString().slice(11, 19), m.slice(0, 160)); buf.push({ session: `tabrun-${RUN}`, level, msg: m.slice(0, 3900) }); };
+const log = (m, level = "info") => { m = String(m); m = m.replace(/((?:password|"pw"|"PS"|pwd)["']?\s*[:=]\s*["']?)[^"',\s}]+/gi, "$1***"); console.log(new Date().toISOString().slice(11, 19), m.slice(0, 160)); buf.push({ session: `${WEB ? "webrun" : "tabrun"}-${RUN}`, level, msg: m.slice(0, 3900) }); };
 const flush = async () => { if (!buf.length) return; const b = buf.splice(0, 40); await fetch(`${SB}/rest/v1/webapp_logs`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(b) }).catch(() => {}); };
 setInterval(flush, 1500);
 
@@ -69,7 +71,7 @@ async function pictures(id, note) {                                   // encrypt
     for (let i = 0; i < 200; i++) { const x = await page.evaluate(() => (window.__pics || []).shift() || null).catch(() => null); if (!x) break; fs.writeFileSync(`shots/lab-${String(i + 1).padStart(2, "0")}-${String(x[0]).replace(/[^\w-]+/g, "_").slice(0, 60)}.png`, Buffer.from(String(x[1]).split(",")[1] || "", "base64")); }
     fs.writeFileSync("shots/note.txt", note || "");
     sh(`openssl rand -out k2.bin 32 && tar czf shots.tgz shots && openssl enc -aes-256-cbc -pbkdf2 -salt -in shots.tgz -out shots.enc -pass file:k2.bin && openssl pkeyutl -encrypt -pubin -inkey ci/pub.pem -pkeyopt rsa_padding_mode:oaep -in k2.bin -out shots.key.enc && rm -f k2.bin shots.tgz`);
-    sh(`git fetch -q origin ci-azure && git checkout -q -B ci-azure FETCH_HEAD && mkdir -p tablet-session && cp ../shots.enc ../shots.key.enc tablet-session/ && echo "${id}" > tablet-session/shots.id && git add tablet-session && git commit -qm "Tablet pictures ${id}" && git push -q origin ci-azure`, { cwd: TOP + "/repo" });
+    sh(`git fetch -q origin ci-azure && git checkout -q -B ci-azure FETCH_HEAD && mkdir -p ${DIR} && cp ../shots.enc ../shots.key.enc ${DIR}/ && echo "${id}" > ${DIR}/shots.id && git add ${DIR} && git commit -qm "Tablet pictures ${id}" && git push -q origin ci-azure`, { cwd: TOP + "/repo" });
     log(`pictures ${id} are ready`);
   } catch (e) { log("pictures: " + String(e.message || e).slice(0, 300), "error"); }
 }
@@ -96,7 +98,7 @@ async function open(want) {
   for (let k = 0; k < 120; k++) { const s = await page.evaluate(() => window.qTablet?.()?.state); if (s === "on") return true; await sleep(1000); }
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
-const pull = () => { sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC }); return JSON.parse(fs.readFileSync(SRC + "/ci/tablet-queue.json", "utf8")); };
+const pull = () => { sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC }); return JSON.parse(fs.readFileSync(SRC + (WEB ? "/ci/web-queue.json" : "/ci/tablet-queue.json"), "utf8")); };
 async function doIt(q) {
   // items: [...] = one after the other, as long as the branch does not ask for something else
   if (q.items) { for (let i = 0; i < q.items.length && Date.now() < END; i++) { await doIt({ ...q.items[i], id: `${q.id} · ${i + 1}` }).catch((e) => log("item: " + String(e.message || e).slice(0, 500), "error")); try { if (pull().id !== q.id) { log("the list is changed"); return; } } catch { /* asked again later */ } } return log(`== ${q.id}: all done ==`); }

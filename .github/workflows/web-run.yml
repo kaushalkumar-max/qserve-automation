@@ -1,0 +1,33 @@
+# Tests of the Real app and the Simulator in a browser of this machine, beside the tablet's own session (tablet-run.yml). Started by a
+# change of ci/web-run.json; what to do is read from ci/web-queue.json (see ci/tablet-drive.mjs).
+name: Web run
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/tradeshow]
+    paths: ["ci/web-run.json"]
+permissions:
+  contents: write
+concurrency:
+  group: web-run
+  cancel-in-progress: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        env:
+          RUN_NO: ${{ github.run_number }}
+          WEB_ONLY: "1"
+        run: |
+          export MINUTES=$(python3 -c "import json;print(json.load(open('ci/web-run.json')).get('minutes', 60))")
+          git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
+          U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git clone -q --depth 1 -b claude/tradeshow "$U" live-src
+          git clone -q --depth 1 -b ci-azure "$U" repo
+          npm i --silent --no-audit --no-fund --no-save playwright-core@1 > /dev/null 2>&1
+          cp ci/tablet-drive.mjs ./drive.mjs
+          # 75 = the branch has a newer remote control: it goes on where this one stopped
+          while true; do c=0; node drive.mjs > run.log 2>&1 || c=$?; cut -c1-200 run.log | tail -60; [ $c -eq 75 ] || break; done
