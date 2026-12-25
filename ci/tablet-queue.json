@@ -1,6 +1,1 @@
-{
- "id": "web scan check 1",
- "items": [
-  {"web": true, "shot": false, "tests": [{"key": "t_show_scan_quick", "mode": "real", "portal": "debug"}]}
- ]
-}
+{"id": "idle", "stop": true}
