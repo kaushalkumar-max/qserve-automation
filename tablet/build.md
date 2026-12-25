@@ -9,7 +9,7 @@
   - changed files: android/app/build.gradle, android/app/google-services.json, android/app/src/distributor/google-services.json, android/app/src/main/AndroidManifest.xml, android/app/src/qserve/google-services.json, android/build.gradle, android/gradle.properties
   - new files: android/app/src/main/kotlin/com/qart/qserve/GuardActivity.kt, android/app/src/main/kotlin/com/qart/qserve/TestPart.kt, lib/main_test.dart, lib/qtest_bridge.dart
 - packages exit: 0 · build exit: 0
-- page: https://qserve-test-manager-25j1sg5on-kaushalkumar-max.vercel.app
-- run: 51743486010 · commit 9af684420eb37fb8767f92061a8c0a0db122b542
+- page: https://qserve-test-manager-fewqvquih-kaushalkumar-max.vercel.app
+- run: 51747541919 · commit a40ea3a1da0cf5837f2875f72fd0807fadb2bf48
 - QServe-Test.apk: 62 MB
 - errors in the test part:
