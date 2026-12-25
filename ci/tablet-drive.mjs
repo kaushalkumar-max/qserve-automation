@@ -50,9 +50,15 @@ async function deviceOff(good, why) {
   if (!D.id) return; const id = D.id; D.id = ""; clearInterval(D.beat);
   await bs("PUT", `https://api.browserstack.com/app-automate/sessions/${id}.json`, { status: good ? "passed" : "failed", reason: String(why || "").slice(0, 250) }).catch(() => {});
   await bs("DELETE", `${HUB}/session/${id}`).catch(() => {}); log(`BrowserStack session closed after ${Math.round((Date.now() - D.at) / 60000)} min`);
-  await sleep(15000); const s = await bs("GET", `https://api.browserstack.com/app-automate/sessions/${id}.json`).catch(() => null), a = s?.j?.automation_session; if (!a) return;
-  log("BrowserStack says: " + JSON.stringify({ status: a.status, reason: a.reason, device: a.device, os: a.os_version, seconds: a.duration }));
-  if (a.device_logs_url) { const l = await bs("GET", a.device_logs_url).catch(() => null); if (l?.ok) { fs.mkdirSync("shots", { recursive: true }); fs.writeFileSync("shots/device.log", l.s.split("\n").filter((x) => !/passw|"PS"|token/i.test(x)).join("\n")); log(`log of the device: ${Math.round(l.s.length / 1024)} KB`); } }
+  await sleep(15000); await deviceLog(id);
+}
+// what BrowserStack says about a session, and the log of the device (for the encrypted pictures; lines with logins are left out)
+async function deviceLog(id) {
+  let a = null; for (const h of ["api-cloud", "api"]) { const s = await bs("GET", `https://${h}.browserstack.com/app-automate/sessions/${id}.json`).catch(() => null); a = s?.j?.automation_session; if (a) break; log(`BrowserStack ${h}: HTTP ${s?.status} ${String(s?.s).slice(0, 200)}`); }
+  if (!a) return; log("BrowserStack says: " + JSON.stringify({ status: a.status, device: a.device, os: a.os_version, seconds: a.duration, has: Object.keys(a).filter((k) => /log|url/.test(k)) }));
+  const urls = [a.device_logs_url, a.device_logs_url && a.device_logs_url.replace("api.browserstack", "api-cloud.browserstack"), a.appium_logs_url && a.appium_logs_url.replace(/appiumlogs$/, "deviceLogs")].filter(Boolean); let got = false;
+  for (const u of urls) { const l = await bs("GET", u).catch((e) => ({ s: String(e) })); if (l?.ok && l.s.length > 1000) { fs.mkdirSync("shots", { recursive: true }); fs.writeFileSync("shots/device.log", l.s.split("\n").filter((x) => !/passw|"PS"|token|username=/i.test(x)).join("\n")); log(`log of the device: ${Math.round(l.s.length / 1024)} KB`); got = true; break; } log(`log of the device: HTTP ${l?.status} ${String(l?.s).slice(0, 160)}`); }
+  if (!got) log("no log of the device");
 }
 
 async function pictures(id, note) {                                   // encrypted, for whoever has the key
@@ -90,6 +96,7 @@ async function open(want) {
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
 async function doIt(q) {
+  if (q.bsLog) { log(`== ${q.id} ==`); fs.rmSync("shots", { recursive: true, force: true }); await deviceLog(q.bsLog); return pictures(q.id, ""); }
   if (!q.device) return play(q); let r = null; fs.rmSync("shots", { recursive: true, force: true });
   try { await deviceOn(q); await sleep(12000); await devicePicture("device-1"); r = await play(q); } catch (e) { log("BrowserStack: " + String(e.message || e).slice(0, 700), "error"); }
   await devicePicture("device-2").catch(() => {}); await deviceOff(!!r?.good, r?.why || "not run"); await pictures(q.id, JSON.stringify(q).slice(0, 2000));
