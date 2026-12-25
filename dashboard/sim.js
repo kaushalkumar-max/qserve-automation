@@ -814,7 +814,7 @@ export const BLOCKS = {
   book_mix: { label: "Book options in different sizes and offer months", params: {
     brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"), options: int(1, 9999, 40, "options") } },
   scan_book: { label: "Scan the QR codes of options and book them", params: { how: choice(["One by one", "Scan Multiple", "Mixed"], "One by one", "scanned"),
-    options: int(1, 9999, 20, "options"), sizes: int(1, 6, 2, "sizes each"), pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
+    options: int(1, 9999, 20, "options (9999 = all)"), brands: txt("brands", "all"), sizes: int(1, 6, 2, "sizes each"), pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   export_cart: { label: "App: Export cart (menu) and read its Excel", params: {} },
   export_check: { label: "Exported cart = the dashboard's Excel (option, size, offer month)", params: {} },
   rating_portal: { label: "Portal: the retailer's rating Excel has every rated option", params: {} },
@@ -852,7 +852,7 @@ export function blockSteps(b) {
     case "rating_portal": return ["Portal: rating Excel (Manage Retailers) has every rated option and grade"];
     case "rtb_portal": return ["Portal: Dump Downloads > NSM wise RTB Dump has this retailer's lines"];
     case "book_mix": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category && !/^all$/i.test(b.category) ? ` ${b.category}` : ""} (different sizes, pieces and offer months)`];
-    case "scan_book": return [`${/^mix/i.test(b.how) ? `Scan ${pl(b.options, "option")} in one go: mostly one by one, some with Scan Multiple` : /multi/i.test(b.how) ? `Scan Multiple QR Code: ${pl(b.options, "option")}, up to 30 at a time` : `Scan and book ${pl(b.options, "option")} one by one`} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
+    case "scan_book": return [`${/^mix/i.test(b.how) ? `Scan ${pl(b.options, "option")} in one go: mostly one by one, some with Scan Multiple` : /multi/i.test(b.how) ? `Scan Multiple QR Code: ${pl(b.options, "option")}, up to 30 at a time` : b.options >= 9999 ? `Scan and book every ${/^(all)?$/i.test(b.brands || "") ? "" : `${b.brands.split(/\s*,\s*/).map((x) => x.replace(/'?s$/, "")).join(" and ")} `}option one by one` : `Scan and book ${pl(b.options, "option")} one by one`} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
     case "export_cart": return ["App: menu → Export cart, read the Excel (deleted rows left out)"];
     case "export_check": return ["Verdict: exported cart against the dashboard's Excel"];
     case "qps_reach": return [`App: QPS - book enough to unlock every level of ${b.scheme || "every scheme"} (live from Manage QPS), checking each`];
