@@ -348,5 +348,48 @@
     await L.do("login again", async () => { await L.next(code); for (const o of Object.keys(G).slice(0, 3)) { await L.scan(by[o]); if (K.sheet().grade !== G[o]) found(`after the next login ${o} shows ${K.sheet().grade || "no grade"}, rated was ${G[o]}`); await d.toTabs(); } return cart("after the next login"); });
     return out.join(" || ") + " || " + L.notes.slice(-6).join(" || ");
   };
+  // the app saves by itself while something else is open than the sheet of one option: the sheet for two retailers ("two"), a Rating
+  // retailer's sheet ("rating"), the list of Scan Multiple QR Code ("many"), one sheet whose offer month is changed after it ("month")
+  L.saveMore = async ({ ways = ["month", "two", "rating", "many"], before = 14000, after = 14000 } = {}) => {
+    const out = [], tell = (t) => { out.push(t); say("SAVE " + t); }, now5 = async (room = 80000) => { if (L.nextSave(room) !== L.nextSave()) await L.until(L.nextSave() + 6000); return L.nextSave(room); };
+    const add = async () => { q().press(K.sheet().adds[0].id); if (!(await d.soon((s) => box() || !d.sheetOf(s), 15000)) || box()) throw new Error(`Add to cart: ${box()?.text || "nothing happens"}`); };
+    const verdict = (how, o, want, got) => { tell(`${how}: ${o} should be ${want}, is ${got} -> ${want === got ? "right" : "WRONG"}`); if (want !== got) found(`${o} was open (${how}) while the app saved by itself: it should be ${want}, it is ${got}`); };
+    for (const how of ways) await L.do(`the app saves while: ${how}`, async () => {
+      const rating = how === "rating", code = await L.make(`Save ${how}`, rating ? "Rating" : "Booking"), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 89, sizes: 4 }), M = {}; await L.start(code);
+      if (how === "month") {
+        const c = pool.find((x) => x.months.length > 1) || pool[0], z = c.sizes, at = await now5(); await L.until(at - 70000); await L.book(c, { [z[0]]: 2, [z[1]]: 2 }, null, M); await L.until(at - before); await L.scan(c); await L.until(at + after); const m = K.sheet().months.map((x) => x.name), want = { sizes: M[c.option].sizes, months: { [m[0]]: 1, [m[1] || m[0]]: 2 } }; await K.months(want.months); await add(); await d.toTabs(); await L.scan(c); const x = K.shown(); await L.pic("save-month"); await d.toTabs(); verdict(how, c.option, words(want), words(x)); M[c.option] = want;
+        await L.do("submit", () => L.finish(code, M, "month changed: "));
+      }
+      if (how === "two") {
+        const B2 = await L.make("Save two B"), c = pool[0], z = c.sizes; await K.second(B2); const m0 = (c.months[0]?.OfferMonth || c.months[0]?.offerMonth || c.months[0] || ""), at = await now5(120000); await L.until(at - 110000); await d.openOption(c.option); await d.until((s) => d.multiSheet(s), 15000, "the sheet for two retailers"); const mon = d.multiSheet(read()).months[0].name; await d.toTabs();
+        const first = { [code]: { sizes: { [z[0]]: 2, [z[1]]: 2 }, months: { [mon]: 1 } }, [B2]: { sizes: { [z[0]]: 3 }, months: { [mon]: 1 } } }, then = { [code]: { sizes: { [z[0]]: 5, [z[1]]: 2 }, months: { [mon]: 1 } }, [B2]: { sizes: { [z[0]]: 6 }, months: { [mon]: 1 } } };
+        say("booked for both: " + JSON.stringify(await K.bookTwo(c.option, first))); await L.until(at - before - 6000); await d.toTabs(); await d.openOption(c.option); await d.until((s) => d.multiSheet(s), 15000, "the sheet for two retailers"); say("the sheet for two is open"); await L.until(at + after);
+        const S2 = () => d.multiSheet(read()); for (let t = 0; t < 4; t++) { let n = 0; const s = S2(); for (const y of s.sizes) y.boxes.forEach((b, j) => { const v = String(then[s.codes[j]]?.sizes?.[y.size] ?? ""); if (b && b.enabled && String(b.value || "") !== v) { q().setText(b.id, v); n++; } }); if (!n) break; await d.rest(400); } say("typed after the save: totals " + S2().totals.join(", ")); await press(S2().add); await d.soon((s) => !d.multiSheet(s), 15000); await d.toTabs();
+        await d.openOption(c.option); await d.until((s) => d.multiSheet(s), 15000, "the sheet for two retailers"); await d.rest(800); const s = S2(); await L.pic("save-two"); const got = Object.fromEntries(s.codes.map((x, j) => [x, s.totals[j]])); await d.toTabs(); for (const x of [code, B2]) verdict(how, `${c.option} of ${x}`, `${pcs(then[x])} pcs`, `${got[x] ?? "?"} pcs`);
+        const l = await d.retailerCards(); await d.toTabs(); say("cards: " + l.map((x) => `${x.code} ${x.qty}`).join(", "));
+      }
+      if (rating) {
+        const c = pool[0], g0 = async () => { await L.scan(c); return [...new Set(K.sheet().grades.map((x) => x.label))]; }, tap = async (g) => press(K.sheet().grades.filter((x) => x.label === g).sort((a, y) => y.y - a.y)[0], 700); const gs = await g0(); await d.toTabs(); const at = await now5(); await L.until(at - 60000); await L.scan(c); await tap(gs[0]); await add(); await d.toTabs(); await L.until(at - before); await L.scan(c); say(`the sheet is open, grade ${K.sheet().grade}`); await L.until(at + after); await tap(gs[2]); await add(); await d.toTabs(); await L.scan(c); const g = K.sheet().grade; await L.pic("save-rating"); await d.toTabs(); verdict(how, c.option, `grade ${gs[2]}`, `grade ${g || "none"}`);
+        await L.do("submit", async () => { await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await zz(5000); const e = await S.portalAdmin("rating_excel", { retailer: code }); return "portal: " + e.rows.map((y) => `${y.option} ${y.rating}`).join(", "); });
+      }
+      if (how === "many") {
+        const z = pool[0].sizes, l = pool.filter((x) => x.sizes.join() === z.join()).slice(0, 3), at = await now5(130000); await L.until(at - 120000); for (const c of l) await L.book(c, { [z[0]]: 2 }, null, M); const no = (await K.scanMany(...l.map((x) => x.qr))).filter(Boolean); if (no.length) throw new Error(no.join(" / ")); say(`three booked options are on the list of Scan Multiple: ${L.scr(200)}`); if (Date.now() > at) say("too late: the save was before the list was full"); await L.until(at + after); const t = await K.scanSheet({ [z[0]]: 6 }, 1) || await K.scanSave(); if (t) say(`the app says "${short(t, 80)}"`); for (const c of l) { await L.scan(c); const x = K.shown(); await d.toTabs(); verdict(how, c.option, "6 pcs", `${pcs(x)} pcs`); M[c.option] = { sizes: { [z[0]]: 6 }, months: M[c.option].months }; } const b = await L.cart(M, true); if (b) say("the cart: " + b);
+      }
+    });
+    return out.join(" || ").slice(0, 3600);
+  };
+
+  // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
+  L.again = async ({ seed = 131 } = {}) => {
+    const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
+    const cart = async (when) => { const b = await L.cart(M, true); if (b) found(`${when}: ${b}`); tell(`${when}: ${b || `the cart is right, ${Object.keys(M).length} options, ${total(M)} pcs`}`); };
+    const change = async (o) => { await L.scan(by[o]); const x = K.shown(); if (!same(x, M[o])) found(`${o} opens with ${words(x)}, booked was ${words(M[o])}`); const z = few(r, by[o].sizes, 3); await K.type(z); const y = K.shown(); q().press(K.sheet().adds[0].id); if (!(await d.soon((s) => box() || !d.sheetOf(s), 15000)) || box()) throw new Error(`${o}: ${box()?.text || "Add to cart does nothing"}`); await d.toTabs(); M[o] = { sizes: y.sizes, months: y.months }; };
+    await L.do(`login of ${code}`, () => L.start(code)); for (let i = 0; i < 10; i++) { const c = pool[k++]; await L.book(c, few(r, c.sizes, 3), null, M); } await L.do("first Submit", () => L.finish(code, M, "first Submit: "));
+    for (let round = 2; round <= 3; round++) {
+      await L.do(`login number ${round}`, () => L.next(code)); await cart(`login ${round}`); await L.do(`round ${round}: 3 changed, 2 deleted, 4 new`, async () => { const l = Object.keys(M); for (const o of l.slice(0, 3)) await change(o); for (const o of l.slice(3, 5)) { if (!(await d.removeOption(o))) found(`${o} is not in the cart`); await d.toTabs(); delete M[o]; } for (let i = 0; i < 4; i++) { const c = pool[k++]; await L.book(c, few(r, c.sizes, 2), null, M); } }); await cart(`round ${round}, before Submit`);
+      if (round === 3) { await L.do("closed and opened before Submit", async () => { await L.swipe(); await cart("after closing the app"); }); } await L.do(`Submit number ${round}`, () => L.finish(code, M, `Submit ${round}: `));
+    }
+    await L.do("login number 4", () => L.next(code)); await cart("login 4"); return out.join(" || ").slice(0, 3000);
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
