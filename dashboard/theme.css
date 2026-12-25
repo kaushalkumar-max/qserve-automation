@@ -196,7 +196,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .tbox .ok { color: var(--green); } .tbox .bug { color: #d23a30; } .tbox .bad { color: #b35c00; }
 .tbox strong { position: absolute; top: -10px; right: 12px; padding: 0 9px; border-radius: 99px; background: var(--brand); color: #fff; font: 600 11.5px/19px var(--sans); box-shadow: 0 0 0 3px var(--bg); }
 .tbox strong:hover { background: #d23a30; }
-@media (max-width: 1440px) { .tbox small.res u { display: none; } }
+@media (max-width: 1720px) { .tbox small.res u { display: none; } }
 .tbox > svg { flex: none; transition: transform .15s; }
 .tbox:hover { border-color: var(--line-h); }
 .tbox.on { border-color: var(--brand); }
@@ -290,6 +290,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .lv-line .spin { flex: none; }
 .lv-line .nm1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
 .net { flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; color: var(--muted); font: 500 13px var(--sans); }
+.net[hidden] { display: none; }
 .net i { position: relative; width: 32px; height: 18px; border-radius: 99px; background: #12805c; transition: background .15s; }
 .net i::after { content: ""; position: absolute; top: 2px; left: 16px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(35,31,32,.3); transition: left .15s; }
 .net[aria-checked="false"] { color: var(--brand); }

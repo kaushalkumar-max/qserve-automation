@@ -18,8 +18,11 @@ import android.os.Looper
 import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.abs
 
 /**
@@ -77,6 +80,8 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
         } catch (x: Exception) { null }
         if (e == null || e === engine) return
         engine = e
+        // it was gone while the camera was open: then Android itself opens the app's page again, and the reason is told from here
+        if (page == null) Thread { try { Thread.sleep(6000); Tablet.report(app, false) } catch (x: Exception) { } }.start()
         page = a
         val c = MethodChannel(e.dartExecutor.binaryMessenger, "qtest")
         line = c
@@ -94,6 +99,8 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
                     result.success(null)
                 }
                 "camera" -> { play = false; codes.clear(); result.success(null) }
+                // only to check that a crash is noticed and told: the app ends the way it does when its native code crashes
+                "crash" -> { result.success(null); main.postDelayed({ android.os.Process.sendSignal(android.os.Process.myPid(), 11) }, 150) }
                 "restart" -> {
                     File(app.filesDir, "qtest-order.json").writeText(JSONObject(call.arguments as Map<*, *>).toString())
                     result.success(null)
@@ -183,6 +190,76 @@ object Tablet {
         val new = (100000 + java.security.SecureRandom().nextInt(900000)).toString()
         f.writeText(new)
         return new
+    }
+
+    fun call(path: String, method: String, body: String?, merge: Boolean = false): String? = try {
+        val c = URL("https://iswxmlqbhndhhetvicfy.supabase.co/rest/v1/$path").openConnection() as HttpURLConnection
+        c.requestMethod = method
+        c.setRequestProperty("apikey", "sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ")
+        c.connectTimeout = 8000
+        c.readTimeout = 8000
+        if (body != null) {
+            c.setRequestProperty("Content-Type", "application/json")
+            c.setRequestProperty("Prefer", if (merge) "resolution=merge-duplicates,return=minimal" else "return=minimal")
+            c.doOutput = true
+            c.outputStream.use { it.write(body.toByteArray()) }
+        }
+        val ok = c.responseCode in 200..299
+        val t = if (ok) c.inputStream.bufferedReader().use { it.readText() } else null
+        c.disconnect()
+        t
+    } catch (e: Exception) { null }
+
+    private fun now(): String {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return f.format(java.util.Date())
+    }
+
+    /** The dashboard finds the tablet in this list. */
+    fun tell(c: Context, state: String, seq: Long): Boolean {
+        val j = JSONObject().put("code", code(c)).put("model", model).put("android", Build.VERSION.RELEASE)
+            .put("app", c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "").put("state", state).put("seq", seq).put("seen", now())
+        for (k in 0 until 4) { if (call("tablets?on_conflict=code", "POST", j.toString(), true) != null) return true; Thread.sleep(1500) }
+        return false
+    }
+
+    /**
+     * Why the app ended, with the crash lines Android kept about it: for the developers. Each end is told once. Nothing of the
+     * app's data. page = its page is gone too, also when Android knows no reason. Returns the reason, or "" when there is nothing new.
+     */
+    fun report(c: Context, page: Boolean): String {
+        val told = File(c.filesDir, "qtest-told.txt")
+        val last = if (told.exists()) told.readText().trim().toLongOrNull() ?: 0L else 0L
+        val e = exits(c).firstOrNull()?.takeIf { it["ours"] != true && System.currentTimeMillis() - (it["at"] as Long) < 240000 && (it["at"] as Long) != last }
+        if (e == null && !page) return ""
+        if (e != null) told.writeText("${e["at"]}")
+        val why = "${e?.get("why") ?: "the page was closed"}"
+        val never = Regex("pass|token|authorization|\"PS\"|bearer|qserve://", RegexOption.IGNORE_CASE)
+        val out = StringBuilder()
+        out.append(JSONObject((e ?: mapOf<String, Any?>("why" to why)).filterKeys { it != "trace" }).toString()).append('\n')
+        val x = e?.get("trace") as? ApplicationExitInfo
+        if (x != null && Build.VERSION.SDK_INT >= 30) try {
+            val bytes: ByteArray = x.traceInputStream?.use { it.readBytes() } ?: ByteArray(0)
+            if (x.reason == ApplicationExitInfo.REASON_ANR) out.append(String(bytes, Charsets.UTF_8).take(30000)).append('\n')
+            // a native crash: the names of the libraries and functions on the way to it
+            if (x.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) {
+                val useful = Regex("\\.so\\b|\\.odex|\\.oat|SIG[A-Z]{3}|SEGV_|[Aa]bort|_Z[A-Z0-9]\\w+|::|\\)$")
+                val names = Regex("[ -~]{6,300}").findAll(String(bytes, Charsets.ISO_8859_1)).map { it.value }
+                    .filter { useful.containsMatchIn(it) && !never.containsMatchIn(it) && !it.contains("http") }.take(260).toList()
+                for (n in names) out.append(n.take(200)).append('\n')
+            }
+        } catch (x1: Exception) { }
+        try {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-b", "main,system,crash", "-t", "4000"))
+            val keep = Regex("AndroidRuntime|DEBUG|libc\\s*\\(|FATAL|OutOfMemory|Fatal|backtrace|ANR|lmkd|MediaPlayer|AudioTrack|Camera|art\\s*\\(|SQLite|ObjectBox|HWUI|OpenGL|Vulkan|flutter", RegexOption.IGNORE_CASE)
+            val l = p.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) && !never.containsMatchIn(it) }.takeLast(350)
+            for (s in l) out.append(s.take(240)).append('\n')
+        } catch (x1: Exception) { }
+        val all = JSONArray()
+        out.toString().chunked(3500).take(40).forEachIndexed { i, s -> all.put(JSONObject().put("session", "tablet-crash-${code(c)}").put("level", "error").put("msg", "${System.currentTimeMillis() / 1000} part ${i + 1}: $s")) }
+        for (k in 0 until 3) { if (call("webapp_logs", "POST", all.toString()) != null) break; Thread.sleep(1500) }
+        return why
     }
 
     /** Why Android ended the app the last times (Android 11 and newer). */

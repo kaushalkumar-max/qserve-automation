@@ -3,7 +3,6 @@ package com.qart.qserve
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
-import android.app.ApplicationExitInfo
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,8 +20,6 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * "QServe Test" (tabletport/): the page below the app. It opens the app, and it is what is left when the app is gone, because it
@@ -106,17 +103,18 @@ class GuardActivity : Activity() {
                 quick = if (System.currentTimeMillis() - openedAt < 40000) quick + 1 else 0
                 say("The app has closed. It is opened again.")
                 Thread.sleep(1200)
-                report()
+                val why = Tablet.report(this, true)
+                if (why != "") Tablet.tell(this, "closed: $why", 0)
                 if (quick >= 3) {                                         // it does not stay open: the dashboard decides
                     val seq = System.currentTimeMillis()
-                    tell("does not open", seq)
+                    Tablet.tell(this, "does not open", seq)
                     say("The app closes again every time it is opened. Waiting for the dashboard.")
                     waitForWord(seq, 240)?.let { end(); carryOut(it); link = it.optString("link") }
                     quick = 0
                 }
             } else {
                 say("Connecting to the dashboard…")
-                say(if (tell("open", 0)) "Connected to the dashboard." else "No internet. Please check the Wi-Fi of the tablet.")
+                say(if (Tablet.tell(this, "open", 0)) "Connected to the dashboard." else "No internet. Please check the Wi-Fi of the tablet.")
                 Thread.sleep(1800)
             }
         } catch (e: Exception) {
@@ -154,43 +152,11 @@ class GuardActivity : Activity() {
         if (o.optBoolean("cache")) { cacheDir.listFiles()?.forEach { it.deleteRecursively() }; codeCacheDir.listFiles()?.forEach { it.deleteRecursively() } }
     }
 
-    private fun call(path: String, method: String, body: String?, merge: Boolean = false): String? = try {
-        val c = URL("https://iswxmlqbhndhhetvicfy.supabase.co/rest/v1/$path").openConnection() as HttpURLConnection
-        c.requestMethod = method
-        c.setRequestProperty("apikey", "sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ")
-        c.connectTimeout = 8000
-        c.readTimeout = 8000
-        if (body != null) {
-            c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("Prefer", if (merge) "resolution=merge-duplicates,return=minimal" else "return=minimal")
-            c.doOutput = true
-            c.outputStream.use { it.write(body.toByteArray()) }
-        }
-        val ok = c.responseCode in 200..299
-        val t = if (ok) c.inputStream.bufferedReader().use { it.readText() } else null
-        c.disconnect()
-        t
-    } catch (e: Exception) { null }
-
-    private fun now(): String {
-        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
-        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
-        return f.format(java.util.Date())
-    }
-
-    /** The dashboard finds the tablet in this list. */
-    private fun tell(state: String, seq: Long): Boolean {
-        val j = JSONObject().put("code", Tablet.code(this)).put("model", Tablet.model).put("android", Build.VERSION.RELEASE)
-            .put("app", packageManager.getPackageInfo(packageName, 0).versionName ?: "").put("state", state).put("seq", seq).put("seen", now())
-        for (k in 0 until 4) { if (call("tablets?on_conflict=code", "POST", j.toString(), true) != null) return true; Thread.sleep(1500) }
-        return false
-    }
-
     /** Waits for the dashboard's word for this moment (seq) and returns what it wants done before the app is opened again. */
     private fun waitForWord(seq: Long, minutes: Int): JSONObject? {
         val end = System.currentTimeMillis() + minutes * 60000L
         while (System.currentTimeMillis() < end) {
-            val t = call("tablet_wake?code=eq.${Tablet.code(this)}&select=seq,env", "GET", null)
+            val t = Tablet.call("tablet_wake?code=eq.${Tablet.code(this)}&select=seq,env", "GET", null)
             if (t != null) try {
                 val a = JSONArray(t)
                 if (a.length() > 0 && a.getJSONObject(0).getLong("seq") == seq) return a.getJSONObject(0).optJSONObject("env")?.optJSONObject("order") ?: JSONObject()
@@ -198,27 +164,5 @@ class GuardActivity : Activity() {
             Thread.sleep(if (minutes > 60) 3000 else 700)
         }
         return null
-    }
-
-    /** Why the app ended, with the crash lines Android kept about it: for the developers. Nothing of the app's data. */
-    private fun report() {
-        val e = Tablet.exits(this).firstOrNull()
-        if (e != null && (e["ours"] == true || System.currentTimeMillis() - (e["at"] as Long) > 180000)) return
-        val out = StringBuilder()
-        out.append(JSONObject((e ?: mapOf<String, Any?>("why" to "the page was closed")).filterKeys { it != "trace" }).toString()).append('\n')
-        if (Build.VERSION.SDK_INT >= 30) (e?.get("trace") as? ApplicationExitInfo)?.let { x ->
-            if (x.reason == ApplicationExitInfo.REASON_ANR) try { x.traceInputStream?.bufferedReader()?.use { r -> out.append(r.readText().take(30000)).append('\n') } } catch (x1: Exception) { }
-        }
-        try {
-            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "time", "-b", "main,system,crash", "-t", "3000"))
-            val keep = Regex("AndroidRuntime|DEBUG|libc\\s*\\(|FATAL|OutOfMemory|Fatal|backtrace|ANR|lmkd|MediaPlayer|AudioTrack|Camera|art\\s*\\(|SQLite|ObjectBox|HWUI|OpenGL|Vulkan|flutter", RegexOption.IGNORE_CASE)
-            val never = Regex("pass|token|authorization|\"PS\"|bearer|qserve://", RegexOption.IGNORE_CASE)
-            val l = p.inputStream.bufferedReader().readLines().filter { keep.containsMatchIn(it) && !never.containsMatchIn(it) }.takeLast(350)
-            for (x in l) out.append(x.take(240)).append('\n')
-        } catch (x1: Exception) { }
-        val all = JSONArray()
-        out.toString().chunked(3500).take(30).forEachIndexed { i, s -> all.put(JSONObject().put("session", "tablet-crash-${Tablet.code(this)}").put("level", "error").put("msg", "${System.currentTimeMillis() / 1000} part ${i + 1}: $s")) }
-        for (k in 0 until 3) { if (call("webapp_logs", "POST", all.toString()) != null) break; Thread.sleep(1500) }
-        tell("closed: ${e?.get("why") ?: "page closed"}", 0)
     }
 }

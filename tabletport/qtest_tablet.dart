@@ -503,6 +503,9 @@ Future<Object?> _do(String op, List<dynamic> a, int no) async {
       _qTags = 0;
       await _qNative.invokeMethod<void>('camera');
       return null;
+    case 'crash': // only to check that a crash is noticed and told
+      await _qNative.invokeMethod<void>('crash');
+      return null;
     case 'prefs':
       final SharedPreferences sp = await SharedPreferences.getInstance();
       return <String, Object?>{for (final String k in sp.getKeys()) if (!RegExp('pass|token|ps\$', caseSensitive: false).hasMatch(k)) k: sp.get(k)};

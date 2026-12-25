@@ -343,11 +343,11 @@ function renderRuns() {
   const list = S.runs.filter((r) => keys.includes(r.batch_id || r.run_id));
   $("#runs").innerHTML = list.map((r) => {
     const name = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
-    const where = r.legacy ? esc(r.device || "BrowserStack") : [r.platform === "simulator" ? "Simulator" : "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
+    const where = r.legacy ? esc(r.device || "BrowserStack") : [{ simulator: "Simulator", tablet: "Tablet" }[r.platform] || "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
     const extra = active(r) ? `step ${(r.current_step_index ?? 0) + 1}`
       : `${dur(r.duration_seconds)}${r.order_id ? ` · order #${esc(r.order_id)}` : ""}`;
     return `<div class="run ${r.run_id === S.selRunId ? "sel" : ""}" data-run="${r.run_id}">
-      <div class="ic">${r.platform === "simulator" ? ICON.phone : ICON.globe}</div>
+      <div class="ic">${/^(simulator|tablet)$/.test(r.platform) ? ICON.phone : ICON.globe}</div>
       <div class="t"><b>${esc(name)}${r.legacy ? '<span class="tag">BrowserStack</span>' : ""}</b>
         <small>${where} · ${extra} · ${ago(r.created_at)}</small></div>
       <span class="badge b-${esc(r.status)}">${esc(r.status)}</span>
