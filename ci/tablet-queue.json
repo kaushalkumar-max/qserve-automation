@@ -1,1 +1,1 @@
-{"id": "men women 2", "items": [{"tablet": "TB305XU.*Impeller off", "tests": [{"key": "t_show_scan_all", "mode": "tab", "portal": "debug"}]}]}
+{"id": "hunt 1", "items": [{"tablet": "TB305XU.*Impeller off", "lab": "L.saveOpen()"}, {"tablet": "TB305XU.*Impeller off", "lab": "L.big('20062')"}, {"tablet": "TB305XU.*Impeller off", "lab": "L.day({ n: 8, k: 12 })"}]}
