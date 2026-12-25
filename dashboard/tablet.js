@@ -22,16 +22,17 @@ export function tabletLink(onChange = () => {}) {
   let me = `${house}.0`;
   const T = {
     code: "", state: "off",                                          // off · looking · on · lost (it was there) · busy (another dashboard tests on it)
-    list: [], info: null, mem: null, top: 0, series: [], crash: null, away: false, cam: 0, up: 0, heard: 0,
+    list: [], info: null, mem: null, top: 0, series: [], crash: null, fell: null, away: false, cam: 0, up: 0, heard: 0,
     n: 0, json: EMPTY, shape: null, idle: false, net: 0, tags: 0, factor: 1, H: 870,
   };
   let ws = null, want = false, joined = false, ref = 0, no = 0, sentAt = 0, partNo = 0;
-  let pending = [], sent = 0, waiters = new Map(), ups = [], order = Promise.resolve(), closedSeq = 0, taking = false;
+  let pending = [], sent = 0, waiters = new Map(), ups = [], order = Promise.resolve(), closedSeq = 0, taking = false, awaited = false;
   const parts = new Map(), topic = () => `realtime:qserve-tablet-${T.code}`;
   const change = () => { try { onChange(T); } catch { /* only the picture */ } };
   const setState = (s) => { if (T.state !== s) { T.state = s; change(); } };
   T.live = () => T.state === "on" && Date.now() - T.heard < 16000;
   T.driving = () => pending.length > 0;
+  T.silent = () => (closedSeq || awaited || !T.heard ? 0 : Date.now() - T.heard);   // no sign of life for this long
 
   // ---------- the line (Supabase Realtime, broadcast only: nothing is stored) ----------
   function raw(p) { if (ws && joined) ws.send(JSON.stringify({ topic: topic(), event: "broadcast", payload: { type: "broadcast", event: "m", payload: p }, ref: String(++ref), join_ref: "1" })); }
@@ -78,6 +79,14 @@ export function tabletLink(onChange = () => {}) {
   }
   const ask = (op, ...a) => new Promise((ok) => { waiters.set(cmd(op, ...a), ok); });
 
+  // The app is a new one (it was gone) and does not know the numbers of our commands: they start again at 1. What was asked of the
+  // old one is dropped, it was meant for a screen that is not there any more
+  function afresh(keep) {
+    const old = pending, w = waiters; me = `${house}.${Date.now().toString(36)}`; no = 0; sent = 0; pending = []; waiters = new Map();
+    for (const x of old) { if (keep) { const id = ++no; pending.push({ id, c: [id, ...x.c.slice(1)] }); if (w.has(x.id)) waiters.set(id, w.get(x.id)); } else w.get(x.id)?.(null); }
+    if (pending.length) flush();
+  }
+
   // ---------- what the tablet says ----------
   function done(p) {
     if (p.a == null || p.k !== me) return;
@@ -91,10 +100,13 @@ export function tabletLink(onChange = () => {}) {
       if (l.includes(null)) return; parts.delete(id); return heard(JSON.parse(l.join("")));
     }
     if (p.busy) { if (p.k === me) setState("busy"); return; }
-    if (p.need) { if (p.k === me) { const i = pending.findIndex((x) => x.id === p.need); if (i >= 0) { sent = i; flush(); } } return; }
+    if (p.need) { if (p.k === me && pending.length) { const i = pending.findIndex((x) => x.id === p.need); if (i >= 0) { sent = i; flush(); } else if (p.need < pending[0].id) afresh(true); } return; }
     T.heard = Date.now();
     if (p.hi) { T.info = p.hi; T.away = false; if (p.hi.app) T.app = p.hi.app; exits(p.hi.exits); }
-    if (p.up != null && p.up !== T.up) { T.up = p.up; T.json = EMPTY; T.n = 0; }
+    if (p.up != null && p.up !== T.up) {
+      const was = T.up; T.up = p.up; T.json = EMPTY; T.n = 0;
+      if (was && !awaited) { T.fell = { at: Date.now(), mem: T.mem }; afresh(false); }   // nobody asked for it: the app has closed by itself and is open again
+    }
     if (T.state !== "on" && !(T.state === "busy" && p.k !== me)) { closedSeq = 0; T.state = "on"; change(); }
     if (p.tg != null) T.tags = p.tg;
     if (p.mem) { T.mem = p.mem; T.top = Math.max(T.top, p.mem.used || 0); T.series.push([Date.now(), p.mem.used || 0, p.mem.free || 0, p.mem.files || 0, p.mem.threads || 0]); if (T.series.length > 4000) T.series.shift(); }
@@ -157,8 +169,8 @@ export function tabletLink(onChange = () => {}) {
     if (!T.live()) throw new Error("the tablet does not answer. Open QServe Test on the tablet and check its internet");
   }
   async function restart(o = {}) {
-    await ready(); const was = T.up, up = upAgain(was, 90000); up.catch(() => {}); taking = false;
-    cmd("restart", { wipe: !!o.wipe, cache: !!o.cache, ...(o.login === false ? {} : { link: link() }) }); await up;
+    await ready(); const was = T.up, up = upAgain(was, 90000); up.catch(() => {}); taking = false; awaited = true;
+    cmd("restart", { wipe: !!o.wipe, cache: !!o.cache, ...(o.login === false ? {} : { link: link() }) }); try { await up; T.fell = null; } finally { awaited = false; }
   }
   T.restart = restart;
   async function load() { T.top = 0; T.series = []; await restart({ wipe: true }); }
@@ -168,7 +180,7 @@ export function tabletLink(onChange = () => {}) {
   };
   // the word a closed tablet waits for. o = { wipe, cache, link }
   T.word = async (seq, o = {}) => { const r = await rest("tablet_wake?on_conflict=code", { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ code: T.code, seq, env: { order: o }, at: new Date().toISOString() }) }); if (!r.ok) throw new Error("the tablet could not be told to open the app: " + r.status); };
-  async function open(o) { const was = T.up, up = upAgain(was, 90000); up.catch(() => {}); await T.word(closedSeq, o); try { await up; } finally { closedSeq = 0; } }
+  async function open(o) { const was = T.up, up = upAgain(was, 90000); up.catch(() => {}); awaited = true; try { await T.word(closedSeq, o); await up; T.fell = null; } finally { closedSeq = 0; awaited = false; } }
   T.open = open;
 
   // ---------- for the dashboard ----------
@@ -176,7 +188,7 @@ export function tabletLink(onChange = () => {}) {
   T.find = async () => { try { const r = await rest("tablets?select=code,model,android,app,state,seq,seen&order=seen.desc&limit=6"); if (r.ok) T.list = await r.json(); } catch { /* no internet */ } return T.list; };
   T.driver = (base) => ({ ...base, load, stroke: T.stroke, Win: () => win, D: () => null });
   T.connect = (code) => { code = String(code || "").replace(/\D/g, ""); if (code.length !== 6) return false; T.stop(); me = `${house}.${Date.now().toString(36)}`; T.code = code; want = true; T.heard = 0; T.info = null; T.crash = null; setState("looking"); dial(); return true; };
-  T.stop = () => { want = false; const w = ws; ws = null; if (w) w.close(); joined = false; pending = []; sent = 0; waiters.clear(); no = 0; T.json = EMPTY; T.shape = null; T.up = 0; closedSeq = 0; setState("off"); };
+  T.stop = () => { want = false; const w = ws; ws = null; if (w) w.close(); joined = false; pending = []; sent = 0; waiters.clear(); no = 0; T.json = EMPTY; T.shape = null; T.up = 0; T.fell = null; closedSeq = 0; setState("off"); };
   T.take = async () => {                                             // a run starts: this dashboard drives the tablet now
     if (T.state === "busy") { taking = true; T.state = "on"; }
     await ready(); const r = await Promise.race([ask("env", {}).then(() => "ok"), (async () => { for (let k = 0; k < 40; k++) { await wsleep(200); if (T.state === "busy") return "busy"; } return "none"; })()]); taking = false;

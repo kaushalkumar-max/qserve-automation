@@ -1029,6 +1029,22 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   // ---- options booked by scanning their QR codes, as at a tradeshow: one by one, or with Scan Multiple QR Code ----
   // The options come from all brands in a mixed order that is the same in every run, so that a crash can be repeated.
   const tablet = env.frame?.remote || null, tags = steps.some((x) => x.type === "scan_book") ? tagScanner(env.frame) : null;
+  // The app on the tablet has gone in the middle of the scans. It is opened again by itself: why did it close, and what is left of the cart?
+  async function afterCrash(far, sum, at) {
+    facts.scanned = far; const m = tablet.fell?.mem || tablet.mem, used = m ? `, it used ${m.used} MB (${m.free} MB free, ${m.files || "?"} open files) at the last look` : "", first = at[0] ? `, at the start ${at[0][1]} MB` : "";
+    say(`the app has closed after ${far} scanned options. Waiting for it to open again`);
+    for (let k = 0; k < 180 && !(tablet.live() && tablet.fell); k++) await wsleep(1000);
+    const back = tablet.live() && tablet.fell; if (back) await wsleep(9000); const last = tablet.info?.exits?.[0], why = tablet.crashText() || (back ? `Android's reason: ${last && !last.ours ? last.why : "none"}` : ""); tablet.crashNew = false; let cart = "";
+    if (back) {
+      tablet.fell = null; say("looking what is left of the cart");
+      try {
+        await d.until((x) => x.nav().length === 5 || x.has(/^(Scan QR Code here|Welcome Back!)$/i), 60000, "a page of the app"); await d.rest(8000);
+        if (d.read().nav().length === 5) { const c = await d.cartTotals(); cart = `Opened again, he is still logged in and the cart has ${c.qty} of ${sum} pcs`; } else cart = "Opened again, he is logged out";
+      }
+      catch (x) { cart = `Opened again: ${String(x.message || x).slice(0, 120)}`; }
+    } else cart = "It did not open again by itself";
+    return `App bug: the app closed by itself after ${far} scanned options${used}${first}. ${why ? `${why[0].toUpperCase()}${why.slice(1)}. ` : ""}${cart}`;
+  }
   async function scanIt(b) {
     if (!byId()) throw new StepFailed("scanning needs the current web build of the app, or a tablet");
     const multi = /multi/i.test(b.how), sizesOf = (p) => (p.AvailableSizes || []).map((x) => String(x?.Size ?? x?.size ?? x)).filter(Boolean);
@@ -1041,7 +1057,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     let seed = 20261225; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
     let far = 0; const at = [], look = (n) => { const m = tablet?.mem; if (m && (!at.length || n - at[at.length - 1][0] >= 50)) at.push([n, m.used, m.files || 0, m.threads || 0]); };
-    const how = { sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, tell = (t, n) => { far = n || far; look(far); say(`${t}${tablet?.mem ? ` · the app uses ${tablet.mem.used} MB` : ""}`); };
+    let sum = 0; const how = { sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, tell = (t, n, p) => { far = n || far; sum = p ?? sum; look(far); say(`${t}${tablet?.mem ? ` · the app uses ${tablet.mem.used} MB` : ""}`); };
     const mem = st.walk; let got = 0, pcs = 0; const problems = [];
     const count = (n, p, l) => { got += n; pcs += p; st.expected += p; st.options += n; st.bookedPcs = (st.bookedPcs || 0) + p; st.bookedOpts = (st.bookedOpts || 0) + n; for (const c of l) (mem.counted ||= new Set()).add(c); };
     try {
@@ -1056,12 +1072,12 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
           try {
             const r = await d.scanGroup(group, how, tags, mem); problems.push(...r.no); if (r.no.length) { const no = new Set(r.no.map((x) => x.split(":")[0])); group.splice(0, group.length, ...group.filter((c) => !no.has(c.option))); }
             if (!group.length) { if (++bad >= 3) break; continue; }
-            count(group.length, group.length * r.each, group.map((c) => c.option)); bad = 0; tell(`${got} of ${b.options} options scanned and booked`, got);
-          } catch (e) { problems.push(`${group.length} options (${group[0].option} ...): ${String(e.message || e).slice(0, 120)}`); if (/tablet does not answer|app is closed/.test(String(e.message)) || ++bad >= 3) throw e; await d.toTabs(); }
+            count(group.length, group.length * r.each, group.map((c) => c.option)); bad = 0; tell(`${got} of ${b.options} options scanned and booked`, got, pcs);
+          } catch (e) { problems.push(`${group.length} options (${group[0].option} ...): ${String(e.message || e).slice(0, 120)}`); if (/tablet does not answer|app is closed|closed by itself/.test(String(e.message)) || ++bad >= 3) throw e; await d.toTabs(); }
         }
       }
     } catch (e) {
-      if (tablet && !tablet.live()) { facts.scanned = far; throw new StepFailed(`the app was gone after ${facts.scanned} scanned options${tablet.mem ? `, it used ${tablet.mem.used} MB then` : ""}`); }
+      if (tablet && (tablet.fell || !tablet.live())) throw new StepFailed(await afterCrash(far, sum, at));
       throw e;
     }
     look(got + 50); const trend = at.length > 1 ? ` · memory of the app: ${at.map(([n, u]) => `${u} MB at ${Math.min(n, got)}`).filter((x, i, l) => i === 0 || i === l.length - 1 || i % Math.ceil(l.length / 6) === 0).join(", ")}${at[0][2] ? ` · open files ${at[0][2]} to ${at[at.length - 1][2]}, threads ${at[0][3]} to ${at[at.length - 1][3]}` : ""}` : "";

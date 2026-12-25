@@ -92,7 +92,9 @@ export function idDriver(frame, old) {
 
   // Pace. A busy computer (other tabs, a tab in the background) can hold the app up for seconds: that time never counts
   // towards a limit, and after a press the app must have drawn new frames before its screen is judged.
-  const slow = frame.remote ? 0.5 : 1, pause = async (ms) => { const t = performance.now(); await wsleep(ms); return Math.min(performance.now() - t, ms + 90) * slow; };   // the time that counts
+  const slow = frame.remote ? 0.5 : 1, pause = async (ms) => { const t = performance.now(); await wsleep(ms); gone(); return Math.min(performance.now() - t, ms + 90) * slow; };   // the time that counts
+  // a tablet: the app has closed by itself, or nothing is heard of it for minutes. No step waits any longer then
+  function gone() { const T = frame.remote; if (!T) return; if (T.fell) throw new StepFailed("the app closed by itself"); if (T.silent() > 200000) throw new StepFailed("the tablet does not answer"); }
   const drawn = (n = 1, max = 20000) => new Promise((res) => {
     let k = 0, over = false; const end = () => { if (!over) { over = true; res(); } }, w = Win();
     const step = () => { if (++k > n) end(); else if (!over) w.requestAnimationFrame(step); };
@@ -827,10 +829,10 @@ export function idDriver(frame, old) {
         await act((s) => s.nav()[2] || null, (s) => (shows(s) && s.nav().length !== 5) || !!s.dialog(), "the scan button", { wait: 8000 });
         const up = await sheetReady(c.option);
         r = up === "blank" ? { code: c.option, skip: "opens an empty booking sheet (the app hit an error)" } : await bookOpen(how, mem);
-      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { code: c.option, skip: short(e.message || e, 110) }; if (/tablet does not answer|app is closed/.test(r.skip || "")) throw e; }
+      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { code: c.option, skip: short(e.message || e, 110) }; if (/tablet does not answer|app is closed|closed by itself/.test(r.skip || r.unsure || "")) throw e; }
       mem.done.add(c.option); if (r.code) mem.done.add(r.code);
       if (r.skip) { if (r.inCart || /already handled/.test(r.skip)) continue; problems.push({ ...r, code: r.code || c.option }); if (++bad >= 12) throw new StepFailed(`12 options in a row could not be scanned and booked - last: ${problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`); continue; }
-      bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options scanned and booked`, out.length);
+      bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options scanned and booked`, out.length, out.reduce((a, x) => a + (x.odd ?? x.pcs), 0));
     }
     await toTabs(); return { out, problems };
   }

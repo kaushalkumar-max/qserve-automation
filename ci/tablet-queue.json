@@ -1,4 +1,47 @@
 {
- "id": "bs log 1",
- "bsLog": "3340e4d48cb072d83697f76fa284de492592f940"
+ "id": "web check 4",
+ "web": true,
+ "tests": [
+  {
+   "name": "scan 3 one by one and 5 multiple",
+   "mode": "real",
+   "portal": "debug",
+   "steps": [
+    {
+     "type": "create_retailer",
+     "rtype": "Booking",
+     "name": "Claude Scan",
+     "region": "North"
+    },
+    {
+     "type": "login"
+    },
+    {
+     "type": "scan_book",
+     "how": "One by one",
+     "options": 3,
+     "sizes": 2,
+     "pcs": 1,
+     "sets": 1
+    },
+    {
+     "type": "scan_book",
+     "how": "Scan Multiple",
+     "options": 5,
+     "sizes": 2,
+     "pcs": 1,
+     "sets": 1
+    },
+    {
+     "type": "check_cart"
+    },
+    {
+     "type": "confirm"
+    },
+    {
+     "type": "portal_check"
+    }
+   ]
+  }
+ ]
 }

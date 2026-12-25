@@ -853,7 +853,7 @@ async function runOne(c, batch, q, appVersion) {
     refreshRun();
     const rec = { index: idx, name };
     try { const out = await fn(); rec.status = "pass"; rec.passed = true; if (out != null && typeof out !== "function") rec.detail = out; }
-    catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
+    catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 700); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
     rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
     steps.push(rec);
     await save({ steps });
@@ -889,7 +889,7 @@ async function runOne(c, batch, q, appVersion) {
   }
   // the app on the tablet is gone: when it is opened again, Android says why it was closed
   if (tab) {
-    if (!passed && !tab.live()) { progress("The app on the tablet has closed or lost its internet. Waiting for it to open again"); for (let k = 0; k < 150 && !tab.live(); k++) await wsleep(1000); await wsleep(1500); }
+    if (!passed && (tab.fell || !tab.live())) { progress("The app on the tablet has closed or lost its internet. Waiting for it to open again"); for (let k = 0; k < 150 && !tab.live(); k++) await wsleep(1000); await wsleep(1500); }
     if (tab.crashNew) { tab.crashNew = false; const m = `The app closed by itself: ${tab.crashText()}`; notes.push(m); if (!passed) { message += ` - ${m}`; const b = steps.find((x) => x.status === "fail"); if (b) b.error = `App bug: ${m}. ${b.error || ""}`.slice(0, 400); } }
     notes.push(`Tablet: ${tab.info?.model || "?"}, Android ${tab.info?.android || "?"}${tab.top ? `, the app used up to ${tab.top} MB` : ""}`);
   }
