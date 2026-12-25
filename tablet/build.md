@@ -1,13 +1,15 @@
 # Tablet app (summary - details are encrypted)
 - app: oldCode @ 0a20d9d · version 8.10.002+810002 · Flutter 3.29.2
-- patches (exit 1):
+- patches (exit 0):
   - added beside the app: lib/main_test.dart, lib/qtest_bridge.dart
   - own app: com.qart.qserve.test (2 place(s) in Gradle, 2 in the Firebase settings)
+  - the app's own Android page: untouched (85 lines, FlutterActivity)
+  - added: GuardActivity.kt (the page below the app), TestPart.kt
   - build machine: memory, plugins compiled for Android SDK 36
   - changed files: android/app/build.gradle, android/app/google-services.json, android/app/src/distributor/google-services.json, android/app/src/main/AndroidManifest.xml, android/app/src/qserve/google-services.json, android/build.gradle, android/gradle.properties
-  - new files: lib/main_test.dart, lib/qtest_bridge.dart
-  - MISSING: MainActivity
-- packages exit: 0 · build exit: 
-- page: 
-- run: 51738207387 · commit 14494cea21f11f048ea4d7dc0b15c2eeaf73c468
+  - new files: android/app/src/main/kotlin/com/qart/qserve/GuardActivity.kt, android/app/src/main/kotlin/com/qart/qserve/TestPart.kt, lib/main_test.dart, lib/qtest_bridge.dart
+- packages exit: 0 · build exit: 0
+- page: https://qserve-test-manager-ppwzz0usz-kaushalkumar-max.vercel.app
+- run: 51738631379 · commit 78d1fb47771a3e09947fbbb35e49ebabae2af360
+- QServe-Test.apk: 62 MB
 - errors in the test part:
