@@ -19,7 +19,7 @@ jobs:
       - name: Build the sample
         run: |
           flutter config --no-analytics > /dev/null
-          flutter create -q --platforms=linux --project-name leakcheck sample > /dev/null
+          flutter create --platforms=linux --project-name leakcheck sample > /dev/null
           cp leak/main.dart sample/lib/main.dart
           cd sample && flutter build linux --profile 2>&1 | tail -3
       - name: Open and close pages
@@ -27,7 +27,7 @@ jobs:
           B=$(ls -d sample/build/linux/x64/profile/bundle)
           run() { # name, impeller on/off
             echo "=== $1, Impeller $2 (Flutter ${{ matrix.flutter }})"
-            MODE=$1 ROUNDS=${3:-100} FLUTTER_ENGINE_SWITCHES=1 FLUTTER_ENGINE_SWITCH_1="enable-impeller=$2" LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s "-screen 0 1400x1000x24" $B/leakcheck 2>&1 | grep -E "MODE|pages:|RESULT|[Ii]mpeller|rror" | cut -c1-200 | awk '!s[$0]++' | head -20
+            MODE=$1 ROUNDS=${3:-100} FLUTTER_ENGINE_SWITCHES=1 FLUTTER_ENGINE_SWITCH_1="enable-impeller=$2" LIBGL_ALWAYS_SOFTWARE=1 timeout 240 xvfb-run -a -s "-screen 0 1400x1000x24" $B/leakcheck 2>&1 | grep -vE "^$|libEGL warning|Gtk-WARNING|dbus|MESA" | cut -c1-200 | awk '!s[$0]++' | head -20
           }
           run zoom true
           run nosnap true
