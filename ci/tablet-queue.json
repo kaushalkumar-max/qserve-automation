@@ -1,1 +1,44 @@
-{ "id": "login logout 2", "tests": [{ "key": "login_logout", "mode": "tab", "portal": "debug" }] }
+{
+ "id": "web scan 1",
+ "web": true,
+ "tests": [
+  {
+   "name": "scan one by one and multiple",
+   "mode": "real",
+   "portal": "debug",
+   "steps": [
+    {
+     "type": "login"
+    },
+    {
+     "type": "empty_cart"
+    },
+    {
+     "type": "scan_book",
+     "how": "One by one",
+     "options": 3,
+     "sizes": 2,
+     "pcs": 1,
+     "sets": 1
+    },
+    {
+     "type": "check_cart"
+    },
+    {
+     "type": "scan_book",
+     "how": "Scan Multiple",
+     "options": 4,
+     "sizes": 2,
+     "pcs": 1,
+     "sets": 1
+    },
+    {
+     "type": "check_cart"
+    },
+    {
+     "type": "confirm"
+    }
+   ]
+  }
+ ]
+}

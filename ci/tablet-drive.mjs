@@ -1,6 +1,6 @@
 // The remote control: the dashboard in a browser of the build machine, connected over the internet to a real tablet that has
 // QServe Test open (tabletport/). What to do comes from ci/tablet-queue.json of the branch: { id, tablet: "part of its model",
-// tests: [{ key, mode: "tab", portal }], js: "...", shot }. A new id is done once, always with the newest dashboard files of the
+// tests: [{ key, mode: "tab", portal }], js: "...", shot }. web: true = no tablet is needed (tests of the Real app or simulator). A new id is done once, always with the newest dashboard files of the
 // branch. What happens is written to the test log table (insert only); pictures go to the ci-azure branch, encrypted.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execSync } from "node:child_process";
 import { chromium } from "playwright-core";
@@ -33,7 +33,7 @@ page.on("dialog", (d) => d.accept().catch(() => {}));
 async function pictures(id, note) {                                   // encrypted, for whoever has the key
   try {
     fs.mkdirSync("shots", { recursive: true }); await page.screenshot({ path: "shots/page.png" }).catch(() => {});
-    const p = await page.evaluate(async () => { try { return await window.qTablet().picture(1.5); } catch (e) { return "error " + e.message; } }).catch((e) => "error " + e.message);
+    const p = await page.evaluate(async () => { try { return window.qTablet()?.live() ? await window.qTablet().picture(1.5) : "none is connected"; } catch (e) { return "error " + e.message; } }).catch((e) => "error " + e.message);
     if (/^data:/.test(p || "")) fs.writeFileSync("shots/tablet.png", Buffer.from(p.split(",")[1], "base64")); else log("no picture of the tablet: " + p);
     fs.writeFileSync("shots/note.txt", note || "");
     sh(`openssl rand -out k2.bin 32 && tar czf shots.tgz shots && openssl enc -aes-256-cbc -pbkdf2 -salt -in shots.tgz -out shots.enc -pass file:k2.bin && openssl pkeyutl -encrypt -pubin -inkey ci/pub.pem -pkeyopt rsa_padding_mode:oaep -in k2.bin -out shots.key.enc && rm -f k2.bin shots.tgz`);
@@ -51,17 +51,20 @@ async function tabletFor(want) {
   }
   return null;
 }
-async function open(want) {
-  const t = await tabletFor(want); if (!t) return false; log(`tablet: ${t.model}, Android ${t.android}, app ${t.app}, ${t.state}, seen ${t.seen}`);
+async function board() {
   await page.goto("http://localhost:5173/", { waitUntil: "domcontentloaded" }); await page.waitForSelector('#phoneMode [data-mode="tab"]', { timeout: 60000 });
   await page.waitForFunction(() => document.querySelectorAll(".tbox em").length > 3 && +document.querySelector(".tbox em").textContent > 0, null, { timeout: 60000 });
+}
+async function open(want) {
+  const t = await tabletFor(want); if (!t) return false; log(`tablet: ${t.model}, Android ${t.android}, app ${t.app}, ${t.state}, seen ${t.seen}`);
+  await board();
   await page.evaluate((c) => localStorage.setItem("qtablet", c), t.code); await page.click('#phoneMode [data-mode="tab"]'); await sleep(1500);
   await page.evaluate((c) => { const T = window.qTablet(); if (T.code !== c || T.state === "off") T.connect(c); }, t.code);
   for (let k = 0; k < 120; k++) { const s = await page.evaluate(() => window.qTablet?.()?.state); if (s === "on") return true; await sleep(1000); }
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
 async function doIt(q) {
-  log(`== ${q.id} ==`); const ok = await open(q.tablet); log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return;
+  log(`== ${q.id} ==`); if (q.web) await board(); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return;
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
   if (q.tests?.length) {
     await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "";
