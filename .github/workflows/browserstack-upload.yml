@@ -1,0 +1,48 @@
+# Gives the finished "QServe Test" file to the user's own BrowserStack account. The file comes from its protected Vercel page (with
+# the token, no open link) and goes to BrowserStack with the account's key, both from the repo's secrets. Started by a change of
+# ci/browserstack.json = { "page": "https://...vercel.app" }.
+name: BrowserStack upload
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/tradeshow]
+    paths: ["ci/browserstack.json"]
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and hand over
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: team_vixz6WLgactCiLrsO2lla8cf
+          BS_USER: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
+        run: |
+          say() { echo "$1"; curl -s -X POST "https://iswxmlqbhndhhetvicfy.supabase.co/rest/v1/webapp_logs" -H "apikey: sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ" -H "Content-Type: application/json" -H "Prefer: return=minimal" -d "[{\"session\":\"bs-upload\",\"level\":\"info\",\"msg\":\"$1\"}]" > /dev/null; }
+          P=$(python3 -c "import json;print(json.load(open('ci/browserstack.json'))['page'])")
+          # the page's own file, read with the account's token
+          python3 - "$P" <<'PY' > get.txt 2>&1 || true
+          import base64, json, os, sys, urllib.request
+          team = os.environ["VERCEL_ORG_ID"]
+          def get(u):
+              q = urllib.request.Request("https://api.vercel.com" + u + ("&" if "?" in u else "?") + "teamId=" + team, headers={"Authorization": "Bearer " + os.environ["VERCEL_TOKEN"]})
+              return json.load(urllib.request.urlopen(q, timeout=300))
+          d = get("/v13/deployments/" + sys.argv[1].replace("https://", "").strip("/"))["id"]
+          def find(l, at=""):
+              for f in l:
+                  if f["type"] == "file" and f["name"] == "QServe-Test.apk": return f["uid"]
+                  r = find(f.get("children") or [], at)
+                  if r: return r
+          uid = find(get(f"/v6/deployments/{d}/files"))
+          open("QServe-Test.apk", "wb").write(base64.b64decode(get(f"/v8/deployments/{d}/files/{uid}")["data"]))
+          print("fetched")
+          PY
+          S=$(stat -c %s QServe-Test.apk 2>/dev/null || echo 0)
+          if [ "$S" -lt 20000000 ] || [ "$(head -c 2 QServe-Test.apk)" != "PK" ]; then say "the file could not be fetched ($S bytes)"; exit 0; fi
+          if [ -z "$BS_USER" ] || [ -z "$BS_KEY" ]; then say "the file is here ($((S / 1048576)) MB), the two BrowserStack secrets are not there yet"; exit 0; fi
+          curl -s -u "$BS_USER:$BS_KEY" -X POST "https://api-cloud.browserstack.com/app-automate/upload" -F "file=@QServe-Test.apk" -F "custom_id=qserve-test" -o up.json -w "%{http_code}" > code.txt
+          say "BrowserStack: HTTP $(cat code.txt), $((S / 1048576)) MB, $(python3 -c "import json;j=json.load(open('up.json'));print('app ' + j['app_url'] if j.get('app_url') else 'no app: ' + str(j.get('error', ''))[:160].replace(chr(34), ''))" 2>/dev/null)"
