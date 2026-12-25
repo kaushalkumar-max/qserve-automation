@@ -393,5 +393,11 @@
     });
     await zz(10000); return `after ${done} big pictures: ${L.mem()}`;
   };
+  // how long a login is good for: only the times in the server's answer are told, nothing else of it (web build)
+  L.token = async (code) => {
+    const out = [], hours = (p) => (p.exp && p.iat ? `${((p.exp - p.iat) / 3600).toFixed(2)} h` : p.exp ? `${((p.exp - Date.now() / 1000) / 3600).toFixed(2)} h from now` : "without an end");
+    const dig = (v, k = "") => { if (typeof v === "string") { const m = v.match(/^[\w-]+\.([\w-]+)\.[\w-]+$/); if (m) try { out.push(`${k}: ${hours(JSON.parse(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))}`); } catch { /* no token */ } } else if (v && typeof v === "object") for (const [a, b] of Object.entries(v)) dig(b, a); };
+    await K.enter(code, { see: [[/\/Login(_2)?$/i, (j) => { dig(j); return false; }]] }); await d.toTabs(); return `login of ${code} is good for: ${out.join(" · ") || "no token with a time in the answer"}`;
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
