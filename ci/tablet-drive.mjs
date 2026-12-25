@@ -95,7 +95,10 @@ async function open(want) {
   for (let k = 0; k < 120; k++) { const s = await page.evaluate(() => window.qTablet?.()?.state); if (s === "on") return true; await sleep(1000); }
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
+const pull = () => { sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC }); return JSON.parse(fs.readFileSync(SRC + "/ci/tablet-queue.json", "utf8")); };
 async function doIt(q) {
+  // items: [...] = one after the other, as long as the branch does not ask for something else
+  if (q.items) { for (let i = 0; i < q.items.length && Date.now() < END; i++) { await doIt({ ...q.items[i], id: `${q.id} · ${i + 1}` }).catch((e) => log("item: " + String(e.message || e).slice(0, 500), "error")); try { if (pull().id !== q.id) { log("the list is changed"); return; } } catch { /* asked again later */ } } return log(`== ${q.id}: all done ==`); }
   if (q.bsLog) { log(`== ${q.id} ==`); fs.rmSync("shots", { recursive: true, force: true }); await deviceLog(q.bsLog); return pictures(q.id, ""); }
   if (!q.device) return play(q); let r = null; fs.rmSync("shots", { recursive: true, force: true });
   try { await deviceOn(q); await sleep(12000); await devicePicture("device-1"); r = await play(q); } catch (e) { log("BrowserStack: " + String(e.message || e).slice(0, 700), "error"); }
@@ -108,7 +111,7 @@ async function play(q) {
     await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "", photo = 0, photoAt = Date.now();
     for (;;) {
       if (D.id && photo < 14 && Date.now() - photoAt > 25000) { photoAt = Date.now(); await devicePicture(`run-${String(++photo).padStart(2, "0")}`).catch(() => {}); }
-      await sleep(4000); const s = await page.evaluate(() => { const x = window.qSuiteState || {}, T = window.qTablet?.(); return { done: x.done, total: x.total, now: x.now, results: x.results, at: document.querySelector("#liveBottom .now")?.innerText || "", mem: T?.mem ? `${T.mem.used} MB, free ${T.mem.free}, files ${T.mem.files}, threads ${T.mem.threads}` : "", st: T?.state, crash: T?.crash ? T.crashText() : "" }; });
+      await sleep(4000); const s = await page.evaluate(() => { const x = window.qSuiteState || {}, T = window.qTablet?.(); return { done: x.done, total: x.total, now: x.now, results: x.results, at: document.querySelector("#liveBottom .now")?.innerText || "", mem: T?.mem ? `${T.mem.used} MB (native ${T.mem.native}, java ${T.mem.java}, graphics ${T.mem.graphics}), free ${T.mem.free}, files ${T.mem.files}, threads ${T.mem.threads}` : "", st: T?.state, crash: T?.crash ? T.crashText() : "" }; });
       if (s.done !== seen) { for (const r of (s.results || []).slice(Math.max(0, seen))) log("RESULT " + r); seen = s.done; }
       if (s.at !== now) { now = s.at; if (s.mem !== mem) mem = s.mem; log(`· ${now} [${s.st}; ${mem}${s.crash ? "; " + s.crash : ""}]`); }
       if (s.now === "finished") break;
@@ -125,8 +128,7 @@ const SELF = fs.readFileSync("drive.mjs", "utf8"), DONE = TOP + "/last-id.txt";
 let last = fs.existsSync(DONE) ? fs.readFileSync(DONE, "utf8") : ""; log("remote control is up");
 while (Date.now() < END) {
   try {
-    sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC });
-    const q = JSON.parse(fs.readFileSync(SRC + "/ci/tablet-queue.json", "utf8")); if (q.stop) { log("stop"); break; }
+    const q = pull(); if (q.stop) { log("stop"); break; }
     const now = fs.readFileSync(SRC + "/ci/tablet-drive.mjs", "utf8"); if (now !== SELF) { fs.writeFileSync("drive.mjs", now); log("a newer remote control takes over"); await flush(); process.exit(75); }
     if (q.id !== last) { last = q.id; fs.writeFileSync(DONE, last); await doIt(q); }
   } catch (e) { log("remote control: " + String(e.message || e).slice(0, 600), "error"); }

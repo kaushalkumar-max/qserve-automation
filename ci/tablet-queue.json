@@ -1,15 +1,49 @@
 {
- "id": "k9 1",
- "tablet": ".",
- "tests": [
+ "id": "k9 2",
+ "items": [
   {
-   "key": "login_logout",
-   "mode": "tab",
-   "portal": "debug"
+   "tablet": ".",
+   "tests": [
+    {
+     "key": "login_logout",
+     "mode": "tab",
+     "portal": "debug"
+    }
+   ],
+   "after": [
+    "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n await wait(() => T.live() && nodes().length > 3, 60000); await zz(12000); const up = T.up; T.cmd(\"crash\"); out.gone = await wait(() => !T.live() || T.up !== up, 60000); out.back = await wait(() => T.up !== up && T.live(), 120000); await zz(6000); out.crash = T.crashText(); out.fell = !!T.fell; out.screen = names(); return \"crash check: \" + JSON.stringify(out); })()",
+    "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n const t0 = Date.now(); await T.restart({ wipe: true }); out.sec = (Date.now() - t0) / 1000; await zz(2500); out.screen = names(); out.mem = T.mem; return \"opened again for a test: \" + JSON.stringify(out); })()"
+   ]
+  },
+  {
+   "tablet": ".",
+   "tests": [
+    {
+     "key": "t_show_scan_quick",
+     "mode": "tab",
+     "portal": "debug"
+    }
+   ]
+  },
+  {
+   "tablet": ".",
+   "tests": [
+    {
+     "key": "t_show_scan_500_single",
+     "mode": "tab",
+     "portal": "debug"
+    }
+   ]
+  },
+  {
+   "tablet": ".",
+   "tests": [
+    {
+     "key": "t_show_scan_500_multi",
+     "mode": "tab",
+     "portal": "debug"
+    }
+   ]
   }
- ],
- "after": [
-  "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n await wait(() => T.live() && nodes().length > 3, 60000); await zz(12000); const up = T.up; T.cmd(\"crash\"); out.gone = await wait(() => !T.live() || T.up !== up, 60000); out.back = await wait(() => T.up !== up && T.live(), 120000); await zz(6000); out.crash = T.crashText(); out.fell = !!T.fell; out.screen = names(); return \"crash check: \" + JSON.stringify(out); })()",
-  "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n const t0 = Date.now(); await T.restart({ wipe: true }); out.sec = (Date.now() - t0) / 1000; await zz(2500); out.screen = names(); out.mem = T.mem; return \"opened again for a test: \" + JSON.stringify(out); })()"
  ]
 }
