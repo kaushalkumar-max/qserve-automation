@@ -1,11 +1,36 @@
 {
- "id": "web scan 1",
+ "id": "web check 1",
  "web": true,
  "tests": [
   {
-   "name": "scan one by one and multiple",
+   "key": "login_logout",
    "mode": "real",
-   "portal": "debug",
+   "portal": "debug"
+  },
+  {
+   "key": "login_logout",
+   "mode": "sim",
+   "portal": "debug"
+  },
+  {
+   "key": "t_op_1_login_logout",
+   "mode": "real",
+   "portal": "debug"
+  },
+  {
+   "key": "t_show_submit_off",
+   "mode": "real",
+   "portal": "debug"
+  },
+  {
+   "key": "t_bug_scan_replace_debugonly",
+   "mode": "real",
+   "portal": "debug"
+  },
+  {
+   "name": "book tiles",
+   "mode": "real",
+   "portal": "qa",
    "steps": [
     {
      "type": "login"
@@ -14,20 +39,17 @@
      "type": "empty_cart"
     },
     {
-     "type": "scan_book",
-     "how": "One by one",
+     "type": "book",
+     "brand": "Men",
      "options": 3,
      "sizes": 2,
      "pcs": 1,
      "sets": 1
     },
     {
-     "type": "check_cart"
-    },
-    {
      "type": "scan_book",
-     "how": "Scan Multiple",
-     "options": 4,
+     "how": "One by one",
+     "options": 2,
      "sizes": 2,
      "pcs": 1,
      "sets": 1
