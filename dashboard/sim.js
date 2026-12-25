@@ -813,6 +813,8 @@ export const BLOCKS = {
   // Export cart (the app's menu, the icon beside the version): the app's own Excel of the order. Real app only.
   book_mix: { label: "Book options in different sizes and offer months", params: {
     brand: { type: "brand", default: "Men", label: "brand" }, category: txt("category", "all"), options: int(1, 9999, 40, "options") } },
+  scan_book: { label: "Scan the QR codes of options and book them", params: { how: choice(["One by one", "Scan Multiple"], "One by one", "scanned"),
+    options: int(1, 9999, 20, "options"), sizes: int(1, 6, 2, "sizes each"), pcs: int(1, 20, 1, "pcs per size"), sets: int(1, 20, 1, "sets") } },
   export_cart: { label: "App: Export cart (menu) and read its Excel", params: {} },
   export_check: { label: "Exported cart = the dashboard's Excel (option, size, offer month)", params: {} },
   rating_portal: { label: "Portal: the retailer's rating Excel has every rated option", params: {} },
@@ -850,6 +852,7 @@ export function blockSteps(b) {
     case "rating_portal": return ["Portal: rating Excel (Manage Retailers) has every rated option and grade"];
     case "rtb_portal": return ["Portal: Dump Downloads > NSM wise RTB Dump has this retailer's lines"];
     case "book_mix": return [`Book ${pl(b.options, "option")} - ${b.brand}${b.category && !/^all$/i.test(b.category) ? ` ${b.category}` : ""} (different sizes, pieces and offer months)`];
+    case "scan_book": return [`${/multi/i.test(b.how) ? `Scan Multiple QR Code: ${pl(b.options, "option")}, up to 30 at a time` : `Scan and book ${pl(b.options, "option")} one by one`} (${pl(b.sizes, "size")} × ${b.pcs} pc, ${pl(b.sets, "set")})`];
     case "export_cart": return ["App: menu → Export cart, read the Excel (deleted rows left out)"];
     case "export_check": return ["Verdict: exported cart against the dashboard's Excel"];
     case "qps_reach": return [`App: QPS - book enough to unlock every level of ${b.scheme || "every scheme"} (live from Manage QPS), checking each`];
@@ -1928,6 +1931,7 @@ export async function runCustom(step, d, code, pw, facts, rawSteps, env = {}) {
       case "rate": await step(name, async () => { const r = await rate(b); if (st.omQty) st.omQty.lastRated = true; return r; }); break;
       case "rtb_config": await step(name, () => rtbConfig(b)); break;
       case "rtb_book": await step(name, () => rtbBook(b)); break;
+      case "scan_book": await step(name, async () => { throw new StepFailed("the simulator has no scanner - run this test on the Real app or on a tablet"); }); break;
       case "book_mix": case "multi_mix": case "export_cart": case "export_check": await step(name, async () => { throw new StepFailed("Export cart is a feature of the app itself - run this test on the Real app"); }); break;
       case "rating_portal": await step(name, () => ratingPortal()); break;
       case "rtb_portal": await step(name, () => rtbPortal()); break;

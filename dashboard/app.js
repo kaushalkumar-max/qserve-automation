@@ -446,7 +446,7 @@ function giftPictures(w) {
 
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
-const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
+const REAL_ONLY = new Set(["book_mix", "multi_mix", "scan_book", "export_cart", "export_check"]);
 const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || isBug(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
@@ -454,9 +454,9 @@ const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x)
 const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
 // one known bug of the app each: red as long as the bug is in the app
 const isBugCase = (c) => (c.steps || []).some((x) => x && isBug(x.type));
-// checks of what does not fit on a small phone, or that look into the browser's own drawing: not on a tablet
-const PHONE_ONLY = new Set(["code_covered", "months_cut", "small_next", "sizes_cut", "long_names", "big_text", "ring_small", "search_marks", "picture_foreign"]);
-const isPhoneCase = (c) => (c.steps || []).some((x) => x && isBug(x.type) && PHONE_ONLY.has(x.id));
+// the app on the tablet is not changed for a test: what needs a phone the test can bend (no internet, faked settings, another
+// clock, a second phone, the Excel handed over) runs in the Real app
+const isPhoneCase = (c) => !c.steps || c.steps.some((x) => x && (isTs(x.type) || isBug(x.type) || isPlay(x.type) || /^export_/.test(x.type)));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
@@ -505,14 +505,19 @@ function tablet() {
   const T = (S.tab = tabletLink(() => { S.slate?.draw(); if (S.phoneMode === "tab") { renderRunner(); if (!S.run) renderLive(); } }));
   try { T.last = localStorage.getItem("qtablet") || ""; } catch { T.last = ""; }
   S.slate = slatePanel($("#tabPanel"), T, { busy: () => { if (S.local.running) toast("A test is running on the tablet"); return S.local.running; }, picture: (src) => openLightbox(src, "The tablet's screen") });
-  T.frame.addEventListener("qnet", (e) => showNet(e.detail)); S.handTab = handNet(T.frame);
+  S.handTab = { arm() {}, off: () => false, set: () => toast("The app on the tablet is not changed for a test: switch the Wi-Fi off on the tablet itself") };
   return T;
 }
 const phoneFrame = () => (S.phoneMode === "tab" ? S.tab.frame : S.frame);
 function setPhoneMode(mode) {
   const f = S.frame; if (!f) return; const was = S.phoneMode;
   markPhoneMode(mode); $("#phoneSlot").hidden = mode === "tab"; $("#tabPanel").hidden = mode !== "tab";
-  if (mode === "tab") { const T = tablet(); S.hand = S.handTab; showNet("on"); if (T.state === "off" && T.last) T.connect(T.last); }
+  $("#netSwitch").hidden = mode === "tab";
+  if (mode === "tab") {
+    const T = tablet(); S.hand = S.handTab; showNet("on");
+    // the tablet of last time, else the only one that was opened today
+    if (T.state === "off") T.find().then((l) => { if (T.state !== "off" || S.phoneMode !== "tab") return; const day = l.filter((x) => Date.now() - new Date(x.seen) < 86400000), hit = l.find((x) => x.code === T.last) || (day.length === 1 ? day[0] : null); if (hit) T.connect(hit.code); else S.slate.draw(); });
+  }
   else {
     if (was === "tab") { S.tab?.stop(); S.hand = S.handSim; showNet(S.hand.off() ? "off" : "on"); }
     if (mode === "real") { fitReal(); f.src = "/app/"; }
@@ -784,7 +789,7 @@ async function runTests(override, opts = {}) {
     for (const c of cases) {
       S.local.pos = [cases.indexOf(c) + 1, cases.length];
       const fits = home === "tab" ? !isPhoneCase(c) : home === "real" || !isRealCase(c);
-      if (!fits && S.phoneMode !== "real") { lent = true; toast(home === "tab" ? "This test needs a phone's screen - it runs on the Real app" : "This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
+      if (!fits && S.phoneMode !== "real") { lent = true; toast(home === "tab" ? "This test changes the phone around the app - it runs on the Real app" : "This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
       else if (lent && fits) { lent = false; setPhoneMode(home); await wsleep(2500); if (home === "tab") await S.tab.take(); }
       await runOne(c, batch, q, appVersion);
     }
@@ -842,7 +847,7 @@ async function runOne(c, batch, q, appVersion) {
   const steps = []; const facts = {};
   const step = async (name, fn) => {
     const idx = steps.length, s0 = Date.now(); stepNow = name;
-    if (!real) patchLogout(S.frame.contentWindow); if (tab) tab.say(`${c.name} > ${name}`);
+    if (!real) patchLogout(S.frame.contentWindow);
     await save({ current_step_index: idx, current_step_name: name, message: name + "…" });
     refreshRun();
     const rec = { index: idx, name };
@@ -883,7 +888,7 @@ async function runOne(c, batch, q, appVersion) {
   }
   // the app on the tablet is gone: when it is opened again, Android says why it was closed
   if (tab) {
-    if (!passed && !tab.live()) { const m = "The app on the tablet has closed or lost its internet. Open QServe Test again on the tablet, the reason shows here then"; progress(m); for (let k = 0; k < 150 && !tab.live(); k++) await wsleep(1000); await wsleep(1500); }
+    if (!passed && !tab.live()) { progress("The app on the tablet has closed or lost its internet. Waiting for it to open again"); for (let k = 0; k < 150 && !tab.live(); k++) await wsleep(1000); await wsleep(1500); }
     if (tab.crashNew) { tab.crashNew = false; const m = `The app closed by itself: ${tab.crashText()}`; notes.push(m); if (!passed) { message += ` - ${m}`; const b = steps.find((x) => x.status === "fail"); if (b) b.error = `App bug: ${m}. ${b.error || ""}`.slice(0, 400); } }
     notes.push(`Tablet: ${tab.info?.model || "?"}, Android ${tab.info?.android || "?"}${tab.top ? `, the app used up to ${tab.top} MB` : ""}`);
   }

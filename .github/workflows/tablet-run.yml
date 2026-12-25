@@ -1,0 +1,32 @@
+# The remote control of a real tablet: the test dashboard in a browser of this machine. No phone runs here - the tablet has QServe
+# Test open somewhere and is reached over the internet. Started by a change of ci/tablet-run.json; what to do is read from
+# ci/tablet-queue.json (see ci/tablet-drive.mjs).
+name: Tablet run
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/tradeshow]
+    paths: ["ci/tablet-run.json"]
+permissions:
+  contents: write
+concurrency:
+  group: tablet-run
+  cancel-in-progress: true
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        env:
+          RUN_NO: ${{ github.run_number }}
+        run: |
+          export MINUTES=$(python3 -c "import json;print(json.load(open('ci/tablet-run.json')).get('minutes', 60))")
+          git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"
+          U="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git"
+          git clone -q --depth 1 -b claude/tradeshow "$U" live-src
+          git clone -q --depth 1 -b ci-azure "$U" repo
+          npm i --silent --no-audit --no-fund --no-save playwright-core@1 > /dev/null 2>&1
+          cp ci/tablet-drive.mjs ./drive.mjs
+          node drive.mjs 2>&1 | cut -c1-200

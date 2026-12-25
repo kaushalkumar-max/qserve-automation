@@ -764,9 +764,8 @@ export function idDriver(frame, old) {
     return { brand: B.name, total: B.total, note: `${B.name}: ${B.total} options, the products opened all belong to it${part}` };
   }
 
-  // Book `count` options of a brand; after each one the product's page must show its pieces (as a person would look)
-  async function bookMany({ brand, category, options, sizes, pcs, sets }, mem, progress) {
-    const one = async () => {
+  // the option whose sheet is open is booked; afterwards the product's page must show its pieces (as a person would look)
+  async function bookOpen({ sizes, pcs, sets }, mem) {
       const r = await bookSheet(sizes, pcs, sets, mem.done, mem);
       if (r.skip) return r;
       const all = (mem.overall ||= {}); let key = "", qty = null;       // each product's own "Overall qty", as last read
@@ -783,7 +782,10 @@ export function idDriver(frame, old) {
       if (!seen) return { ...r, unsure: "the app did not show its pieces" };
       if (seen.qty != null && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
       return r;
-    };
+  }
+  // Book `count` options of a brand, tile by tile
+  async function bookMany({ brand, category, options, sizes, pcs, sets }, mem, progress) {
+    const one = () => bookOpen({ sizes, pcs, sets }, mem);
     const R = await walk(brand, options, mem, one, progress, "booked", category);
     // An option whose pieces the app did not show after "Add to cart": the cart's own list says whether it is in. One that
     // is not in is replaced by the next option of the brand.
@@ -805,6 +807,52 @@ export function idDriver(frame, old) {
       if (!M.out.length) break;
     }
     return R;
+  }
+
+  // ---------- scanning: the camera sees the codes of the test (tag-scan.js) ----------
+  // list = [{ option, qr }]. One by one with the scan button of the bottom bar: the option's page and its sheet open by themselves
+  async function scanBook(list, count, how, tags, mem, progress) {
+    mem.done ||= new Set(); const out = [], problems = []; let bad = 0;
+    for (const c of list) {
+      if (out.length >= count) break; let r; mem.added = null;
+      try {
+        await toTabs(); await rest(300); if (!(await soon((s) => s.nav().length === 5, 5000))) await toTabs();
+        tags.show(c.qr);
+        await act((s) => s.nav()[2] || null, (s) => (shows(s) && s.nav().length !== 5) || !!s.dialog(), "the scan button", { wait: 8000 });
+        const up = await sheetReady(c.option);
+        r = up === "blank" ? { code: c.option, skip: "opens an empty booking sheet (the app hit an error)" } : await bookOpen(how, mem);
+      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { code: c.option, skip: short(e.message || e, 110) }; if (/tablet does not answer|app is closed/.test(r.skip || "")) throw e; }
+      mem.done.add(c.option); if (r.code) mem.done.add(r.code);
+      if (r.skip) { if (r.inCart || /already handled/.test(r.skip)) continue; problems.push({ ...r, code: r.code || c.option }); if (++bad >= 12) throw new StepFailed(`12 options in a row could not be scanned and booked - last: ${problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`); continue; }
+      bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options scanned and booked`, out.length);
+    }
+    await toTabs(); return { out, problems };
+  }
+  // Home > Scan Multiple QR Code: up to 30 codes one after the other, one sheet for all of them, Save. The options of a group have
+  // the same sizes, so each of them gets what is typed
+  async function scanGroup(group, { sizes, pcs, sets }, tags, mem) {
+    await toTabs(); await goTab(0); await rest(500);
+    await act((s) => s.btn(/Multiple QR/i), (s) => !!s.btn(/SCAN PRODUCTS/i), "Scan Multiple QR Code", { wait: 4000 });
+    const ask = (s) => { const x = s.dialog(); return x && x.buttons.length && !(PROGRESS.test(x.text) && x.text.length < 80) ? x : null; };
+    let left = group.slice(), seen = 0; const no = [];
+    tags.show(...left.map((c) => c.qr));
+    await act((s) => s.btn(/SCAN PRODUCTS/i), (s) => !!ask(s) || !s.btn(/SCAN PRODUCTS/i), "SCAN PRODUCTS", { wait: 9000 });
+    while (left.length) {
+      const g = await soon((s) => ask(s), 30000); if (!g) throw new StepFailed(`after ${seen} scans the app asks nothing (screen: ${read().brief()})`);
+      const c = left.shift(), more = /scan more/i.test(g.text); if (more) seen++; else no.push(`${c.option}: ${short(g.text, 60)}`);
+      const b = more ? g.buttons.find((x) => (left.length ? /^yes$/i : /^no$/i).test(x.label)) : g.buttons.find((x) => /^(cancel|ok|no)$/i.test(x.label)) || g.buttons[0];
+      press(b.id); await soon((s) => !s.dialog() || s.dialog().text !== g.text, 6000);
+      // a code the app does not take ends the row of scans: the next ones go on with "Rescan"
+      if (!more && left.length) { tags.show(...left.map((x) => x.qr)); await act((s) => (seen ? s.btn(/^Rescan$/i) : s.btn(/SCAN PRODUCTS/i)), (s) => !!ask(s), seen ? "Rescan" : "SCAN PRODUCTS", { wait: 9000 }); }
+      else if (more && left.length) await soon((s) => !!ask(s), 30000);
+    }
+    await rest(700); if (!seen) { await toTabs(); return { seen: 0, no }; }
+    await act((s) => s.btn(/^(Book Now|Edit)$/i), (s) => !!sheetOf(s) && sheetOf(s).boxes.length > 0, "Book Now", { wait: 4000 }); await rest(600);
+    const n = await fillBoxes((x) => x?.boxes || [], sizes, pcs), months = (sheetOf(read())?.months || []).length > 0; if (months) await setMonths(sets);
+    await rest(300); const r = await pressAdd((x) => x.adds[0]); if (!r.closed) throw new StepFailed(r.said ? `the app said: ${short(r.said, 120)}` : "Add to cart did nothing on the sheet for all scanned options");
+    await rest(700); const save = await soon((s) => s.btn(/^Save$/i), 8000); if (!save) throw new StepFailed(`the page of the scanned options has no Save (screen: ${read().brief()})`);
+    press(save.id); await soon((s) => s.dialog() || !s.btn(/^Save$/i), 20000); await rest(900); const d = read().dialog(); if (d) await dismiss();
+    await toTabs(); return { seen, no, each: n * pcs * (months ? sets : 1) };
   }
 
   // ---------- SAVE - sign - Submit - Logout ----------
@@ -1244,6 +1292,6 @@ export function idDriver(frame, old) {
     return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
   }
 
-  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, removeOption, cartOptionQtys, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, removeOption, cartOptionQtys, scanBook, scanGroup, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
     walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, openRetailers, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, qpsReport, cartEdit, loginInfo, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }
