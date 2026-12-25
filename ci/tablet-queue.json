@@ -1,15 +1,1 @@
-{
- "id": "k9 day 1",
- "items": [
-  {
-   "tablet": ".",
-   "tests": [
-    {
-     "key": "t_show_day_600",
-     "mode": "tab",
-     "portal": "debug"
-    }
-   ]
-  }
- ]
-}
+{"id": "stop 14:54", "stop": true}
