@@ -2,7 +2,7 @@
 """Where in the app are the known memory spots? Prints file names, line numbers and yes/no - never a line of the source."""
 import glob, os, re, sys
 app = sys.argv[1]
-def files(d): return [f for f in glob.glob(os.path.join(d, "**", "*.dart"), recursive=True)]
+def files(d): return [f for f in glob.glob(os.path.join(d, "**", "*.dart"), recursive=True) if os.path.isfile(f)]
 def code(f): return [("" if l.lstrip().startswith("//") else l) for l in open(f, errors="ignore").read().split("\n")]
 def where(rx, d, name=None):
     out = []
