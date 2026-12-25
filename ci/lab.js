@@ -380,5 +380,18 @@
     }
     await L.do("login number 4", () => L.next(code)); await cart("login 4"); return out.join(" || ").slice(0, 3000);
   };
+  // the big picture of an option, as retailers open it to show it to somebody: opened from the booking sheet, swiped, closed, the next one
+  L.viewer = async (code, { n = 40, brands = /^mufti$/i } = {}) => {
+    await L.do(`login of ${code}`, () => L.start(code)); const pool = await L.pool(code, { brands, seed: 71 }); say(`before: ${L.mem()}`); let done = 0;
+    await L.do(`${n} big pictures`, async () => {
+      for (let i = 0; i < n; i++) {
+        stop(); await L.scan(pool[i]); const s = read(), y0 = Math.min(...K.sheet().boxes.map((b) => b.y)), b = s.nodes.filter((x) => x.kind === "button" && x.y < y0 && x.w > 50 && x.h > 50 && !/[A-Za-z]{3}/.test(x.label)).sort((a, z) => z.w * z.h - a.w * a.h)[0]; if (!b) { say("no picture to tap: " + L.btns().slice(0, 500)); return `${done} opened`; }
+        await press(b, 1500); if (i < 2) { await zz(3500); await L.pic(`viewer-${i + 1}`); say("viewer: " + L.scr(160) + " ## " + L.btns().slice(0, 300)); }
+        for (let k = 0; k < 3; k++) { await T.stroke(330, 400, 60, 400); await zz(600); } done++; if (i % 5 === 4) say(`${i + 1} big pictures: ${L.mem()}`); await d.goBack(); await d.rest(400); await d.toTabs();
+      }
+      return `${done} opened`;
+    });
+    await zz(10000); return `after ${done} big pictures: ${L.mem()}`;
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
