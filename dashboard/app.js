@@ -578,8 +578,8 @@ function renderCrash(r) {
   const html = l.length ? `<b>The app crashed ${l.length === 1 ? "once" : `${l.length} times`}</b><ol>${l.map((x) => { const m = x.match(/^App crashed after (.+?) at (\d\d:\d\d): (.+?)\.(.*)$/); return m ? `<li><b>After ${esc(m[1])}</b>: ${esc(m[3])}<small>${m[2]} ·${esc(m[4])}</small></li>` : `<li>${esc(first(x))}</li>`; }).join("")}</ol>` : "";
   if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; el.hidden = !l.length; }
   document.title = l.length && active(r) ? `⚠ Crashed ${l.length}× · ${TITLE}` : TITLE;
-  if (S.crashSeen?.id === r?.run_id && l.length > S.crashSeen.n) toast(l[l.length - 1].replace(/^(App crashed after .+?) at \d\d:\d\d: (.+?)\..*$/, "$1: $2"));
-  S.crashSeen = { id: r?.run_id, n: l.length };
+  if (r && S.crashSeen?.id === r.run_id && l.length > S.crashSeen.n) toast(l[l.length - 1].replace(/^(App crashed after .+?) at \d\d:\d\d: (.+?)\..*$/, "$1: $2"));
+  S.crashSeen = { id: r?.run_id || "", n: l.length };
 }
 
 function renderLive() {
