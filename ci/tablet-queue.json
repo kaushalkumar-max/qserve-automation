@@ -1,13 +1,11 @@
 {
- "id": "bs 2",
- "device": "Samsung Galaxy Tab A9 Plus",
- "os": "14.0",
- "name": "Login to logout",
- "tablet": "samsung",
+ "id": "live check 2",
+ "web": true,
+ "live": true,
  "tests": [
   {
-   "key": "login_logout",
-   "mode": "tab",
+   "key": "t_show_submit_off",
+   "mode": "real",
    "portal": "debug"
   }
  ]
