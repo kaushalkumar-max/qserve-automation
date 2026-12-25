@@ -5,11 +5,12 @@
   - own app: com.qart.qserve.test (2 place(s) in Gradle, 2 in the Firebase settings)
   - the app's own Android page: untouched (85 lines, FlutterActivity)
   - added: GuardActivity.kt (the page below the app), TestPart.kt
+  - Impeller: off (one line in the manifest)
   - build machine: memory, plugins compiled for Android SDK 36
   - changed files: android/app/build.gradle, android/app/google-services.json, android/app/src/distributor/google-services.json, android/app/src/main/AndroidManifest.xml, android/app/src/qserve/google-services.json, android/build.gradle, android/gradle.properties
   - new files: android/app/src/main/kotlin/com/qart/qserve/GuardActivity.kt, android/app/src/main/kotlin/com/qart/qserve/TestPart.kt, lib/main_test.dart, lib/qtest_bridge.dart
 - packages exit: 0 · build exit: 0
-- page: https://qserve-test-manager-fewqvquih-kaushalkumar-max.vercel.app
-- run: 51747541919 · commit a40ea3a1da0cf5837f2875f72fd0807fadb2bf48
+- page: https://qserve-test-manager-dkuqh03tt-kaushalkumar-max.vercel.app
+- run: 51824296971 · commit e37893f47a25057a30c86a3d517203b0d2c4913d
 - QServe-Test.apk: 62 MB
 - errors in the test part:
