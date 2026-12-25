@@ -29,13 +29,16 @@ export function slatePanel(el, T, { busy, picture }) {
     const k = inn.clientWidth / 412; inn.style.height = Math.round(T.H * k) + "px"; if (T.json === shown) return; shown = T.json;
     const A = j.nodes.filter((n) => n.on && !(n.w > 380 && n.h > T.H * 0.7 && n.kind !== "text")), kind = j.route?.kind || "", out = [], at = (n) => `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
     const B = A.filter((n) => n.kind === "button"), I = A.filter((n) => n.kind === "input"), over = /dialog|popup|sheet/.test(kind);
-    const nav = B.filter((n) => n.y > T.H - 90 && n.w > 40 && n.w < 120 && n.h < 90 && !/[a-z]{3}/i.test(n.label || "")).sort((a, b) => a.x - b.x), bar5 = !over && nav.length === 5;
+    // the bar at the bottom: five buttons on one line; on the cart page the table goes on behind it
+    const low5 = B.filter((n) => n.y > T.H - 90 && n.w > 30 && n.w < 120 && n.h < 90 && !/[a-z]{3}/i.test(n.label || "")), five = low5.map((n) => low5.filter((m) => Math.abs(m.y - n.y) < 5 && Math.abs(m.h - n.h) < 5)).find((l) => l.length === 5);
+    const nav = (five || []).sort((a, b) => a.x - b.x), bar5 = !over && nav.length === 5, navTop = bar5 ? Math.min(...nav.map((n) => n.y)) - 6 : 1e4, behind = (n) => bar5 && !nav.includes(n) && n.y + n.h / 2 > navTop;
     const head = A.filter((n) => n.y < 48 && n.h < 44), hasBar = !over && head.some((n) => n.kind === "text") && head.some((n) => n.kind === "button"), hh = hasBar ? Math.max(40, Math.min(62, Math.max(...head.map((n) => n.y + n.h)) + 7)) : 0;
     if (hasBar) out.push(`<i class="ap-bar" style="left:0;top:0;width:412px;height:${hh}px"></i>`);
-    if (bar5) out.push(`<i class="ap-nav" style="left:0;top:${Math.min(...nav.map((n) => n.y)) - 6}px;width:412px;height:90px"></i>`);
+    if (bar5) out.push(`<i class="ap-nav" style="left:0;top:${navTop}px;width:412px;height:90px"></i>`);
     if (over && A.length) { const b = box(A), s = /sheet/.test(kind) ? { x: 0, y: Math.max(0, b.y - 22), w: 412, h: T.H - Math.max(0, b.y - 22) } : { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), w: Math.min(412, b.w + 36), h: b.h + 34 }; out.push(`<i class="ap-dim" style="left:0;top:0;width:412px;height:${T.H}px"></i><i class="ap-box${/sheet/.test(kind) ? " up" : ""}" style="${at(s)}"></i>`); }
     const main = [], tiles = [];
     for (const n of B) {
+      if (behind(n)) continue;
       const lab = (n.label || "").trim(), onBar = hasBar && n.y + n.h / 2 < hh, i5 = bar5 ? nav.indexOf(n) : -1; let cls = "ap-b", body = "";
       if (i5 >= 0) { cls = i5 === 2 ? "ap-scan" : "ap-i"; body = svg(NAV[i5], 21); }
       else if (n.checked != null) { cls = "ap-i"; body = `<b>${n.checked ? "☑" : "☐"}</b>`; }
@@ -48,9 +51,9 @@ export function slatePanel(el, T, { busy, picture }) {
       else if (/dialog|popup/.test(kind) && n.h < 44) cls = "ap-i";
       out.push(`<button class="${cls}" data-n="${n.id}" style="${at(n)}"${n.enabled ? "" : " disabled"}${lab ? ` title="${esc(lab.slice(0, 60))}"` : ""}>${body}</button>`);
     }
-    for (const n of I) { const v = /password/i.test(n.label) ? "•".repeat(Math.min(12, String(n.value || "").length)) : n.value || ""; out.push(`<em${v ? "" : ' class="ph"'} style="left:${n.x - 5}px;top:${n.y - 5}px;width:${n.w + 10}px;height:${n.h + 10}px">${esc(v || n.label)}</em>`); }
+    for (const n of I) if (!behind(n)) { const v = /password/i.test(n.label) ? "•".repeat(Math.min(12, String(n.value || "").length)) : n.value || ""; out.push(`<em${v ? "" : ' class="ph"'} style="left:${n.x - 5}px;top:${n.y - 5}px;width:${n.w + 10}px;height:${n.h + 10}px">${esc(v || n.label)}</em>`); }
     const drawn = new Set();
-    for (const n of A) if (n.kind === "text") {
+    for (const n of A) if (n.kind === "text" && !behind(n)) {
       const mid = { x: n.x + n.w / 2, y: n.y + n.h / 2, w: 0, h: 0 }, key = `${n.label}|${Math.round(n.x / 4)}|${Math.round(n.y / 4)}`;
       if (drawn.has(key) || I.some((x) => inside(mid, x, 6))) continue; drawn.add(key);          // what stands in a box is drawn by the box
       const onBar = hasBar && mid.y < hh, light = B.some((b) => onBar && MAIN.test((b.label || "").trim()) && inside(mid, b));
