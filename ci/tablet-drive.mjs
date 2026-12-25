@@ -1,6 +1,6 @@
 // The remote control: the dashboard in a browser of the build machine, connected over the internet to a real tablet that has
 // QServe Test open (tabletport/). What to do comes from ci/tablet-queue.json of the branch: { id, tablet: "part of its model",
-// tests: [{ key, mode: "tab", portal }], js: "...", shot }. web: true = no tablet is needed (tests of the Real app or simulator). A new id is done once, always with the newest dashboard files of the
+// tests: [{ key, mode: "tab", portal }], js: "...", shot }. web: true = no tablet is needed (tests of the Real app or simulator), live: true = with the files of the live page. A new id is done once, always with the newest dashboard files of the
 // branch. What happens is written to the test log table (insert only); pictures go to the ci-azure branch, encrypted.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execSync } from "node:child_process";
 import { chromium } from "playwright-core";
@@ -51,8 +51,8 @@ async function tabletFor(want) {
   }
   return null;
 }
-async function board() {
-  await page.goto("http://localhost:5173/", { waitUntil: "domcontentloaded" }); await page.waitForSelector('#phoneMode [data-mode="tab"]', { timeout: 60000 });
+async function board(live) {
+  await page.goto(live ? LIVE + "/" : "http://localhost:5173/", { waitUntil: "domcontentloaded" }); await page.waitForSelector('#phoneMode [data-mode="tab"]', { timeout: 60000 });
   await page.waitForFunction(() => document.querySelectorAll(".tbox em").length > 3 && +document.querySelector(".tbox em").textContent > 0, null, { timeout: 60000 });
 }
 async function open(want) {
@@ -64,7 +64,7 @@ async function open(want) {
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
 async function doIt(q) {
-  log(`== ${q.id} ==`); if (q.web) await board(); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return;
+  log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return;
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
   if (q.tests?.length) {
     await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "";
@@ -80,12 +80,14 @@ async function doIt(q) {
   if (q.shot !== false) await pictures(q.id, JSON.stringify(q).slice(0, 2000));
   log(`== ${q.id} done ==`);
 }
-let last = process.env.SKIP_ID || ""; log("remote control is up");
+const SELF = fs.readFileSync("drive.mjs", "utf8"), DONE = TOP + "/last-id.txt";
+let last = fs.existsSync(DONE) ? fs.readFileSync(DONE, "utf8") : ""; log("remote control is up");
 while (Date.now() < END) {
   try {
     sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC });
     const q = JSON.parse(fs.readFileSync(SRC + "/ci/tablet-queue.json", "utf8")); if (q.stop) { log("stop"); break; }
-    if (q.id !== last) { last = q.id; await doIt(q); }
+    const now = fs.readFileSync(SRC + "/ci/tablet-drive.mjs", "utf8"); if (now !== SELF) { fs.writeFileSync("drive.mjs", now); log("a newer remote control takes over"); await flush(); process.exit(75); }
+    if (q.id !== last) { last = q.id; fs.writeFileSync(DONE, last); await doIt(q); }
   } catch (e) { log("remote control: " + String(e.message || e).slice(0, 600), "error"); }
   await sleep(8000);
 }

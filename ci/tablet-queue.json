@@ -1,6 +1,7 @@
 {
- "id": "web check 2",
+ "id": "live check 1",
  "web": true,
+ "live": true,
  "tests": [
   {
    "key": "t_show_submit_off",

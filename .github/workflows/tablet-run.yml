@@ -29,4 +29,5 @@ jobs:
           git clone -q --depth 1 -b ci-azure "$U" repo
           npm i --silent --no-audit --no-fund --no-save playwright-core@1 > /dev/null 2>&1
           cp ci/tablet-drive.mjs ./drive.mjs
-          node drive.mjs 2>&1 | cut -c1-200
+          # 75 = the branch has a newer remote control: it goes on where this one stopped
+          while true; do node drive.mjs > run.log 2>&1; c=$?; cut -c1-200 run.log | tail -60; [ $c -eq 75 ] || break; done
