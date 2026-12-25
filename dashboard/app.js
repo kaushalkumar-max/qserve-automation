@@ -461,7 +461,7 @@ const isShowCase = (c) => isScanCase(c) || (c.steps || []).some((x) => x && isTs
 const isBugCase = (c) => (c.steps || []).some((x) => x && isBug(x.type));
 // the app on the tablet is not changed for a test: what needs a phone the test can bend (no internet, faked settings, another
 // clock, a second phone, the Excel handed over) runs in the Real app
-const isPhoneCase = (c) => !c.steps || c.steps.some((x) => x && (isTs(x.type) || isBug(x.type) || (isPlay(x.type) && !onTablet(x.id)) || /^export_/.test(x.type)));
+const isPhoneCase = (c) => !c.steps || c.steps.some((x) => x && ((isPlay(x.type) ? !onTablet(x.id) : isTs(x.type)) || isBug(x.type) || /^export_/.test(x.type)));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
