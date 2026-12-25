@@ -21,6 +21,8 @@ jobs:
       - name: Run
         env:
           RUN_NO: ${{ github.run_number }}
+          BS_USER: ${{ secrets.BROWSERSTACK_USERNAME }}
+          BS_KEY: ${{ secrets.BROWSERSTACK_ACCESS_KEY }}
         run: |
           export MINUTES=$(python3 -c "import json;print(json.load(open('ci/tablet-run.json')).get('minutes', 60))")
           git config --global user.name "qserve-ci"; git config --global user.email "ci@users.noreply.github.com"

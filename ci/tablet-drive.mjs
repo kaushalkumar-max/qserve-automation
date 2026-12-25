@@ -30,9 +30,33 @@ page.on("pageerror", (e) => log("page error: " + (e.stack || e.message).slice(0,
 page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|favicon/.test(m.text())) log("console: " + m.text().slice(0, 400), "error"); });
 page.on("dialog", (d) => d.accept().catch(() => {}));
 
+// ---- a real tablet at BrowserStack (the user's own account): opened with the app on it for the time of the tests, then given back.
+// { device: "Samsung Galaxy Tab A9 Plus", os: "14.0" }. BrowserStack only installs and opens the app, the tests go over our own line
+const BS = process.env.BS_USER && process.env.BS_KEY ? "Basic " + Buffer.from(`${process.env.BS_USER}:${process.env.BS_KEY}`).toString("base64") : "", D = { id: "", beat: null, at: 0 };
+async function bs(method, url, body) { const r = await fetch(url, { method, headers: { Authorization: BS, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(240000) }); const s = await r.text(); let j = null; try { j = JSON.parse(s); } catch { /* text */ } return { ok: r.ok, status: r.status, j, s }; }
+const HUB = "https://hub-cloud.browserstack.com/wd/hub", hub = (m, p, b) => bs(m, HUB + p, b);
+async function deviceOn(q) {
+  if (!BS) throw new Error("the BrowserStack secrets are not there");
+  const plan = await bs("GET", "https://api.browserstack.com/app-automate/plan.json").catch(() => null); if (plan) log("BrowserStack plan: " + plan.s.slice(0, 300));
+  log(`BrowserStack: opening ${q.device}, Android ${q.os}`);
+  const r = await hub("POST", "/session", { capabilities: { alwaysMatch: { platformName: "android", "appium:deviceName": q.device, "appium:platformVersion": q.os, "appium:app": q.app || "qserve-test", "appium:autoGrantPermissions": true, "appium:newCommandTimeout": 900,
+    "bstack:options": { projectName: "QServe Test", buildName: q.build || "Tablet app", sessionName: q.name || "QServe Test", idleTimeout: 900, appiumVersion: "2.19.0", deviceLogs: true, video: true } }, firstMatch: [{}] } });
+  D.id = r.j?.value?.sessionId || r.j?.sessionId || ""; if (!D.id) throw new Error(`BrowserStack did not start: HTTP ${r.status} ${JSON.stringify(r.j?.value?.message || r.j?.value || r.s).slice(0, 500)}`);
+  D.at = Date.now(); log("BrowserStack session " + D.id); D.beat = setInterval(() => { hub("GET", `/session/${D.id}/window/rect`).catch(() => {}); }, 40000);
+}
+async function devicePicture(name) { if (!D.id) return; const r = await hub("GET", `/session/${D.id}/screenshot`).catch(() => null), v = r?.j?.value; fs.mkdirSync("shots", { recursive: true }); if (typeof v === "string") fs.writeFileSync(`shots/${name}.png`, Buffer.from(v, "base64")); else log("no picture from BrowserStack: " + String(r?.s).slice(0, 200)); }
+async function deviceOff(good, why) {
+  if (!D.id) return; const id = D.id; D.id = ""; clearInterval(D.beat);
+  await bs("PUT", `https://api.browserstack.com/app-automate/sessions/${id}.json`, { status: good ? "passed" : "failed", reason: String(why || "").slice(0, 250) }).catch(() => {});
+  await bs("DELETE", `${HUB}/session/${id}`).catch(() => {}); log(`BrowserStack session closed after ${Math.round((Date.now() - D.at) / 60000)} min`);
+  await sleep(15000); const s = await bs("GET", `https://api.browserstack.com/app-automate/sessions/${id}.json`).catch(() => null), a = s?.j?.automation_session; if (!a) return;
+  log("BrowserStack says: " + JSON.stringify({ status: a.status, reason: a.reason, device: a.device, os: a.os_version, seconds: a.duration }));
+  if (a.device_logs_url) { const l = await bs("GET", a.device_logs_url).catch(() => null); if (l?.ok) { fs.mkdirSync("shots", { recursive: true }); fs.writeFileSync("shots/device.log", l.s.split("\n").filter((x) => !/passw|"PS"|token/i.test(x)).join("\n")); log(`log of the device: ${Math.round(l.s.length / 1024)} KB`); } }
+}
+
 async function pictures(id, note) {                                   // encrypted, for whoever has the key
   try {
-    fs.mkdirSync("shots", { recursive: true }); await page.screenshot({ path: "shots/page.png" }).catch(() => {});
+    fs.mkdirSync("shots", { recursive: true }); fs.rmSync("shots/tablet.png", { force: true }); await page.screenshot({ path: "shots/page.png" }).catch(() => {});
     const p = await page.evaluate(async () => { try { return window.qTablet()?.live() ? await window.qTablet().picture(1.5) : "none is connected"; } catch (e) { return "error " + e.message; } }).catch((e) => "error " + e.message);
     if (/^data:/.test(p || "")) fs.writeFileSync("shots/tablet.png", Buffer.from(p.split(",")[1], "base64")); else log("no picture of the tablet: " + p);
     fs.writeFileSync("shots/note.txt", note || "");
@@ -46,7 +70,8 @@ async function tabletFor(want) {
   const re = new RegExp(want || ".", "i"); let said = "";
   while (Date.now() < END) {
     const r = await fetch(`${SB}/rest/v1/tablets?select=code,model,android,app,state,seq,seen&order=seen.desc&limit=10`, { headers: { apikey: KEY } }).then((x) => x.json()).catch(() => []);
-    const t = (Array.isArray(r) ? r : []).find((x) => re.test(x.model) && Date.now() - new Date(x.seen) < 12 * 3600000); if (t) return t;
+    const t = (Array.isArray(r) ? r : []).find((x) => re.test(x.model) && Date.now() - new Date(x.seen) < 12 * 3600000 && (!D.id || new Date(x.seen) > D.at - 90000)); if (t) return t;
+    if (D.id && Date.now() - D.at > 180000) { log("the app did not report in from the device within 3 minutes", "error"); return null; }
     const now = `waiting for a tablet (${want || "any"})`; if (said !== now) log((said = now)); await sleep(3000);
   }
   return null;
@@ -64,7 +89,12 @@ async function open(want) {
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
 async function doIt(q) {
-  log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return;
+  if (!q.device) return play(q); let r = null;
+  try { await deviceOn(q); await sleep(12000); await devicePicture("device-1"); r = await play(q); } catch (e) { log("BrowserStack: " + String(e.message || e).slice(0, 700), "error"); }
+  await devicePicture("device-2").catch(() => {}); await deviceOff(!!r?.good, r?.why || "not run"); await pictures(q.id, JSON.stringify(q).slice(0, 2000));
+}
+async function play(q) {
+  log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return { good: false, why: "the tablet did not connect" };
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
   if (q.tests?.length) {
     await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "";
@@ -77,8 +107,9 @@ async function doIt(q) {
     }
     const h = await page.evaluate(() => JSON.stringify((window.__qhist || []).slice(-40))).catch(() => ""); log("last steps: " + h.slice(0, 3000));
   }
-  if (q.shot !== false) await pictures(q.id, JSON.stringify(q).slice(0, 2000));
-  log(`== ${q.id} done ==`);
+  const l = await page.evaluate(() => window.qSuiteState?.results || []).catch(() => []);
+  if (q.shot !== false && !q.device) await pictures(q.id, JSON.stringify(q).slice(0, 2000));
+  log(`== ${q.id} done ==`); return { good: l.length > 0 && l.every((x) => /: passed/.test(x)), why: l.join(" | ").slice(0, 240) };
 }
 const SELF = fs.readFileSync("drive.mjs", "utf8"), DONE = TOP + "/last-id.txt";
 let last = fs.existsSync(DONE) ? fs.readFileSync(DONE, "utf8") : ""; log("remote control is up");
@@ -91,4 +122,4 @@ while (Date.now() < END) {
   } catch (e) { log("remote control: " + String(e.message || e).slice(0, 600), "error"); }
   await sleep(8000);
 }
-log("remote control ends"); await flush(); await sleep(2500); process.exit(0);
+await deviceOff(false, "the session of the remote control ended"); log("remote control ends"); await flush(); await sleep(2500); process.exit(0);

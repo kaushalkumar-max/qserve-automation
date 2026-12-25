@@ -1,5 +1,8 @@
 {
- "id": "bs 1",
+ "id": "bs 2",
+ "device": "Samsung Galaxy Tab A9 Plus",
+ "os": "14.0",
+ "name": "Login to logout",
  "tablet": "samsung",
  "tests": [
   {
