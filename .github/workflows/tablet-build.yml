@@ -97,17 +97,17 @@ jobs:
         run: |
           set -e
           B=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          mkdir -p out/dashboard
+          mkdir -p out
           cp work/app/build/app/outputs/flutter-apk/app-qserve-release.apk t.apk
           # the processors of emulators and PCs are left out
           zip -q -d t.apk 'lib/x86_64/*' 'lib/x86/*' 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.MF' || true
           "$B/zipalign" -P 16 -f 4 t.apk t2.apk
-          "$B/apksigner" sign --ks tabletport/test.keystore --ks-pass pass:qserve-test --ks-key-alias qserve-test --out out/dashboard/QServe-Test.apk t2.apk
-          rm -f t.apk t2.apk out/dashboard/*.idsig
-          "$B/apksigner" verify out/dashboard/QServe-Test.apk && echo "QServe-Test.apk $(du -m out/dashboard/QServe-Test.apk | cut -f1) MB"
-          "$B/aapt" dump badging out/dashboard/QServe-Test.apk 2>/dev/null | grep -E "^package|launchable-activity|native-code|application-label:" | cut -c1-200
-          cp tabletport/page.html out/dashboard/index.html
-          echo '{"headers":[{"source":"/(.*)\\.apk","headers":[{"key":"Content-Type","value":"application/vnd.android.package-archive"},{"key":"Content-Disposition","value":"attachment"}]}]}' > out/dashboard/vercel.json
+          "$B/apksigner" sign --ks tabletport/test.keystore --ks-pass pass:qserve-test --ks-key-alias qserve-test --out out/QServe-Test.apk t2.apk
+          rm -f t.apk t2.apk out/*.idsig
+          "$B/apksigner" verify out/QServe-Test.apk && echo "QServe-Test.apk $(du -m out/QServe-Test.apk | cut -f1) MB"
+          "$B/aapt" dump badging out/QServe-Test.apk 2>/dev/null | grep -E "^package|launchable-activity|native-code|application-label:" | cut -c1-200
+          cp tabletport/page.html out/index.html
+          echo '{"headers":[{"source":"/(.*)\\.apk","headers":[{"key":"Content-Type","value":"application/vnd.android.package-archive"},{"key":"Content-Disposition","value":"attachment"}]}]}' > out/vercel.json
       - name: Protected page with the app (a preview on Vercel, never public)
         id: page
         if: steps.build.outputs.code == '0'
@@ -121,6 +121,7 @@ jobs:
             echo "page: $U"
             # nobody may read it without a share link
             curl -s -o /dev/null -w "without a share link: HTTP %{http_code}\n" "$U/QServe-Test.apk"
+            [ -f out/index.html ] && [ -f out/QServe-Test.apk ] && echo "page and file are in the top folder"
           else
             grep -iE "error" report/vercel.err | head -3 | cut -c1-200
           fi
@@ -134,7 +135,7 @@ jobs:
             echo "- packages exit: ${{ steps.prep.outputs.pub }} · build exit: ${{ steps.build.outputs.code }}"
             echo "- page: ${{ steps.page.outputs.url }}"
             echo "- run: ${{ github.run_id }} · commit ${{ github.sha }}"
-            ls -la out/dashboard 2>/dev/null | awk '/apk/{print "- " $9 ": " int($5/1048576) " MB"}'
+            ls -la out 2>/dev/null | awk '/apk/{print "- " $9 ": " int($5/1048576) " MB"}'
             echo "- errors in the test part:"; grep -E "qtest_bridge\.dart|main_test\.dart|TestPart\.kt|GuardActivity\.kt" report/detail.txt report/mine.txt 2>/dev/null | cut -c1-300 | sort -u | head -40 | sed 's/^/  - /'
           } > report/build.md
           cat > pub.pem <<'KEY'
