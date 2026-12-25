@@ -92,7 +92,9 @@ export function idDriver(frame, old) {
 
   // Pace. A busy computer (other tabs, a tab in the background) can hold the app up for seconds: that time never counts
   // towards a limit, and after a press the app must have drawn new frames before its screen is judged.
-  const pause = async (ms) => { const t = performance.now(); await wsleep(ms); return Math.min(performance.now() - t, ms + 90); };   // the time that counts
+  const slow = frame.remote ? 0.5 : 1, pause = async (ms) => { const t = performance.now(); await wsleep(ms); gone(); return Math.min(performance.now() - t, ms + 90) * slow; };   // the time that counts
+  // a tablet: the app has closed by itself, or nothing is heard of it for minutes. No step waits any longer then
+  function gone() { const T = frame.remote; if (!T) return; if (T.fell) throw new StepFailed("the app closed by itself"); if (T.silent() > 200000) throw new StepFailed("the tablet does not answer"); }
   const drawn = (n = 1, max = 20000) => new Promise((res) => {
     let k = 0, over = false; const end = () => { if (!over) { over = true; res(); } }, w = Win();
     const step = () => { if (++k > n) end(); else if (!over) w.requestAnimationFrame(step); };
@@ -138,7 +140,7 @@ export function idDriver(frame, old) {
   const shows = (s) => s.nodes.length > 0;
   async function goBack() {
     if (!shows(read())) await soon(shows, 20000);
-    const r = q().back(); mark(`BACK -> ${r}`); await drawn(2); await rest(900);
+    const r = await q().back(); mark(`BACK -> ${r}`); await drawn(2); await rest(900);
     if (r === "popped" && !shows(read())) await soon(shows, 20000);
     return r;
   }
@@ -154,6 +156,8 @@ export function idDriver(frame, old) {
 
   // ---------- login ----------
   const loginPage = (s) => s.inputs((n) => /password/i.test(n.label)).length > 0 && !!s.btn(/^log ?in$/i);
+  // logged out: the web build goes back to the login page, the app on a tablet to its first page with the QR code
+  const loggedOut = (s) => loginPage(s) || s.has(/^Scan QR Code here$/i);
   const HOME = /^(Quantity Summary|No Summary Data|Scan Multiple QR Code|Value Summary|Total Booking)/i;
   async function load() {
     for (let t = 0; ; t++) {                                          // a slow connection: the app is started again, up to 3 times
@@ -457,7 +461,7 @@ export function idDriver(frame, old) {
     await act((s) => rows(s).find((r) => r.name === name)?.n || null, (s) => !!gridOf(s) || s.has(/No (core )?products found/i), `the ${name} brand`, { tries: 5, wait: 4000 });
     await rest(1200);
     // the app remembers a brand's filter until its own back arrow is pressed: a filter left from before is cleared first
-    if (!keepFilter && filterOn(name)) await filterBy("", null);
+    if (frame.remote) await frame.remote.freshPrefs(); if (!keepFilter && filterOn(name)) await filterBy("", null);
     return { name, total, note };
   }
   const filterOn = (name) => { try { const g = (k) => { const v = Win().sessionStorage.getItem("flutter." + k); return v == null ? null : JSON.parse(v); }; const f = g(name + "_filters"); return g("selected_brand") === name && f && Object.keys(JSON.parse(f)).some((k) => !/^(Brand|isCore)$/i.test(k)); } catch { return false; } };
@@ -537,6 +541,8 @@ export function idDriver(frame, old) {
       booked: marks.some((m) => /^Update/i.test(m.label)), min: min ? num(min.label) : 0, grade: g ? gv : null };
   }
   const sheetUp = (s) => { const x = sheetOf(s); return !!x && s.route.settled !== false && (x.boxes.length > 0 || x.grades.length > 0); };
+  // the grey page is closed with the phone's Back button, once: what is underneath is all right
+  async function closeGrey() { mark("grey page: BACK"); await q().back(); await drawn(2); await rest(900); await soon(shows, 8000); }
   // after a tile was pressed: the sheet opens by itself; when only the product's page shows, press its option
   async function sheetReady(code) {
     let spent = 0, dt = 0, page = 0, blank = 0, tried = 0;
@@ -544,7 +550,9 @@ export function idDriver(frame, old) {
       const s = read();
       if (sheetUp(s)) return true;
       const d = s.dialog(); if (d && !PROGRESS.test(d.text)) { const said = await dismiss(s); throw new StepFailed(`the app said: ${short(said, 120)}`); }
-      if (s.route.kind === "sheet" && s.route.settled && idle() && !s.nodes.some((n) => n.kind === "text")) { blank += dt; if (blank > 4000) return "blank"; } else blank = 0;
+      // a grey page instead of the booking sheet: the app hit an error while building it. There is no text on it, often nothing at all
+      const sheet = s.route.kind === "sheet", grey = sheet ? s.route.settled && !s.nodes.some((n) => n.kind === "text") : !blind && !s.all.length;
+      if (grey && idle() && net() === 0) { blank += dt; if (blank > (sheet ? 4000 : 6000)) { await closeGrey(); return "blank"; } } else blank = 0;
       if (optionPage(s) && idle()) {
         page += dt;
         if (page > 1800) {
@@ -764,9 +772,8 @@ export function idDriver(frame, old) {
     return { brand: B.name, total: B.total, note: `${B.name}: ${B.total} options, the products opened all belong to it${part}` };
   }
 
-  // Book `count` options of a brand; after each one the product's page must show its pieces (as a person would look)
-  async function bookMany({ brand, category, options, sizes, pcs, sets }, mem, progress) {
-    const one = async () => {
+  // the option whose sheet is open is booked; afterwards the product's page must show its pieces (as a person would look)
+  async function bookOpen({ sizes, pcs, sets }, mem) {
       const r = await bookSheet(sizes, pcs, sets, mem.done, mem);
       if (r.skip) return r;
       const all = (mem.overall ||= {}); let key = "", qty = null;       // each product's own "Overall qty", as last read
@@ -783,7 +790,10 @@ export function idDriver(frame, old) {
       if (!seen) return { ...r, unsure: "the app did not show its pieces" };
       if (seen.qty != null && seen.qty !== r.pcs) return { ...r, odd: seen.qty };
       return r;
-    };
+  }
+  // Book `count` options of a brand, tile by tile
+  async function bookMany({ brand, category, options, sizes, pcs, sets }, mem, progress) {
+    const one = () => bookOpen({ sizes, pcs, sets }, mem);
     const R = await walk(brand, options, mem, one, progress, "booked", category);
     // An option whose pieces the app did not show after "Add to cart": the cart's own list says whether it is in. One that
     // is not in is replaced by the next option of the brand.
@@ -805,6 +815,52 @@ export function idDriver(frame, old) {
       if (!M.out.length) break;
     }
     return R;
+  }
+
+  // ---------- scanning: the camera sees the codes of the test (tag-scan.js) ----------
+  // list = [{ option, qr }]. One by one with the scan button of the bottom bar: the option's page and its sheet open by themselves
+  async function scanBook(list, count, how, tags, mem, progress) {
+    mem.done ||= new Set(); const out = [], problems = []; let bad = 0;
+    for (const c of list) {
+      if (out.length >= count) break; let r; mem.added = null;
+      try {
+        await toTabs(); await rest(300); if (!(await soon((s) => s.nav().length === 5, 5000))) await toTabs();
+        tags.show(c.qr);
+        await act((s) => s.nav()[2] || null, (s) => (shows(s) && s.nav().length !== 5) || !!s.dialog(), "the scan button", { wait: 8000 });
+        const up = await sheetReady(c.option);
+        r = up === "blank" ? { code: c.option, skip: "opens an empty booking sheet (the app hit an error)" } : await bookOpen(how, mem);
+      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { code: c.option, skip: short(e.message || e, 110) }; if (/tablet does not answer|app is closed|closed by itself/.test(r.skip || r.unsure || "")) throw e; }
+      mem.done.add(c.option); if (r.code) mem.done.add(r.code);
+      if (r.skip) { if (r.inCart || /already handled/.test(r.skip)) continue; problems.push({ ...r, code: r.code || c.option }); if (++bad >= 12) throw new StepFailed(`12 options in a row could not be scanned and booked - last: ${problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`); continue; }
+      bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options scanned and booked`, out.length, out.reduce((a, x) => a + (x.odd ?? x.pcs), 0));
+    }
+    await toTabs(); return { out, problems };
+  }
+  // Home > Scan Multiple QR Code: up to 30 codes one after the other, one sheet for all of them, Save. The options of a group have
+  // the same sizes, so each of them gets what is typed
+  async function scanGroup(group, { sizes, pcs, sets }, tags, mem) {
+    await toTabs(); await goTab(0); await rest(500);
+    await act((s) => s.btn(/Multiple QR/i), (s) => !!s.btn(/SCAN PRODUCTS/i), "Scan Multiple QR Code", { wait: 4000 });
+    const ask = (s) => { const x = s.dialog(); return x && x.buttons.length && !(PROGRESS.test(x.text) && x.text.length < 80) ? x : null; };
+    let left = group.slice(), seen = 0; const no = [];
+    tags.show(...left.map((c) => c.qr));
+    await act((s) => s.btn(/SCAN PRODUCTS/i), (s) => !!ask(s) || !s.btn(/SCAN PRODUCTS/i), "SCAN PRODUCTS", { wait: 9000 });
+    while (left.length) {
+      const g = await soon((s) => ask(s), 30000); if (!g) throw new StepFailed(`after ${seen} scans the app asks nothing (screen: ${read().brief()})`);
+      const c = left.shift(), more = /scan more/i.test(g.text); if (more) seen++; else no.push(`${c.option}: ${short(g.text, 60)}`);
+      const b = more ? g.buttons.find((x) => (left.length ? /^yes$/i : /^no$/i).test(x.label)) : g.buttons.find((x) => /^(cancel|ok|no)$/i.test(x.label)) || g.buttons[0];
+      press(b.id); await soon((s) => !s.dialog() || s.dialog().text !== g.text, 6000);
+      // a code the app does not take ends the row of scans: the next ones go on with "Rescan"
+      if (!more && left.length) { tags.show(...left.map((x) => x.qr)); await act((s) => (seen ? s.btn(/^Rescan$/i) : s.btn(/SCAN PRODUCTS/i)), (s) => !!ask(s), seen ? "Rescan" : "SCAN PRODUCTS", { wait: 9000 }); }
+      else if (more && left.length) await soon((s) => !!ask(s), 30000);
+    }
+    await rest(700); if (!seen) { await toTabs(); return { seen: 0, no }; }
+    await act((s) => s.btn(/^(Book Now|Edit)$/i), (s) => !!sheetOf(s) && sheetOf(s).boxes.length > 0, "Book Now", { wait: 4000 }); await rest(600);
+    const n = await fillBoxes((x) => x?.boxes || [], sizes, pcs), months = (sheetOf(read())?.months || []).length > 0; if (months) await setMonths(sets);
+    await rest(300); const r = await pressAdd((x) => x.adds[0]); if (!r.closed) throw new StepFailed(r.said ? `the app said: ${short(r.said, 120)}` : "Add to cart did nothing on the sheet for all scanned options");
+    await rest(700); const save = await soon((s) => s.btn(/^Save$/i), 8000); if (!save) throw new StepFailed(`the page of the scanned options has no Save (screen: ${read().brief()})`);
+    press(save.id); await soon((s) => s.dialog() || !s.btn(/^Save$/i), 20000); await rest(900); const d = read().dialog(); if (d) await dismiss();
+    await toTabs(); return { seen, no, each: n * pcs * (months ? sets : 1) };
   }
 
   // ---------- SAVE - sign - Submit - Logout ----------
@@ -855,7 +911,7 @@ export function idDriver(frame, old) {
   async function logoutAfterSubmit() {
     if (!byId()) return old.logoutAfterSubmit();
     await until((s) => s.btn(/^Logout$/i), 1800000, "the Logout button");
-    await act((s) => s.btn(/^Logout$/i), (s) => loginPage(s), "Logout", { tries: 5, wait: 12000, appear: 60000 });
+    await act((s) => s.btn(/^Logout$/i), (s) => loggedOut(s), "Logout", { tries: 5, wait: 12000, appear: 60000 });
   }
 
   // ---------- different sizes, pieces and offer months ----------
@@ -1244,6 +1300,6 @@ export function idDriver(frame, old) {
     return { size: theSize, group: g.name, ticked, oldQty, newQty, value: +value, kind };
   }
 
-  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, removeOption, cartOptionQtys, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
+  return { ...old, ready, byId, read, until, soon, rest, drawn, goBack, act, dismiss, q, load, login, goTab, toTabs, cartTotals, ratingCart, cartBrands, removeOptions, removeOption, cartOptionQtys, scanBook, scanGroup, openCategory, openBrandById: openBrand, gridOf, tile, tileBtn, sheetOf, sheetReady, optionItems, bookSheet,
     walk, searchBrand, filterBrand, filterBy, bookMany, mixMany, mixSheet, openMenu, exportCart, openOption, openRetailers, retailerCards, switchRetailer, addRetailer, multiSheet, multiMany, homeArrow, rateMany, rtbMany, rtbConfigure, openReport, reportGroups, reportName, qpsReport, cartEdit, loginInfo, sizeEdit, confirmOrder, logoutAfterSubmit, loginPage, listCount, listRows, sleepReal: sleep };
 }

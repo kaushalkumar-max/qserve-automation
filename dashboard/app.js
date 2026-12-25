@@ -12,6 +12,8 @@ import { isTs } from "./tradeshow-steps.js";
 import { isBug, BUGS, BUG_TOPICS } from "./bug-steps.js";
 import { isPlay, showOf } from "./show-steps.js";
 import { handNet } from "./phone-env.js";
+import { tabletLink } from "./tablet.js";
+import { slatePanel } from "./slate.js";
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, BUCKET } from "./config.js";
 
 // Nobody signs in here, so the database client needs no session. By default it asks the browser for a lock that all tabs of
@@ -135,18 +137,18 @@ async function loadRuns() {
 // The last result of every test, one per portal. The database writes it down when a run ends (table test_results): the runs
 // themselves are kept only for the last two.
 async function loadResults() {
-  const { data } = await sb.from("test_results").select("test_case_key,portal,passed,app_bug,message,seconds,run_at"); if (!data) return;
-  S.results = { debug: {}, qa: {} }; for (const r of data) (S.results[r.portal] ||= {})[r.test_case_key] = r;
+  const { data } = await sb.from("test_results").select("test_case_key,portal,device,passed,app_bug,message,seconds,run_at"); if (!data) return;
+  S.results = {}; for (const r of data) (S.results[`${r.device} ${r.portal}`] ||= {})[r.test_case_key] = r;
 }
 // a test that runs on one portal only always shows the result from there
-const lastOf = (c) => S.results?.[isDebugCase(c) ? "debug" : isQaCase(c) || S.portal === "qa" ? "qa" : "debug"]?.[c.key] || null;
+const lastOf = (c) => S.results?.[`${S.phoneMode === "tab" && !isPhoneCase(c) ? "tablet" : "web"} ${isDebugCase(c) ? "debug" : isQaCase(c) || S.portal === "qa" ? "qa" : "debug"}`]?.[c.key] || null;
 // ok = passed, bug = the app did something wrong, bad = the test did not get through for another reason, none = no result yet
 const stateOf = (c) => { const r = lastOf(c); return !r ? "none" : r.passed ? "ok" : r.app_bug ? "bug" : "bad"; };
 const SIGN = { ok: "✓", bug: "✕", bad: "!", none: "" };
 // "Passed. Last run on Debug, 24 Dec, 10:33 pm (1m 42s)". A result from the time before they were kept has a day only
 const lastWords = (r) => {
   const day = new Date(r.run_at).toLocaleString("en-GB", { day: "numeric", month: "short", ...(r.seconds == null ? {} : { hour: "numeric", minute: "2-digit", hour12: true }) });
-  return `${(r.passed ? "Passed" : r.message || (r.app_bug ? "App bug: still in the app" : "Failed")).replace(/[.\s]*$/, ".")} Last run on ${r.portal === "qa" ? "QA" : "Debug"}, ${day}${r.seconds == null ? "" : ` (${dur(r.seconds)})`}`;
+  return `${(r.passed ? "Passed" : r.message || (r.app_bug ? "App bug: still in the app" : "Failed")).replace(/[.\s]*$/, ".")} Last run on ${r.device === "tablet" ? "the tablet, " : ""}${r.portal === "qa" ? "QA" : "Debug"}, ${day}${r.seconds == null ? "" : ` (${dur(r.seconds)})`}`;
 };
 async function loadRun(id) {
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
@@ -212,7 +214,7 @@ function renderRunner() {
   const el = $("#runnerPill"); if (!el) return;
   const busy = S.local.running;
   el.innerHTML = `<span class="dot ${busy || S.simReady ? "on" : "off"}"></span>${busy ? "Test running in this tab - keep it open"
-    : S.phoneMode !== "real" && !S.simReady ? "Loading simulator…" : `QServe ${S.appVersion}`}`;
+    : S.phoneMode === "sim" && !S.simReady ? "Loading simulator…" : `QServe ${(S.phoneMode === "tab" && S.tab?.app) || S.appVersion}`}`;
   if (!S.run && $("#liveTop")) $("#liveTop").innerHTML = liveLine(null);
 }
 
@@ -341,11 +343,11 @@ function renderRuns() {
   const list = S.runs.filter((r) => keys.includes(r.batch_id || r.run_id));
   $("#runs").innerHTML = list.map((r) => {
     const name = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
-    const where = r.legacy ? esc(r.device || "BrowserStack") : [r.platform === "simulator" ? "Simulator" : "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
+    const where = r.legacy ? esc(r.device || "BrowserStack") : [{ simulator: "Simulator", tablet: "Tablet" }[r.platform] || "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
     const extra = active(r) ? `step ${(r.current_step_index ?? 0) + 1}`
       : `${dur(r.duration_seconds)}${r.order_id ? ` · order #${esc(r.order_id)}` : ""}`;
     return `<div class="run ${r.run_id === S.selRunId ? "sel" : ""}" data-run="${r.run_id}">
-      <div class="ic">${r.platform === "simulator" ? ICON.phone : ICON.globe}</div>
+      <div class="ic">${/^(simulator|tablet)$/.test(r.platform) ? ICON.phone : ICON.globe}</div>
       <div class="t"><b>${esc(name)}${r.legacy ? '<span class="tag">BrowserStack</span>' : ""}</b>
         <small>${where} · ${extra} · ${ago(r.created_at)}</small></div>
       <span class="badge b-${esc(r.status)}">${esc(r.status)}</span>
@@ -368,6 +370,7 @@ function ensureLiveShell() {
         <div class="phone-mode" id="phoneMode">
           <button class="${S.phoneMode === "real" ? "" : "on"}" data-mode="sim" title="The QArt app simulator page - fast">Simulator</button>
           <button class="${S.phoneMode === "real" ? "on" : ""}" data-mode="real" title="The real QServe app, compiled for the browser from Azure DevOps">Real app</button>
+          <button class="${S.phoneMode === "tab" ? "on" : ""}" data-mode="tab" title="The real app on a real tablet, over the internet">Tablet</button>
         </div>
         <div class="phone-mode" id="portalMode" title="Which QArt portal the tests use: retailers, products, orders and the admin checks all come from it">
           <button data-portal="debug" class="${S.portal === "debug" ? "on" : ""}">Debug</button>
@@ -382,6 +385,7 @@ function ensureLiveShell() {
         <div class="simguard" id="simGuard" title="The test is driving the app"></div>
         <div class="ph-alt" id="phAlt"></div>
       </div>
+      <div class="tabpanel" id="tabPanel" hidden></div>
       <div id="liveBottom"></div>`;
     const f = $("#simFrame");
     f.addEventListener("load", () => {
@@ -393,7 +397,7 @@ function ensureLiveShell() {
       if (!S.local.running) S.hand.arm();
     });
     window.addEventListener("resize", fitSim);
-    S.frame = f; S.hand = handNet(f);
+    S.frame = f; S.hand = S.handSim = handNet(f);
     f.addEventListener("qnet", (e) => showNet(e.detail)); showNet("on");
     $("#netSwitch").addEventListener("click", () => {
       if (S.local.running) { toast("A test is running - it switches the internet by itself"); return; }
@@ -442,14 +446,18 @@ function giftPictures(w) {
 
 // One list of test cases for both phones: the phone that is open runs the test. Only a test with a step the simulator has no
 // screen for (Export cart, different sizes and months per option) needs the Real app - it switches to it by itself.
-const REAL_ONLY = new Set(["book_mix", "multi_mix", "export_cart", "export_check"]);
+const REAL_ONLY = new Set(["book_mix", "multi_mix", "scan_book", "export_cart", "export_check"]);
 const isRealCase = (c) => (c.steps || []).some((x) => x && (REAL_ONLY.has(x.type) || isTs(x.type) || isBug(x.type) || (x.type === "rtb_book" && /different/i.test(x.months || ""))));
 const isOpCase = (c) => /^t_(real_)?op_/.test(c.key) || (c.steps || []).some((x) => x && /^(op_check|open_portal)$/.test(x.type))
   || /open portal/i.test(`${c.name} ${c.description || ""} ${(c.step_names || []).join(" ")}`);
 // what goes wrong at a tradeshow (internet, a closed app, two phones ...)
-const isShowCase = (c) => (c.steps || []).some((x) => x && isTs(x.type));
+const isScanCase = (c) => (c.steps || []).some((x) => x && x.type === "scan_book");
+const isShowCase = (c) => isScanCase(c) || (c.steps || []).some((x) => x && isTs(x.type));
 // one known bug of the app each: red as long as the bug is in the app
 const isBugCase = (c) => (c.steps || []).some((x) => x && isBug(x.type));
+// the app on the tablet is not changed for a test: what needs a phone the test can bend (no internet, faked settings, another
+// clock, a second phone, the Excel handed over) runs in the Real app
+const isPhoneCase = (c) => !c.steps || c.steps.some((x) => x && (isTs(x.type) || isBug(x.type) || isPlay(x.type) || /^export_/.test(x.type)));
 // The Order Module is only on the QA portal: a test that uses it always runs on QA, and choosing one switches there
 const isQaCase = (c) => (c.steps || []).some((x) => x && x.type === "order_module");
 // and the export tests with several retailers, a Rating or an RTB retailer are for debug only (marked in their key)
@@ -458,7 +466,7 @@ const allCases = () => S.cases.filter((c) => (S.portal === "qa" ? !isDebugCase(c
 // made by the user in the builder: only these can be deleted (every test can be edited)
 const ownCase = (c) => /^custom_/.test(c.key);
 // what a test needs, in a few words (shown beside it)
-const caseTags = (c) => [isRealCase(c) && "Real app only", isQaCase(c) && "QA portal only", isDebugCase(c) && "Debug portal only"].filter(Boolean);
+const caseTags = (c) => [isRealCase(c) && (isPhoneCase(c) ? "Real app only" : "Real app or tablet"), isQaCase(c) && "QA portal only", isDebugCase(c) && "Debug portal only"].filter(Boolean);
 function fitPortal() {
   const sel = S.cases.filter((c) => S.selected.has(c.key)); if (S.local.running || sel.length !== 1) return false;
   const want = isQaCase(sel[0]) ? "qa" : isDebugCase(sel[0]) ? "debug" : S.portal; if (want === S.portal) return false;
@@ -486,25 +494,39 @@ function setPortal(p) {
   try { sessionStorage.clear(); } catch { /* */ }   // the phone's own storage (per tab)
   document.querySelectorAll("#portalMode button").forEach((x) => x.classList.toggle("on", x.dataset.portal === p));
   const f = S.frame;
-  if (f) f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
+  if (S.phoneMode === "tab" && S.tab?.live()) { S.tab.frame.__loadedAt = 0; S.tab.restart({ wipe: true }).catch((e) => toast(e.message)); }
+  if (f && S.phoneMode !== "tab") f.src = S.phoneMode === "real" ? "/app/?p=" + p + "&t=" + Date.now() : (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
   toast(`Tests now use the ${p.toUpperCase()} portal (${portalHost()})`);
   renderRunner(); renderCards(); renderRunbar(); renderLive();
 }
 
+// The tablet: the real app on a real device (tablet.js). Its number is remembered in this browser
+function tablet() {
+  if (S.tab) return S.tab;
+  const T = (S.tab = tabletLink(() => { S.slate?.draw(); if (S.phoneMode === "tab") { renderRunner(); if (!S.run) renderLive(); } }));
+  try { T.last = localStorage.getItem("qtablet") || ""; } catch { T.last = ""; }
+  S.slate = slatePanel($("#tabPanel"), T, { busy: () => { if (S.local.running) toast("A test is running on the tablet"); return S.local.running; }, picture: (src) => openLightbox(src, "The tablet's screen") });
+  S.handTab = { arm() {}, off: () => false, set: () => toast("The app on the tablet is not changed for a test: switch the Wi-Fi off on the tablet itself") };
+  return T;
+}
+const phoneFrame = () => (S.phoneMode === "tab" ? S.tab.frame : S.frame);
 function setPhoneMode(mode) {
-  const f = S.frame; if (!f) return;
-  markPhoneMode(mode);
-  if (mode === "real") {
-    fitReal();
-    f.src = "/app/";
-  } else if (!/\/debug-app/.test(f.src)) {
-    f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
+  const f = S.frame; if (!f) return; const was = S.phoneMode;
+  markPhoneMode(mode); $("#phoneSlot").hidden = mode === "tab"; $("#tabPanel").hidden = mode !== "tab";
+  $("#netSwitch").hidden = mode === "tab";
+  if (mode === "tab") {
+    const T = tablet(); S.hand = S.handTab; showNet("on");
+    // the tablet of last time, else the only one that was opened today
+    if (T.state === "off") T.find().then((l) => { if (T.state !== "off" || S.phoneMode !== "tab") return; const day = l.filter((x) => Date.now() - new Date(x.seen) < 86400000), hit = l.find((x) => x.code === T.last) || (day.length === 1 ? day[0] : null); if (hit) T.connect(hit.code); else S.slate.draw(); });
+  }
+  else {
+    if (was === "tab") { S.tab?.stop(); S.hand = S.handSim; showNet(S.hand.off() ? "off" : "on"); }
+    if (mode === "real") { fitReal(); f.src = "/app/"; }
+    else if (!/\/debug-app/.test(f.src)) f.src = (window.__qPortal === "qa" ? "/debug-app-qa" : "/debug-app-d") + "?t=" + Date.now();
+    else fitSim();
   }
   renderRunner(); renderLive();                                    // the header and the line above the phone name the phone that is open
 }
-
-// The real app is a phone-sized web page: lay it out at a real phone width (412 px, like a Pixel-class
-// Android phone) with the frame's height/width ratio, then scale it down to fill the frame exactly.
 function fitReal() {
   const f = S.frame, clip = $("#simClip"); if (!f || !clip || !clip.clientWidth) return;
   const W = 412, scale = clip.clientWidth / W, H = Math.round(clip.clientHeight / scale);
@@ -541,6 +563,7 @@ function fitSim() {
 const STATE = { running: "Running", queued: "Waiting", passed: "Passed", failed: "Failed", error: "Failed", stopped: "Stopped", cancelled: "Stopped" };
 const runName = (r) => r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
 function liveLine(r) {
+  if (!r && S.phoneMode === "tab") { const s = S.tab?.state; return s === "on" ? `<i class="ok"></i><b>Tablet connected</b>` : s === "looking" ? `<span class="spin"></span><b>Looking for the tablet</b>` : `<i class="${s === "lost" || s === "busy" ? "bad" : "off"}"></i><b>${s === "lost" ? "The tablet does not answer" : s === "busy" ? "In use by another dashboard" : "No tablet connected"}</b>`; }
   if (!r) return S.phoneMode !== "real" && !S.simReady ? `<span class="spin"></span><b>Loading…</b>` : `<i class="ok"></i><b>Ready</b>`;
   const at = active(r) && S.local.running && S.local.pos?.[1] > 1 ? ` ${S.local.pos.join(" of ")}` : "";
   return `${active(r) ? `<span class="spin"></span>` : `<i class="${r.passed ? "ok" : "bad"}"></i>`}<b>${STATE[r.status] || esc(r.status)}${at}</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
@@ -550,7 +573,7 @@ function renderLive() {
   const el = ensureLiveShell(); if (!el) return;
   const r = S.run;
   const mine = r && S.local.ids.has(r.run_id);
-  const showSim = !r || mine || (S.phoneMode === "real" && !S.local.running);
+  const showSim = !r || mine || (S.phoneMode !== "sim" && !S.local.running);
   $("#simClip").style.visibility = showSim ? "visible" : "hidden";
   $("#simGuard").style.display = S.local.running && showSim ? "block" : "none";
   const alt = $("#phAlt");
@@ -562,7 +585,7 @@ function renderLive() {
   }
   $("#liveTop").innerHTML = liveLine(r);
   if (!r) {
-    $("#liveBottom").innerHTML = `<div class="now idle">${S.net === "off" ? "The phone has no internet. Try the app by hand, then switch it on again." : "Use the phone by hand, or pick a test and press Run."}</div>`;
+    $("#liveBottom").innerHTML = `<div class="now idle">${S.net === "off" ? "The phone has no internet. Try the app by hand, then switch it on again." : S.phoneMode === "tab" ? (S.tab?.state === "on" ? "Pick a test and press Run: it plays on the tablet. Leave the tablet alone while it runs." : "") : "Use the phone by hand, or pick a test and press Run."}</div>`;
     return;
   }
   const names = r.step_names?.length ? r.step_names : (r.steps || []).map((s) => s.name);
@@ -762,13 +785,16 @@ async function runTests(override, opts = {}) {
   const appVersion = "810010";   // 8.10.010 - the version the app reports at login (both portals accept it)
   window.onbeforeunload = () => "A test is still running in this tab.";
   try {
-    let lent = false;                                                // the Real app was opened only for a test that needs it
+    let lent = false; const home = S.phoneMode;                      // the Real app was opened only for a test that needs it
+    if (home === "tab") await S.tab.take();
     for (const c of cases) {
       S.local.pos = [cases.indexOf(c) + 1, cases.length];
-      if (isRealCase(c) && S.phoneMode !== "real") { lent = true; toast("This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
-      else if (lent && !isRealCase(c)) { lent = false; setPhoneMode("sim"); await wsleep(2500); }
+      const fits = home === "tab" ? !isPhoneCase(c) : home === "real" || !isRealCase(c);
+      if (!fits && S.phoneMode !== "real") { lent = true; toast(home === "tab" ? "This test changes the phone around the app - it runs on the Real app" : "This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
+      else if (lent && fits) { lent = false; setPhoneMode(home); await wsleep(2500); if (home === "tab") await S.tab.take(); }
       await runOne(c, batch, q, appVersion);
     }
+    if (lent && home === "tab") setPhoneMode("tab");
   } catch (e) {
     S.error = "Run stopped: " + (e?.message || e);
   } finally {
@@ -783,8 +809,8 @@ async function runOne(c, batch, q, appVersion) {
     batch_id: batch, test_case_key: c.key, test_case_name: c.name, step_names: c.step_names || [],
     steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: portalUrl(),
     qr_id: null, build_id: null, build_name: null,
-    platform: S.phoneMode === "real" ? "real app" : "simulator", status: "running", started_at: new Date().toISOString(),
-    runner_id: "browser", device: /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
+    platform: { real: "real app", tab: "tablet" }[S.phoneMode] || "simulator", status: "running", started_at: new Date().toISOString(),
+    runner_id: "browser", device: S.phoneMode === "tab" ? `${S.tab.info?.model || "tablet"}, Android ${S.tab.info?.android || "?"}` : /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
     message: "Checking the server and portal before the test…",
   }).select("run_id").single();
   if (error) throw new Error("couldn't start the run: " + error.message);
@@ -804,13 +830,13 @@ async function runOne(c, batch, q, appVersion) {
   }
 
   // a step only the simulator can do (QPS, growth, several retailers ...): the whole test runs there, and says so
-  const simOnly = S.phoneMode === "real" && c.steps ? [...new Set(normalizeSteps(c.steps).filter((x) => !REAL_STEPS.has(x.type)).map((x) => (BLOCKS[x.type] || {}).label || x.type))] : [];
+  const simOnly = S.phoneMode !== "sim" && c.steps ? [...new Set(normalizeSteps(c.steps).filter((x) => !REAL_STEPS.has(x.type)).map((x) => (BLOCKS[x.type] || {}).label || x.type))] : [];
   if (simOnly.length) {
     notes.push(`The Real app can't do every step of this test yet (${simOnly.join("; ")}) - it ran on the simulator instead`);
     setPhoneMode("sim"); await wsleep(2500); await save({ platform: "simulator" });
   }
-  const real = S.phoneMode === "real";
-  const d = real ? idDriver(S.frame, realDriver(S.frame)) : driver(S.frame, { appVersion });
+  const real = S.phoneMode !== "sim", tab = S.phoneMode === "tab" ? S.tab : null, F = phoneFrame();
+  const d = real ? idDriver(F, tab ? tab.driver(realDriver(F)) : realDriver(F)) : driver(S.frame, { appVersion });
   window.__drv = d;
   // "42 of 100 options booked" under the running step (on screen at once, for other viewers every 5 seconds)
   let said = 0, stepNow = "";
@@ -827,7 +853,7 @@ async function runOne(c, batch, q, appVersion) {
     refreshRun();
     const rec = { index: idx, name };
     try { const out = await fn(); rec.status = "pass"; rec.passed = true; if (out != null && typeof out !== "function") rec.detail = out; }
-    catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 300); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
+    catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 700); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
     rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
     steps.push(rec);
     await save({ steps });
@@ -851,7 +877,7 @@ async function runOne(c, batch, q, appVersion) {
     fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
-      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload, frame: S.frame });
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload, frame: F });
     } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
       portalLive, caseName: c.name, progress,
       upload,
@@ -860,6 +886,12 @@ async function runOne(c, batch, q, appVersion) {
   } catch (e) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
+  }
+  // the app on the tablet is gone: when it is opened again, Android says why it was closed
+  if (tab) {
+    if (!passed && (tab.fell || !tab.live())) { progress("The app on the tablet has closed or lost its internet. Waiting for it to open again"); for (let k = 0; k < 150 && !tab.live(); k++) await wsleep(1000); await wsleep(1500); }
+    if (tab.crashNew) { tab.crashNew = false; const m = `The app closed by itself: ${tab.crashText()}`; notes.push(m); if (!passed) { message += ` - ${m}`; const b = steps.find((x) => x.status === "fail"); if (b) b.error = `App bug: ${m}. ${b.error || ""}`.slice(0, 400); } }
+    notes.push(`Tablet: ${tab.info?.model || "?"}, Android ${tab.info?.android || "?"}${tab.top ? `, the app used up to ${tab.top} MB` : ""}`);
   }
   // a test that created or switched retailer shows the proof for that retailer
   const who = facts.retailer_code ? { code: facts.retailer_code, pw: facts.retailer_password } : { code: q.retailer_code, pw: q.password };
@@ -958,6 +990,7 @@ document.addEventListener("keydown", (e) => { const b = S.box; if (b && e.key ==
 // Run several tests back to back without clicks (used to check everything after a change). Each item is a saved test
 // ({ key }) or steps ({ name, steps }), with mode "sim" | "real" and portal "debug" | "qa". Every run is kept in the run
 // history as usual; window.qSuiteState shows the progress.
+window.qTablet = () => S.tab;
 window.qSuite = async (list) => {
   const st = (window.qSuiteState = { total: list.length, done: 0, now: "", results: [], stop: false });
   for (let i = 0; i < 60 && !S.cases.length; i++) await wsleep(1000);   // the saved tests are still loading
@@ -965,7 +998,7 @@ window.qSuite = async (list) => {
     if (st.stop) break;
     while (S.local.running) await wsleep(1000);
     if (t.portal && t.portal !== S.portal) { setPortal(t.portal); await wsleep(1500); }
-    const want = t.mode === "real" ? "real" : "sim";
+    const want = t.mode === "real" || t.mode === "tab" ? t.mode : "sim";
     if (S.phoneMode !== want) { setPhoneMode(want); await wsleep(2500); }
     const steps = t.key ? null : normalizeSteps(t.steps || []);
     const c = t.key ? S.cases.find((x) => x.key === t.key) : { key: "draft", name: "Suite: " + t.name, description: "", steps, step_names: stepNames(steps) };

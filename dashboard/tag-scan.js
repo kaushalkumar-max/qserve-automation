@@ -16,16 +16,21 @@ async function appWithTags() {
 }
 
 export function tagScanner(frame) {
+  // on a tablet the app's own scanner page opens with the real camera; the test part hands it the code (tabletport/TestPart.kt)
+  if (frame.remote) { const T = frame.remote; return { async on() {}, off() { if (T.live()) T.camera(); }, show(...codes) { T.show(codes); }, left: () => T.tags }; }
+  let before = null;
   return {
     // before the app is opened; the hook goes with the phone of the check (phoneEnv)
     async on() {
-      const src = await appWithTags(), boot = frame.__qBoot;
+      const src = await appWithTags(), boot = frame.__qBoot; before = boot || false;
       frame.__qBoot = (w) => {
         if (boot) boot(w); w.__qTags = [];
         const P = w.HTMLScriptElement.prototype, D = Object.getOwnPropertyDescriptor(P, "src");
         Object.defineProperty(P, "src", { configurable: true, get() { return D.get.call(this); }, set(v) { D.set.call(this, /main\.dart\.js/.test(String(v)) ? src : v); } });
       };
     },
+    // the phone of the other tests again (a check of a known bug gives the whole phone back, phoneEnv)
+    off() { if (before === null) return; if (before) frame.__qBoot = before; else delete frame.__qBoot; before = null; },
     // the tags the camera will see, one after the other; none = the scanner is closed without a scan
     show(...codes) { frame.contentWindow.__qTags = codes; },
     left: () => (frame.contentWindow.__qTags || []).length,

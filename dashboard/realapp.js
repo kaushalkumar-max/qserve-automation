@@ -11,6 +11,7 @@ import { bugCheck } from "./bugs.js";
 import { showPlay } from "./shows.js";
 import { isPlay } from "./show-steps.js";
 import { isBug } from "./bug-steps.js";
+import { tagScanner } from "./tag-scan.js";
 import { readExport, dashboardExcel, compare, compareGrades, listDiff, total, lineCount, toBase64, XLSX_TYPE } from "./cart-export.js";
 const sleep0 = (ms) => wsleep(ms);   // keeps its pace in a background tab
 const sleep = sleep0;
@@ -915,7 +916,7 @@ export function realDriver(frame) {
 
 // the step types this phone can do; a test with any other step runs on the simulator instead (app.js)
 export const REAL_STEPS = new Set(["login", "empty_cart", "book", "check_cart", "remove", "sync", "confirm", "logout", "search", "filter", "wait", "create_retailer", "use_retailer", "copy_order", "report",
-  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check", ...Object.keys(TS_BLOCKS), "bug"]);
+  "live_orders", "portal_check", "app_report", "app_edit_size", "set_last_year", "set_wsp_slot", "open_portal", "op_check", "rate", "rtb_config", "rtb_book", "rating_portal", "rtb_portal", "order_module", "book_mix", "scan_book", "export_cart", "export_check", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "multi_portal_check", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check", ...Object.keys(TS_BLOCKS), "bug"]);
 // The test steps on the real app. env: { portalLive(code), caseName }
 export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   const steps = normalizeSteps(rawSteps);
@@ -1025,6 +1026,66 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     return { brand: r.brand, booked: got, pcs, options: r.out.map((x) => x.code), ...(w.length ? { warning: true } : {}),
       note: `${r.brand}: ${got} option(s), ${pcs} pcs · sizes ${sizes.join(", ")} · offer months ${months.join(", ")}` + (w.length ? ` · ⚠ ${w.join(" · ")}` : "") };
   }
+  // ---- options booked by scanning their QR codes, as at a tradeshow: one by one, or with Scan Multiple QR Code ----
+  // The options come from all brands in a mixed order that is the same in every run, so that a crash can be repeated.
+  const tablet = env.frame?.remote || null, tags = steps.some((x) => x.type === "scan_book") ? tagScanner(env.frame) : null;
+  // The app on the tablet has gone in the middle of the scans. It is opened again by itself: why did it close, and what is left of the cart?
+  async function afterCrash(far, sum, at) {
+    facts.scanned = far; const m = tablet.fell?.mem || tablet.mem, used = m ? `, it used ${m.used} MB (${m.free} MB free, ${m.files || "?"} open files) at the last look` : "", first = at[0] ? `, at the start ${at[0][1]} MB` : "";
+    say(`the app has closed after ${far} scanned options. Waiting for it to open again`);
+    for (let k = 0; k < 180 && !(tablet.live() && tablet.fell); k++) await wsleep(1000);
+    const back = tablet.live() && tablet.fell; if (back) await wsleep(9000); const last = tablet.info?.exits?.[0], why = tablet.crashText() || (back ? `Android's reason: ${last && !last.ours ? last.why : "none"}` : ""); tablet.crashNew = false; let cart = "";
+    if (back) {
+      tablet.fell = null; say("looking what is left of the cart");
+      try {
+        await d.until((x) => x.nav().length === 5 || x.has(/^(Scan QR Code here|Welcome Back!)$/i), 60000, "a page of the app"); await d.rest(8000);
+        if (d.read().nav().length === 5) { const c = await d.cartTotals(); cart = `Opened again, he is still logged in and the cart has ${c.qty} of ${sum} pcs`; } else cart = "Opened again, he is logged out";
+      }
+      catch (x) { cart = `Opened again: ${String(x.message || x).slice(0, 120)}`; }
+    } else cart = "It did not open again by itself";
+    return `App bug: the app closed by itself after ${far} scanned options${used}${first}. ${why ? `${why[0].toUpperCase()}${why.slice(1)}. ` : ""}${cart}`;
+  }
+  async function scanIt(b) {
+    if (!byId()) throw new StepFailed("scanning needs the current web build of the app, or a tablet");
+    const multi = /multi/i.test(b.how), sizesOf = (p) => (p.AvailableSizes || []).map((x) => String(x?.Size ?? x?.size ?? x)).filter(Boolean);
+    const inCart = new Set(st.expected > 0 ? (await d.cartOptionQtys()).map((x) => x.code) : []), have = new Set(), codes = new Set(); let list = [];
+    for (const p of await catalogueFor(who.code)) {
+      const qr = String(p.QRCode || "").trim(); if (!p.Option || !qr || p.Deactivated || have.has(p.Option) || codes.has(qr) || inCart.has(p.Option) || sizesOf(p).length < b.sizes) continue;
+      have.add(p.Option); codes.add(qr); list.push({ option: p.Option, qr, sizes: sizesOf(p).join("|") });
+    }
+    if (!list.length) throw new StepFailed(`no option of ${who.code} with a QR code is left to be scanned`);
+    let seed = 20261225; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+    let far = 0; const at = [], look = (n) => { const m = tablet?.mem; if (m && (!at.length || n - at[at.length - 1][0] >= 50)) at.push([n, m.used, m.files || 0, m.threads || 0]); };
+    let sum = 0; const how = { sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, tell = (t, n, p) => { far = n || far; sum = p ?? sum; look(far); say(`${t}${tablet?.mem ? ` · the app uses ${tablet.mem.used} MB` : ""}`); };
+    const mem = st.walk; let got = 0, pcs = 0; const problems = [];
+    const count = (n, p, l) => { got += n; pcs += p; st.expected += p; st.options += n; st.bookedPcs = (st.bookedPcs || 0) + p; st.bookedOpts = (st.bookedOpts || 0) + n; for (const c of l) (mem.counted ||= new Set()).add(c); };
+    try {
+      if (!multi) {
+        const r = await d.scanBook(list, b.options, how, tags, mem, tell); problems.push(...r.problems.map((x) => `${x.code}: ${x.skip}`)); count(r.out.length, r.out.reduce((a, x) => a + (x.odd ?? x.pcs), 0), r.out.map((x) => x.code));
+      } else {
+        // options with the same sizes go together, the largest kinds first
+        const by = new Map(); for (const c of list) { if (!by.has(c.sizes)) by.set(c.sizes, []); by.get(c.sizes).push(c); }
+        const kinds = [...by.values()].sort((a, z) => z.length - a.length); let bad = 0;
+        while (got < b.options && kinds.some((k) => k.length)) {
+          const k = kinds.find((x) => x.length >= Math.min(30, b.options - got)) || kinds.sort((a, z) => z.length - a.length)[0], group = k.splice(0, Math.min(30, b.options - got));
+          try {
+            const r = await d.scanGroup(group, how, tags, mem); problems.push(...r.no); if (r.no.length) { const no = new Set(r.no.map((x) => x.split(":")[0])); group.splice(0, group.length, ...group.filter((c) => !no.has(c.option))); }
+            if (!group.length) { if (++bad >= 3) break; continue; }
+            count(group.length, group.length * r.each, group.map((c) => c.option)); bad = 0; tell(`${got} of ${b.options} options scanned and booked`, got, pcs);
+          } catch (e) { problems.push(`${group.length} options (${group[0].option} ...): ${String(e.message || e).slice(0, 120)}`); if (/tablet does not answer|app is closed|closed by itself/.test(String(e.message)) || ++bad >= 3) throw e; await d.toTabs(); }
+        }
+      }
+    } catch (e) {
+      if (tablet && (tablet.fell || !tablet.live())) throw new StepFailed(await afterCrash(far, sum, at));
+      throw e;
+    }
+    look(got + 50); const trend = at.length > 1 ? ` · memory of the app: ${at.map(([n, u]) => `${u} MB at ${Math.min(n, got)}`).filter((x, i, l) => i === 0 || i === l.length - 1 || i % Math.ceil(l.length / 6) === 0).join(", ")}${at[0][2] ? ` · open files ${at[0][2]} to ${at[at.length - 1][2]}, threads ${at[0][3]} to ${at[at.length - 1][3]}` : ""}` : "";
+    if (!got) throw new StepFailed(`no option could be scanned and booked${problems.length ? `: ${problems.slice(-3).join(" | ")}` : ""}`);
+    const w = [...(got < b.options ? [`only ${got} of ${b.options} options could be scanned and booked`] : []), ...(problems.length ? [`${problems.length} passed over: ${problems.slice(0, 4).join("; ")}`] : [])];
+    return { booked: got, pcs, ...(w.length ? { warning: true } : {}), note: `${got} options scanned ${multi ? "with Scan Multiple QR Code" : "one by one"}, ${pcs} pcs${trend}${w.length ? ` · ⚠ ${w.join(" · ")}` : ""}` };
+  }
+
   // ---- QPS, Growth % and WSP: the app's own report screens against the server's schemes, targets and prices and the cart ----
   const same = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
   const numIn = (x) => { const v = parseFloat(String(x ?? "").replace(/[₹,%\s]/g, "")); return isNaN(v) ? null : v; };
@@ -1447,11 +1508,12 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   }
   // steps that happen inside the app need a logged-in retailer: if the test skipped "Log in" (e.g. a step was changed
   // to "Use another retailer" in the editor), log in first instead of failing on the login screen
-  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "export_cart", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check"]);
+  const IN_APP = new Set(["search", "filter", "empty_cart", "book", "check_cart", "remove", "app_report", "app_edit_size", "confirm", "logout", "rate", "rtb_config", "rtb_book", "book_mix", "scan_book", "export_cart", "add_retailer", "multi_book", "multi_mix", "multi_check", "multi_confirm", "cart_edit", "qps_check", "qps_reach", "growth_check", "wsp_check"]);
   // tradeshow tests: their own phone (internet switch, close and reopen, second phone); every other test never gets here
   const TS = steps.some((x) => isTs(x.type)) ? tradeshow({ d, frame: env.frame, st, who, facts, say, live: env.portalLive, doLogin, caseName: env.caseName, compare: steps.some((x) => x.type === "ts_same"),
     setDriver: (x) => { d = x; }, switchTo, sentAll: () => { if (st.multi) { st.multiSent = Object.fromEntries(st.multi.map((x) => [x.code, total(linesOf(x.mix))])); st.multi = null; } } }) : null;
   try {
+  if (tags) { await tags.on(); if (!tablet) await d.load(); }          // the web build is opened with the test's codes in its scanner
   if (TS) await TS.begin();
   for (const b of steps) {
     const [name, second] = blockSteps(b);
@@ -1462,6 +1524,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
       case "login": await step(name, doLogin); break;
       case "book": await step(name, () => book(b)); break;
       case "book_mix": await step(name, () => bookMix(b)); break;
+      case "scan_book": await step(name, () => scanIt(b)); break;
       case "cart_edit": await step(name, () => cartEdit(b)); break;
       case "qps_check": await step(name, () => qpsCheck(b)); break;
       case "qps_reach": await step(name, () => qpsReach(b)); break;
@@ -1731,5 +1794,5 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     }
     if (TS) TS.after(b);
   }
-  } finally { if (TS) { await TS.end(); if (TS.left?.length) facts.left_open = TS.left; } }
+  } finally { if (tags) tags.off(); if (TS) { await TS.end(); if (TS.left?.length) facts.left_open = TS.left; } }
 }
