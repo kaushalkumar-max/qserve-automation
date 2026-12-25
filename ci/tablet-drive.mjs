@@ -140,6 +140,7 @@ while (Date.now() < END) {
   try {
     const q = pull(); if (q.stop) { log("stop"); break; }
     const now = fs.readFileSync(SRC + "/ci/tablet-drive.mjs", "utf8"); if (now !== SELF) { fs.writeFileSync("drive.mjs", now); log("a newer remote control takes over"); await flush(); process.exit(75); }
+    if (q.run && +q.run > +RUN) { await sleep(4000); continue; }          // meant for the next session, which is on its way
     if (q.id !== last) { last = q.id; fs.writeFileSync(DONE, last); await doIt(q); }
   } catch (e) { log("remote control: " + String(e.message || e).slice(0, 600), "error"); }
   await sleep(4000);
