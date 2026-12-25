@@ -8,7 +8,8 @@
   - build machine: memory, plugins compiled for Android SDK 36
   - changed files: android/app/build.gradle, android/app/google-services.json, android/app/src/distributor/google-services.json, android/app/src/main/AndroidManifest.xml, android/app/src/qserve/google-services.json, android/build.gradle, android/gradle.properties
   - new files: android/app/src/main/kotlin/com/qart/qserve/GuardActivity.kt, android/app/src/main/kotlin/com/qart/qserve/TestPart.kt, lib/main_test.dart, lib/qtest_bridge.dart
-- packages exit: 0 · build exit: 
-- page: 
-- run: 51742967654 · commit 4a77d413e444e29050f842c56971633b952606d7
+- packages exit: 0 · build exit: 0
+- page: https://qserve-test-manager-25j1sg5on-kaushalkumar-max.vercel.app
+- run: 51743486010 · commit 9af684420eb37fb8767f92061a8c0a0db122b542
+- QServe-Test.apk: 62 MB
 - errors in the test part:
