@@ -1,11 +1,10 @@
 {
- "id": "live check 1",
- "web": true,
- "live": true,
+ "id": "bs 1",
+ "tablet": "samsung",
  "tests": [
   {
-   "key": "t_show_submit_off",
-   "mode": "real",
+   "key": "login_logout",
+   "mode": "tab",
    "portal": "debug"
   }
  ]

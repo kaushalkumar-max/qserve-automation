@@ -52,7 +52,7 @@ async function tabletFor(want) {
   return null;
 }
 async function board(live) {
-  await page.goto(live ? LIVE + "/" : "http://localhost:5173/", { waitUntil: "domcontentloaded" }); await page.waitForSelector('#phoneMode [data-mode="tab"]', { timeout: 60000 });
+  await page.goto(live ? LIVE + "/" : "http://localhost:5173/", { waitUntil: "domcontentloaded" }); await page.waitForSelector('#phoneMode button', { timeout: 60000 });
   await page.waitForFunction(() => document.querySelectorAll(".tbox em").length > 3 && +document.querySelector(".tbox em").textContent > 0, null, { timeout: 60000 });
 }
 async function open(want) {
