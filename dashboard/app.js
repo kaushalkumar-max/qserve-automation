@@ -128,10 +128,12 @@ async function loadQr() {
   S.qr = data?.[0] || null;
   S.qrThumb = S.qr?.image_path ? await fileUrl(S.qr.image_path) : null;
 }
+const RUN_COLS = "run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,updated_at,server_url,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id,notes";
 async function loadRuns() {
   const { data } = await sb.from("test_runs")
-    .select("run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,updated_at,server_url,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id,notes")
+    .select(RUN_COLS)
     .order("created_at", { ascending: false }).limit(20);
+  if (S.phoneMode === "tab") { const r = await sb.from("test_runs").select(RUN_COLS).eq("platform", "tablet").order("created_at", { ascending: false }).limit(30); if (r.data) S.tabRuns = r.data.map(settled); }
   if (data) S.runs = data.map(settled);
 }
 // The last result of every test, one per portal. The database writes it down when a run ends (table test_results): the runs
@@ -339,8 +341,9 @@ function renderFilters() {
 }
 
 function renderRuns() {
-  const keys = [...new Set(S.runs.map((r) => r.batch_id || r.run_id))].slice(0, 2);
-  const list = S.runs.filter((r) => keys.includes(r.batch_id || r.run_id));
+  const tab = S.phoneMode === "tab" && S.tabRuns?.length, keys = [...new Set(S.runs.map((r) => r.batch_id || r.run_id))].slice(0, 2);
+  const list = tab ? S.tabRuns : S.runs.filter((r) => keys.includes(r.batch_id || r.run_id));
+  const f = $("#filters span"); if (f) f.textContent = tab ? "every run on the tablet, kept for 60 days" : "last 2 runs";
   $("#runs").innerHTML = list.map((r) => {
     const name = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
     const where = r.legacy ? esc(r.device || "BrowserStack") : [{ simulator: "Simulator", tablet: "Tablet" }[r.platform] || "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
@@ -478,7 +481,7 @@ function fitSelection() {
 }
 function markPhoneMode(mode) {
   S.phoneMode = mode;
-  document.querySelectorAll("#phoneMode button").forEach((x) => x.classList.toggle("on", x.dataset.mode === mode));
+  document.querySelectorAll("#phoneMode button").forEach((x) => x.classList.toggle("on", x.dataset.mode === mode)); setTimeout(() => loadRuns().then(() => { renderRuns(); followTablet(); }), 0);
   $("#simClip")?.classList.toggle("real", mode === "real");
   if (S.cases && S.cases.length) { fitSelection(); try { renderCards(); renderRunbar(); } catch { /* first paint */ } }
 }

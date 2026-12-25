@@ -336,14 +336,26 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 #phoneSlot[hidden], .tabpanel[hidden], .slate [hidden] { display: none; }
 .slate { max-width: 340px; margin: 0 auto; padding: 13px 11px; border-radius: 24px; background: #17161b; box-shadow: 0 22px 50px -20px rgba(35,31,32,.5), inset 0 0 0 1.5px #3a383f; }
 .sl-in { position: relative; overflow: hidden; min-height: 420px; border-radius: 9px; background: #fff; }
-.sl-pic { position: absolute; left: 0; top: 0; width: 412px; transform-origin: 0 0; background: #fbfafa; font-family: var(--sans); }
+/* the tablet's screen in the colours of the app itself */
+.sl-pic { position: absolute; left: 0; top: 0; width: 412px; transform-origin: 0 0; background: #fff; font-family: Nunito, var(--sans); }
 .sl-pic > * { position: absolute; margin: 0; padding: 0; overflow: hidden; }
-.sl-pic span { overflow: visible; line-height: 1.28; color: #2c2829; font-weight: 500; pointer-events: none; }
-.sl-pic button { border: 1px solid rgba(35,31,32,.14); border-radius: 6px; background: rgba(35,31,32,.025); color: #5b5557; cursor: pointer; }
-.sl-pic button:hover { border-color: var(--brand); background: rgba(239,65,54,.07); }
-.sl-pic button:disabled { opacity: .5; cursor: default; }
-.sl-pic button b { font: 600 17px/1 var(--sans); }
-.sl-pic em { display: flex; align-items: center; padding: 0 8px; border: 1px solid #b9b2b3; border-radius: 6px; background: #fff; font: 500 12px/1.1 var(--sans); color: #231f20; pointer-events: none; }
+.sl-pic span { overflow: visible; line-height: 1.28; color: #3c4858; font-weight: 600; pointer-events: none; }
+.sl-pic span.w { color: #fff; } .sl-pic span.in { color: #435972; font-weight: 700; } .sl-pic span.t { color: #435972; font-weight: 700; }
+.ap-bar { background: #435972; } .ap-nav { background: #fff; box-shadow: 0 -3px 14px rgba(67,89,114,.14); }
+.ap-dim { background: rgba(20,24,33,.5); } .ap-box { border-radius: 8px; background: #fff; box-shadow: 0 10px 30px rgba(20,24,33,.3); } .ap-box.up { border-radius: 18px 18px 0 0; }
+.ap-box.up::before { content: ""; position: absolute; left: 50%; top: 8px; width: 38px; height: 4px; margin-left: -19px; border-radius: 9px; background: #c9ced6; }
+.sl-pic button { display: grid; place-items: center; border: 0; background: none; color: #435972; cursor: pointer; }
+.sl-pic button:disabled { opacity: .45; cursor: default; }
+.sl-pic button:hover { outline: 2px solid rgba(239,65,54,.5); outline-offset: -1px; }
+.sl-pic button b { font: 700 18px/1 Nunito, var(--sans); }
+.sl-pic .ap-b { border: 1px solid #d5dae1; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(67,89,114,.1); }
+.sl-pic .ap-main { border-radius: 7px; background: #435972; } .sl-pic .ap-light { border-radius: 5px; background: #fff; }
+.sl-pic .ap-i.w { color: #fff; } .sl-pic .ap-scan { color: #fff; background: radial-gradient(circle at center, #435972 0 23px, transparent 23.5px); }
+.sl-pic .ap-row { border-bottom: 1px solid #e8ebef; }
+.sl-pic .ap-tile { display: block; border-radius: 9px; background: #fff; box-shadow: 0 1px 5px rgba(67,89,114,.24); }
+.ap-tile u { display: grid; width: 100%; place-items: center; background: #f3f5f8; color: #b9c3cf; text-decoration: none; }
+.sl-pic em { display: flex; align-items: center; padding: 0 12px; border: 1px solid #ccd2da; border-radius: 9px; background: #fff; font: 600 12px/1.1 Nunito, var(--sans); color: #2c3645; box-shadow: 0 1px 2px rgba(67,89,114,.12); pointer-events: none; }
+.sl-pic em.ph { color: #99a2ae; }
 .sl-msg { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; background: #fff; }
 .sl-card { width: 100%; text-align: center; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 .sl-card h4 { margin: 0 0 8px; color: var(--ink); font: 600 16px/1.35 var(--sans); }
