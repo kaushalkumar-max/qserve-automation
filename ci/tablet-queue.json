@@ -1,47 +1,42 @@
 {
- "id": "k9 2",
+ "id": "k9 3",
  "items": [
   {
    "tablet": ".",
-   "tests": [
-    {
-     "key": "login_logout",
-     "mode": "tab",
-     "portal": "debug"
-    }
-   ],
    "after": [
-    "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n await wait(() => T.live() && nodes().length > 3, 60000); await zz(12000); const up = T.up; T.cmd(\"crash\"); out.gone = await wait(() => !T.live() || T.up !== up, 60000); out.back = await wait(() => T.up !== up && T.live(), 120000); await zz(6000); out.crash = T.crashText(); out.fell = !!T.fell; out.screen = names(); return \"crash check: \" + JSON.stringify(out); })()",
-    "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n const t0 = Date.now(); await T.restart({ wipe: true }); out.sec = (Date.now() - t0) / 1000; await zz(2500); out.screen = names(); out.mem = T.mem; return \"opened again for a test: \" + JSON.stringify(out); })()"
+    "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n const look = async () => { const n = T.series.length; await wait(() => T.series.length > n, 25000); return [T.mem.used, T.mem.graphics, T.mem.native, T.mem.free, T.mem.files]; };\n const btn = () => { const b = nodes().filter((n) => n.kind === \"button\" && n.on), t = nodes().find((n) => /^Scan QR Code here$/i.test(n.label)); return b.find((n) => /^Rescan QR Code$/i.test(n.label)) || (t && b.filter((n) => n.y >= t.y && n.w > 40 && n.w < 260 && !/gallery/i.test(n.label || \"\") && n.icon !== \"info\").sort((a, c) => Math.abs(a.x + a.w / 2 - 206) - Math.abs(c.x + c.w / 2 - 206))[0]); };\n await wait(() => T.live() && nodes().length > 3, 60000); await zz(3000); const rows = [[0, ...(await look())]]; let opened = 0, miss = 0;\n for (let i = 1; i <= 40 && miss < 4; i++) { const b = btn(); if (!b) { miss++; await zz(2000); continue; } T.show([], 700); T.frame.contentWindow.qtest.press(b.id); const up = await wait(() => T.away, 9000); if (typeof up !== \"number\") { miss++; continue; } miss = 0; opened++; await wait(() => !T.away && T.live(), 20000); await zz(900); if (i % 10 === 0) rows.push([opened, ...(await look())]); }\n out.rows = rows; out.opened = opened; out.screen = names(); out.fell = !!T.fell; return \"only the camera page, opened and closed [times, used, graphics, native, free, files]: \" + JSON.stringify(out); })()"
    ]
   },
   {
    "tablet": ".",
    "tests": [
     {
-     "key": "t_show_scan_quick",
+     "name": "Book 60 options from the catalogue, no camera",
      "mode": "tab",
-     "portal": "debug"
-    }
-   ]
-  },
-  {
-   "tablet": ".",
-   "tests": [
-    {
-     "key": "t_show_scan_500_single",
-     "mode": "tab",
-     "portal": "debug"
-    }
-   ]
-  },
-  {
-   "tablet": ".",
-   "tests": [
-    {
-     "key": "t_show_scan_500_multi",
-     "mode": "tab",
-     "portal": "debug"
+     "portal": "debug",
+     "steps": [
+      {
+       "type": "create_retailer",
+       "rtype": "Booking",
+       "name": "Claude Scan",
+       "region": "North"
+      },
+      {
+       "type": "login"
+      },
+      {
+       "type": "book",
+       "brand": "Men",
+       "category": "",
+       "options": 60,
+       "sizes": 2,
+       "pcs": 1,
+       "sets": 1
+      },
+      {
+       "type": "check_cart"
+      }
+     ]
     }
    ]
   }
