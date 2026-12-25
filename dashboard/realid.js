@@ -820,7 +820,7 @@ export function idDriver(frame, old) {
   // ---------- scanning: the camera sees the codes of the test (tag-scan.js) ----------
   // list = [{ option, qr }]. One by one with the scan button of the bottom bar: the option's page and its sheet open by themselves
   async function scanBook(list, count, how, tags, mem, progress) {
-    mem.done ||= new Set(); const out = [], problems = []; let bad = 0;
+    mem.done ||= new Set(); const out = (mem.out = []), problems = (mem.bad = []); let bad = 0;   // also there for whoever goes on after a crash
     for (const c of list) {
       if (out.length >= count) break; let r; mem.added = null;
       try {
@@ -829,10 +829,10 @@ export function idDriver(frame, old) {
         await act((s) => s.nav()[2] || null, (s) => (shows(s) && s.nav().length !== 5) || !!s.dialog(), "the scan button", { wait: 8000 });
         const up = await sheetReady(c.option);
         r = up === "blank" ? { code: c.option, skip: "opens an empty booking sheet (the app hit an error)" } : await bookOpen(how, mem);
-      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { code: c.option, skip: short(e.message || e, 110) }; if (/tablet does not answer|app is closed|closed by itself/.test(r.skip || r.unsure || "")) throw e; }
+      } catch (e) { r = mem.added ? { ...mem.added, unsure: short(e.message || e, 110) } : { code: c.option, skip: short(e.message || e, 110) }; if (/tablet does not answer|app is closed|closed by itself/.test(r.skip || r.unsure || "")) { if (mem.added) { out.push(mem.added); mem.done.add(c.option); mem.done.add(mem.added.code); } throw e; } }
       mem.done.add(c.option); if (r.code) mem.done.add(r.code);
       if (r.skip) { if (r.inCart || /already handled/.test(r.skip)) continue; problems.push({ ...r, code: r.code || c.option }); if (++bad >= 12) throw new StepFailed(`12 options in a row could not be scanned and booked - last: ${problems.slice(-3).map((p) => `${p.code}: ${p.skip}`).join(" | ")}`); continue; }
-      bad = 0; out.push(r); if (progress) progress(`${out.length} of ${count} options scanned and booked`, out.length, out.reduce((a, x) => a + (x.odd ?? x.pcs), 0));
+      bad = 0; out.push(r); if (progress) progress(out.length);
     }
     await toTabs(); return { out, problems };
   }

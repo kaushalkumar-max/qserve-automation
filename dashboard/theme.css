@@ -297,6 +297,12 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .net[aria-checked="false"] i { background: #b3adae; }
 .net[aria-checked="false"] i::after { left: 2px; }
 .net:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 6px; }
+.crash { margin: -4px 0 14px; padding: 11px 14px; border: 1px solid rgba(239,65,54,.35); border-radius: 10px; background: rgba(239,65,54,.07); color: var(--ink); font-size: 13px; line-height: 1.45; }
+.crash[hidden] { display: none; }
+.crash > b { color: #c0281d; font-weight: 600; }
+.crash ol { margin: 5px 0 0; padding: 0; list-style: none; max-height: 168px; overflow: auto; }
+.crash li + li { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(239,65,54,.18); }
+.crash li b { font-weight: 600; } .crash small { display: block; color: var(--muted); font-size: 12px; }
 .modes { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr); gap: 8px; margin-bottom: 16px; }
 .phone-mode { display: flex; padding: 3px; background: var(--line2); border-radius: 10px; }
 .phone-mode button { flex: 1 1 auto; padding: 7px 3px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 500 13px var(--sans); white-space: nowrap; }
