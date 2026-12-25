@@ -111,7 +111,7 @@ export function tabletLink(onChange = () => {}) {
     if (p.tg != null) T.tags = p.tg;
     if (p.mem) { T.mem = p.mem; T.top = Math.max(T.top, p.mem.used || 0); T.series.push([Date.now(), p.mem.used || 0, p.mem.free || 0, p.mem.files || 0, p.mem.threads || 0]); if (T.series.length > 4000) T.series.shift(); }
     if (p.z) show(await unpack(p.z), p.n);
-    T.idle = !!p.i; T.net = p.q || 0; T.away = !!p.bg;
+    T.idle = !!p.i; T.net = p.q || 0; if (p.bg && !T.away) T.awayAt = Date.now(); T.away = !!p.bg;
     done(p);
     if (p.bye) { T.json = EMPTY; T.idle = false; }
     ups = ups.filter((f) => !f());

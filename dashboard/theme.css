@@ -352,10 +352,14 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .sl-pic .ap-main { border-radius: 7px; background: #435972; } .sl-pic .ap-light { border-radius: 5px; background: #fff; }
 .sl-pic .ap-i.w { color: #fff; } .sl-pic .ap-scan { color: #fff; background: radial-gradient(circle at center, #435972 0 23px, transparent 23.5px); }
 .sl-pic .ap-row { border-bottom: 1px solid #e8ebef; }
-.sl-pic .ap-tile { display: block; border-radius: 9px; background: #fff; box-shadow: 0 1px 5px rgba(67,89,114,.24); }
+.sl-pic .ap-tile { display: grid; align-content: start; justify-items: stretch; border-radius: 9px; background: #fff; box-shadow: 0 1px 5px rgba(67,89,114,.24); }
 .ap-tile u { display: grid; width: 100%; place-items: center; background: #f3f5f8; color: #b9c3cf; text-decoration: none; }
 .sl-pic em { display: flex; align-items: center; padding: 0 12px; border: 1px solid #ccd2da; border-radius: 9px; background: #fff; font: 600 12px/1.1 Nunito, var(--sans); color: #2c3645; box-shadow: 0 1px 2px rgba(67,89,114,.12); pointer-events: none; }
 .sl-pic em.ph { color: #99a2ae; }
+.ap-cam { position: absolute; inset: 0; display: grid; place-items: center; background: #0b0b0c; color: #fff; font: 600 13px/1.4 Nunito, var(--sans); }
+.ap-cam header { position: absolute; left: 0; right: 0; top: 0; display: flex; gap: 14px; padding: 11px 14px; background: #1d1f22; font-size: 13px; } .ap-cam header span { font-size: 10.5px; line-height: 18px; } .ap-cam header span:first-of-type { margin-left: auto; }
+.ap-cam i { width: 68%; aspect-ratio: 1.35; background: linear-gradient(#b7e05a, #b7e05a) 0 0/20px 2px, linear-gradient(#b7e05a, #b7e05a) 0 0/2px 20px, linear-gradient(#b7e05a, #b7e05a) 100% 0/20px 2px, linear-gradient(#b7e05a, #b7e05a) 100% 0/2px 20px, linear-gradient(#b7e05a, #b7e05a) 0 100%/20px 2px, linear-gradient(#b7e05a, #b7e05a) 0 100%/2px 20px, linear-gradient(#b7e05a, #b7e05a) 100% 100%/20px 2px, linear-gradient(#b7e05a, #b7e05a) 100% 100%/2px 20px; background-repeat: no-repeat; }
+.ap-cam p { position: absolute; bottom: 26px; margin: 0; padding: 7px 14px; border-radius: 99px; background: #435972; font-size: 12px; }
 .sl-msg { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; padding: 20px; background: #fff; }
 .sl-card { width: 100%; text-align: center; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
 .sl-card h4 { margin: 0 0 8px; color: var(--ink); font: 600 16px/1.35 var(--sans); }

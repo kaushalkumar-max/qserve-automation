@@ -21,8 +21,8 @@ export function slatePanel(el, T, { busy, picture }) {
   function text(n, cls) {
     const len = Math.max(1, n.label.length); let size = 12;
     for (let l = 1; l <= 6; l++) { size = n.h / (1.28 * l); if (len * size * 0.52 / l <= n.w * 1.12) break; }
-    const one = n.h < 26, big = Math.max(one ? 10.5 : 9, Math.min(size, 28));   // small print stays readable, it may be a little wider than on the tablet
-    return `<span class="${cls}" style="left:${n.x}px;top:${one ? n.y + n.h / 2 - big * 0.64 : n.y}px;${one ? "white-space:nowrap" : `width:${Math.max(n.w + 6, 10)}px;height:${n.h}px`};font-size:${big.toFixed(1)}px">${esc(n.label)}</span>`;
+    const one = n.h < 26, big = Math.max(one ? (n.h < 10 ? 7.5 : 10.5) : 9, Math.min(size, 28)), wide = len * big * 0.53;   // small print stays readable, it may be a little wider than on the tablet
+    return `<span class="${cls}" style="left:${one && n.x + wide > 408 && n.x > 60 ? Math.round(408 - wide) : n.x}px;top:${one ? n.y + n.h / 2 - big * 0.64 : n.y}px;${one ? "white-space:nowrap" : `width:${Math.max(n.w + 6, 10)}px;height:${n.h}px`};font-size:${big.toFixed(1)}px">${esc(n.label)}</span>`;
   }
   function paint() {
     due = 0; const j = T.shape, on = T.state === "on" && j && !T.away && !change; pic.hidden = !on; if (!on) { shown = ""; return; }
@@ -39,7 +39,7 @@ export function slatePanel(el, T, { busy, picture }) {
       const lab = (n.label || "").trim(), onBar = hasBar && n.y + n.h / 2 < hh, i5 = bar5 ? nav.indexOf(n) : -1; let cls = "ap-b", body = "";
       if (i5 >= 0) { cls = i5 === 2 ? "ap-scan" : "ap-i"; body = svg(NAV[i5], 21); }
       else if (n.checked != null) { cls = "ap-i"; body = `<b>${n.checked ? "☑" : "☐"}</b>`; }
-      else if (n.w > 110 && n.h > 110 && /[a-z0-9]/i.test(lab)) { cls = "ap-tile"; tiles.push(n); const t = A.filter((x) => x.kind === "text" && inside(x, n)), y = t.length ? Math.min(...t.map((x) => x.y)) - n.y : n.h; body = y > 60 ? `<u style="height:${Math.round(y - 8)}px">${SHIRT}</u>` : ""; }
+      else if (n.w > 76 && n.h > 84 && n.w < 300 && !over) { cls = "ap-tile"; tiles.push(n); const t = A.filter((x) => x.kind === "text" && inside(x, n)), low = t.filter((x) => x.y > n.y + n.h * 0.55), y = low.length ? Math.min(...low.map((x) => x.y)) - n.y : n.h; body = y > 50 ? `<u style="height:${Math.round(y - 6)}px">${SHIRT}</u>` : ""; }
       else if (MAIN.test(lab) && n.h < 70) { cls = onBar ? "ap-light" : "ap-main"; if (!onBar) main.push(n); }
       else if (!lab && n.icon) { cls = onBar ? "ap-i w" : "ap-i"; body = `<b>${ICON[n.icon] || "•"}</b>`; }
       else if (onBar) cls = "ap-i w";
@@ -67,12 +67,13 @@ export function slatePanel(el, T, { busy, picture }) {
     if (T.state === "looking") return `<div class="sl-card"><span class="spin"></span><h4>Looking for ${esc((T.list.find((x) => x.code === T.code) || {}).model || "the tablet")}</h4><p>Open QServe Test on the tablet. It needs internet.</p>${other}</div>`;
     if (T.state === "lost") return `<div class="sl-card"><h4>The tablet does not answer</h4><p>${T.top ? `Last sign at ${new Date(T.heard).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}, the app used ${mb(T.top)}. ` : ""}If the app has crashed, it opens again by itself and the reason shows here.</p>${other}</div>`;
     if (T.state === "busy") return `<div class="sl-card"><h4>In use</h4><p>Another dashboard is testing on this tablet at the moment.</p>${other}</div>`;
-    if (T.away && Date.now() - T.cam < 180000) return `<div class="sl-card"><h4>The camera is open</h4><p>The app is scanning.</p></div>`;
+    // the app's own scanner page: a few seconds for every scan
+    if (T.away && (Date.now() - T.cam < 180000 || Date.now() - (T.awayAt || 0) < 90000)) return `<div class="ap-cam"><header>QServe Test<span>FLASH ON</span><span>CANCEL</span></header><i></i><p>The camera is open, the app is scanning</p></div>`;
     if (T.away) return `<div class="sl-card"><h4>QServe Test is in the background</h4><p>Bring it to the front on the tablet. Close anything that is open on top of it.</p></div>`;
     return "";
   }
   function draw() {
-    const w = words(); if (w !== said) { said = w; msg.innerHTML = w; msg.hidden = !w; if (w) inn.style.height = ""; }
+    const w = words(); if (w !== said) { said = w; msg.innerHTML = w; msg.hidden = !w; if (w && !T.away) inn.style.height = ""; }
     const i = T.info, m = T.mem, on = T.state === "on";
     const l = on && i ? `<div><b>${esc(i.model || "Tablet")}</b><small>Android ${esc(i.android)}${m ? ` · app ${mb(m.used)} · ${mb(m.free)} free${m.low ? ` · <u>memory is low</u>` : ""}` : i.ram ? ` · ${mb(i.ram)} memory` : ""}</small></div><button class="linkbtn" data-sl="pic">Picture</button><button class="linkbtn" data-sl="other">Disconnect</button>${T.crash ? `<p>Last time ${esc(T.crashText())}.</p>` : ""}` : "";
     if (l !== told) { told = l; line.innerHTML = l; }
