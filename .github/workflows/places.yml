@@ -1,0 +1,21 @@
+# Read-only on Azure DevOps: file names, line numbers and yes/no only, no source in the log.
+name: Memory spots
+on:
+  push:
+    branches: [claude/places-check]
+    paths: ["check/**", ".github/workflows/places.yml"]
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - env: { PAT: "${{ secrets.AZURE_DEVOPS_PAT }}" }
+        run: |
+          P=$(printf '%s' "$PAT" | tr -d '\r\n '); echo "::add-mask::$P"
+          git config --global url."https://pat:${P}@dev.azure.com/QartClub/".insteadOf "https://dev.azure.com/QartClub/"
+          mkdir work
+          git clone -q --depth 1 -b oldCode https://dev.azure.com/QartClub/QFAR/_git/NewQVenue work/app > /dev/null 2>&1
+          git clone -q --depth 1 -b dev-flutter https://dev.azure.com/QartClub/QFAR/_git/open_portal_qstream_for_qserve work/open_portal_qstream_for_qserve > /dev/null 2>&1
+          python3 check/places.py work/app
+          rm -rf work
