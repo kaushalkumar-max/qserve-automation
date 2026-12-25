@@ -154,6 +154,8 @@ export function idDriver(frame, old) {
 
   // ---------- login ----------
   const loginPage = (s) => s.inputs((n) => /password/i.test(n.label)).length > 0 && !!s.btn(/^log ?in$/i);
+  // logged out: the web build goes back to the login page, the app on a tablet to its first page with the QR code
+  const loggedOut = (s) => loginPage(s) || s.has(/^Scan QR Code here$/i);
   const HOME = /^(Quantity Summary|No Summary Data|Scan Multiple QR Code|Value Summary|Total Booking)/i;
   async function load() {
     for (let t = 0; ; t++) {                                          // a slow connection: the app is started again, up to 3 times
@@ -907,7 +909,7 @@ export function idDriver(frame, old) {
   async function logoutAfterSubmit() {
     if (!byId()) return old.logoutAfterSubmit();
     await until((s) => s.btn(/^Logout$/i), 1800000, "the Logout button");
-    await act((s) => s.btn(/^Logout$/i), (s) => loginPage(s), "Logout", { tries: 5, wait: 12000, appear: 60000 });
+    await act((s) => s.btn(/^Logout$/i), (s) => loggedOut(s), "Logout", { tries: 5, wait: 12000, appear: 60000 });
   }
 
   // ---------- different sizes, pieces and offer months ----------
