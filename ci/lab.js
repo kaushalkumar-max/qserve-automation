@@ -75,7 +75,7 @@
   };
 
   // ---------- the hands ----------
-  L.start = async (code) => { await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
+  L.start = async (code) => { if (!tab) K.E.wipe(); await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
   // the next retailer in the same app, as at a show: the first page after Logout, a code for the camera that opens the login page
   // (it carries no login: "0" and "0"), then his ID and password
   L.next = async (code) => {
@@ -131,7 +131,7 @@
     await L.do("open the biggest category of the cart", async () => { const l = (await d.cartBrands()).flatMap((b) => b.rows).sort((a, b) => b.options - a.options), x = l[0]; const [ms] = await L.ms(async () => { await d.openCategory(x); await d.soon((s) => d.listRows(s).length > 0, 60000); }); const s = read(); await L.pic("big-category"); return `${x.category} (${x.options}): ${secs(ms)}s · ${s.text(/^\d+[–-]\d+ of \d+$/)?.label || ""}`; }); await d.toTabs();
     if (reports) {
       await d.goTab(3); await d.rest(900); const names = []; const l = () => read().lists.find((x) => !x.grid && x.count > 2); for (let i = 0; i < (l()?.count || 0); i++) { if (!read().item(l().i, i).length) { q().showItem(l().i, i); await d.rest(300); } const b = read().item(l().i, i).find((n) => n.kind === "button" && /[A-Za-z]/.test(n.label)); if (b) names.push(b.label); } say("reports: " + names.join(", "));
-      for (const n of names) { stop(); await L.do(`report ${n}`, async () => { const E = L.diary(), a = performance.now(); await L.report(n); const ms = performance.now() - a, t = E.end(); const s = read(); await d.toTabs(); return `${secs(ms)}s (2.5s of it are waiting) · ${short(s.texts().slice(0, 14).join(" | "), 150)} · ${short(t, 200)}`; }); }
+      for (const n of names) { stop(); await L.do(`report ${n}`, async () => { const E = L.diary(), a = performance.now(); await L.report(n); const ms = performance.now() - a, t = E.end(); const s = read(); await d.toTabs(); return `${secs(ms)}s · ${short(s.texts().slice(0, 14).join(" | "), 150)} · ${short(t, 200)}`; }); }
     }
     if (books) { const pool = (await L.pool(code, { brands: /^mufti$/i, seed: 5 })).slice(0, books), r = L.dice(3), ts = []; for (const p of pool) { stop(); const t = await L.book(p, few(r, p.sizes), null, M).catch((e) => { found(short(e.message, 200)); return null; }); if (t) { ts.push(t); say(`booked ${p.option}: ${JSON.stringify(t)} = ${secs(sum(t))}s`); } } say(`BIG ${ts.length} more options in the app opened new: ${secs(ts.reduce((a, t) => a + sum(t), 0) / (ts.length || 1))}s each`); }
     const c2 = await d.cartTotals(); await d.toTabs(); if (c && books && (c2.options !== c.options + Object.keys(M).length || c2.qty !== c.qty + total(M))) found(`big cart: ${c.options} options, ${c.qty} pcs and ${Object.keys(M).length} more with ${total(M)} pcs are ${c2.options} options, ${c2.qty} pcs in the cart`);
