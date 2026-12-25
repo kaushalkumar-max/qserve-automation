@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   APP_BRANCH: oldCode                    # the branch the web build uses (8.10 with the Open Portal library)
-  APP_VERSION_SHOWN: '8.10.010+9810010'  # the app's version; the build number 9810010 marks the test app in Crashlytics
+  APP_VERSION_SHOWN: '8.10.010+810010'  # the numbers of the Play Store app: the portal lets only versions up to 810010 in
 jobs:
   app:
     runs-on: ubuntu-latest
