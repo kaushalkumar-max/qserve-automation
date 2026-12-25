@@ -8,23 +8,53 @@ const mb = (n) => (n >= 1024 ? `${(n / 1024).toFixed(1)} GB` : `${Math.round(n)}
 export function slatePanel(el, T, { busy, picture }) {
   el.innerHTML = `<div class="slate"><div class="sl-in"><div class="sl-pic"></div><div class="sl-msg"></div></div></div><div class="sl-line"></div>`;
   const inn = el.querySelector(".sl-in"), pic = el.querySelector(".sl-pic"), msg = el.querySelector(".sl-msg"), line = el.querySelector(".sl-line");
-  let shown = "", said = "", told = "", due = 0, change = false;
+  let shown = "", said = null, told = "", due = 0, change = false;
 
-  // a text in its place: the size that fits its box, in one or more lines
-  function text(n) {
+  // The screen as the app draws it: its blue header, white cards, blue buttons and the bar at the bottom. It is painted from what the
+  // app says is on the screen - no picture is taken, the tablet has nothing to do with it.
+  const svg = (d, w = 20) => `<svg width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+  const NAV = ['<path d="M4 11.5 12 4l8 7.5V20H4z"/><path d="M12 16v-3"/>', '<path d="M3 5.5 9 4l6 2 6-1.5V18l-6 1.5L9 17.5 3 19z"/><path d="M9 4v13.5M15 6v13.5"/>', '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M8.5 8.5h2v2h-2zM13.5 8.5h2v2h-2zM8.5 13.5h2v2h-2zM13.5 13.5h2v2h-2z"/>', '<rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h6"/>', '<path d="M3 4h2.2l2.3 11h10l2-8H6.3"/><circle cx="9" cy="19" r="1.3"/><circle cx="16.5" cy="19" r="1.3"/>'];
+  const SHIRT = svg('<path d="M8.5 4 4 6.5 5.5 11 8 10v10h8V10l2.500 1L20 6.500 15.500 4a3.500 3.500 0 0 1-7 0z"/>', 34);
+  const MAIN = /^(log ?in|save|submit|add to cart|book now|scan products|apply filters?|logout|confirm order|done|upload)$/i;
+  const inside = (a, b, m = 2) => a.x >= b.x - m && a.y >= b.y - m && a.x + a.w <= b.x + b.w + m && a.y + a.h <= b.y + b.h + m;
+  const box = (l) => { const x = Math.min(...l.map((n) => n.x)), y = Math.min(...l.map((n) => n.y)); return { x, y, w: Math.max(...l.map((n) => n.x + n.w)) - x, h: Math.max(...l.map((n) => n.y + n.h)) - y }; };
+  function text(n, cls) {
     const len = Math.max(1, n.label.length); let size = 12;
     for (let l = 1; l <= 6; l++) { size = n.h / (1.28 * l); if (len * size * 0.52 / l <= n.w * 1.12) break; }
     const one = n.h < 26, big = Math.max(one ? 10.5 : 9, Math.min(size, 28));   // small print stays readable, it may be a little wider than on the tablet
-    return `<span style="left:${n.x}px;top:${one ? n.y + n.h / 2 - big * 0.64 : n.y}px;${one ? "white-space:nowrap" : `width:${Math.max(n.w + 6, 10)}px;height:${n.h}px`};font-size:${big.toFixed(1)}px">${esc(n.label)}</span>`;
+    return `<span class="${cls}" style="left:${n.x}px;top:${one ? n.y + n.h / 2 - big * 0.64 : n.y}px;${one ? "white-space:nowrap" : `width:${Math.max(n.w + 6, 10)}px;height:${n.h}px`};font-size:${big.toFixed(1)}px">${esc(n.label)}</span>`;
   }
   function paint() {
     due = 0; const j = T.shape, on = T.state === "on" && j && !T.away && !change; pic.hidden = !on; if (!on) { shown = ""; return; }
     const k = inn.clientWidth / 412; inn.style.height = Math.round(T.H * k) + "px"; if (T.json === shown) return; shown = T.json;
-    const out = []; for (const n of j.nodes) {
-      if (!n.on || (n.w > 380 && n.h > T.H * 0.7 && n.kind !== "text")) continue; const at = `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
-      if (n.kind === "button") out.push(`<button data-n="${n.id}" style="${at}"${n.enabled ? "" : " disabled"}${n.label ? ` title="${esc(n.label.slice(0, 60))}"` : ""}>${!n.label && n.icon ? `<b>${ICON[n.icon] || "•"}</b>` : n.checked != null ? `<b>${n.checked ? "☑" : "☐"}</b>` : ""}</button>`);
-      else if (n.kind === "input") out.push(`<em style="left:${n.x - 5}px;top:${n.y - 5}px;width:${n.w + 10}px;height:${n.h + 10}px">${esc(/password/i.test(n.label) ? "•".repeat(Math.min(12, String(n.value || "").length)) : n.value || n.label)}</em>`);
-      else out.push(text(n));
+    const A = j.nodes.filter((n) => n.on && !(n.w > 380 && n.h > T.H * 0.7 && n.kind !== "text")), kind = j.route?.kind || "", out = [], at = (n) => `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
+    const B = A.filter((n) => n.kind === "button"), I = A.filter((n) => n.kind === "input"), over = /dialog|popup|sheet/.test(kind);
+    const nav = B.filter((n) => n.y > T.H - 90 && n.w > 40 && n.w < 120 && n.h < 90 && !/[a-z]{3}/i.test(n.label || "")).sort((a, b) => a.x - b.x), bar5 = !over && nav.length === 5;
+    const head = A.filter((n) => n.y < 48 && n.h < 44), hasBar = !over && head.some((n) => n.kind === "text") && head.some((n) => n.kind === "button"), hh = hasBar ? Math.max(40, Math.min(62, Math.max(...head.map((n) => n.y + n.h)) + 7)) : 0;
+    if (hasBar) out.push(`<i class="ap-bar" style="left:0;top:0;width:412px;height:${hh}px"></i>`);
+    if (bar5) out.push(`<i class="ap-nav" style="left:0;top:${Math.min(...nav.map((n) => n.y)) - 6}px;width:412px;height:90px"></i>`);
+    if (over && A.length) { const b = box(A), s = /sheet/.test(kind) ? { x: 0, y: Math.max(0, b.y - 22), w: 412, h: T.H - Math.max(0, b.y - 22) } : { x: Math.max(0, b.x - 18), y: Math.max(0, b.y - 18), w: Math.min(412, b.w + 36), h: b.h + 34 }; out.push(`<i class="ap-dim" style="left:0;top:0;width:412px;height:${T.H}px"></i><i class="ap-box${/sheet/.test(kind) ? " up" : ""}" style="${at(s)}"></i>`); }
+    const main = [], tiles = [];
+    for (const n of B) {
+      const lab = (n.label || "").trim(), onBar = hasBar && n.y + n.h / 2 < hh, i5 = bar5 ? nav.indexOf(n) : -1; let cls = "ap-b", body = "";
+      if (i5 >= 0) { cls = i5 === 2 ? "ap-scan" : "ap-i"; body = svg(NAV[i5], 21); }
+      else if (n.checked != null) { cls = "ap-i"; body = `<b>${n.checked ? "☑" : "☐"}</b>`; }
+      else if (n.w > 110 && n.h > 110 && /[a-z0-9]/i.test(lab)) { cls = "ap-tile"; tiles.push(n); const t = A.filter((x) => x.kind === "text" && inside(x, n)), y = t.length ? Math.min(...t.map((x) => x.y)) - n.y : n.h; body = y > 60 ? `<u style="height:${Math.round(y - 8)}px">${SHIRT}</u>` : ""; }
+      else if (MAIN.test(lab) && n.h < 70) { cls = onBar ? "ap-light" : "ap-main"; if (!onBar) main.push(n); }
+      else if (!lab && n.icon) { cls = onBar ? "ap-i w" : "ap-i"; body = `<b>${ICON[n.icon] || "•"}</b>`; }
+      else if (onBar) cls = "ap-i w";
+      else if (!lab) { cls = "ap-i"; body = n.w < 60 ? "<b>•</b>" : ""; }
+      else if (n.w > 250) cls = "ap-row";
+      else if (/dialog|popup/.test(kind) && n.h < 44) cls = "ap-i";
+      out.push(`<button class="${cls}" data-n="${n.id}" style="${at(n)}"${n.enabled ? "" : " disabled"}${lab ? ` title="${esc(lab.slice(0, 60))}"` : ""}>${body}</button>`);
+    }
+    for (const n of I) { const v = /password/i.test(n.label) ? "•".repeat(Math.min(12, String(n.value || "").length)) : n.value || ""; out.push(`<em${v ? "" : ' class="ph"'} style="left:${n.x - 5}px;top:${n.y - 5}px;width:${n.w + 10}px;height:${n.h + 10}px">${esc(v || n.label)}</em>`); }
+    const drawn = new Set();
+    for (const n of A) if (n.kind === "text") {
+      const mid = { x: n.x + n.w / 2, y: n.y + n.h / 2, w: 0, h: 0 }, key = `${n.label}|${Math.round(n.x / 4)}|${Math.round(n.y / 4)}`;
+      if (drawn.has(key) || I.some((x) => inside(mid, x, 6))) continue; drawn.add(key);          // what stands in a box is drawn by the box
+      const onBar = hasBar && mid.y < hh, light = B.some((b) => onBar && MAIN.test((b.label || "").trim()) && inside(mid, b));
+      out.push(text(n, light ? "in" : onBar || main.some((b) => inside(mid, b)) ? "w" : tiles.some((b) => inside(mid, b)) ? "t" : ""));
     }
     pic.style.transform = `scale(${k})`; pic.style.height = T.H + "px"; pic.innerHTML = out.join("");
   }
