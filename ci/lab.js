@@ -75,7 +75,11 @@
   };
 
   // ---------- the hands ----------
-  L.start = async (code) => { if (!tab) K.E.wipe(); await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
+  // when the app was started: its own save comes every 5 minutes from then on
+  L.watchStart = () => { if (!tab) return; const was = T.up; (async () => { for (let k = 0; k < 2400 && T.up === was; k++) await zz(50); L.up = Date.now(); })(); };
+  L.nextSave = (room = 0) => { const S5 = 300000; return L.up + Math.ceil((Date.now() - L.up + room) / S5) * S5; };
+  L.until = async (t) => { while (Date.now() < t) { stop(); await zz(Math.min(250, Math.max(20, t - Date.now()))); } };
+  L.start = async (code) => { if (!tab) K.E.wipe(); L.watchStart(); await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
   // the next retailer in the same app, as at a show: the first page after Logout, a code for the camera that opens the login page
   // (it carries no login: "0" and "0"), then his ID and password
   L.next = async (code) => {
@@ -99,7 +103,7 @@
     return `submitted (the app took ${r?.seconds ?? "?"}s, all of it ${secs(ms)}s${r?.notes?.length ? `, it said ${r.notes.join(" / ")}` : ""}), logged out ${out}s, portal ${bad ? "DIFFERENT" : "the same"}: ${Object.keys(M).length} options, ${total(M)} pcs`;
   };
   // closed as with a swipe (or an empty battery) and opened again. now = without waiting for anything
-  L.swipe = async (pause = 1500) => { await T.close(); await zz(pause); await T.open(); T.fell = null; await d.until((s) => s.nav().length === 5 || s.has(/^Scan QR Code here$/i) || s.has(/submitted\s+successfully/i) || d.loginPage(s), 90000, "the app after it was opened again"); await d.rest(2500); };
+  L.swipe = async (pause = 1500) => { await T.close(); await zz(pause); L.watchStart(); await T.open(); T.fell = null; await d.until((s) => s.nav().length === 5 || s.has(/^Scan QR Code here$/i) || s.has(/submitted\s+successfully/i) || d.loginPage(s), 90000, "the app after it was opened again"); await d.rest(2500); };
   L.kill = async () => { await T.restart({ login: false }); T.fell = null; await d.soon((s) => s.nav().length === 5 || s.has(/^Scan QR Code here$/i) || s.has(/submitted\s+successfully/i) || d.loginPage(s), 60000); await d.rest(3000); };
   // a report by its name; the list of the reports may still be scrolled down from the last one
   L.report = async (n) => { await d.toTabs(); await d.goTab(3); await d.rest(700); const l = read().lists.find((x) => !x.grid && x.count > 2); if (l && !read().item(l.i, 0).length) { q().showItem(l.i, 0); await d.rest(500); } return K.report(n); };
@@ -292,6 +296,29 @@
     const M = {}, r = L.dice(71), c = code || (await L.make("Long Break")), pool = await L.pool(c, { seed: 71 }); await L.do(`login of ${c}`, () => L.start(c)); for (const x of pool.splice(0, 5)) await L.do(`book ${x.option}`, () => L.book(x, few(r, x.sizes), null, M)); say(`now nothing for ${minutes} minutes`);
     for (let k = 0; k < minutes; k++) { stop(); await zz(60000); if (k % 10 === 9) say(`${k + 1} minutes: ${T.state}, ${L.mem()}`); } if (T.state !== "on") for (let k = 0; k < 300 && T.state !== "on"; k++) await zz(1000);
     for (const x of pool.splice(0, 5)) await L.do(`book ${x.option}`, () => L.book(x, few(r, x.sizes), null, M)); const b = await L.cart(M, true); if (b) found("after the break: " + b); return L.finish(c, M, "after the break: ");
+  };
+  // the app saves by itself every 5 minutes. What if a booked option is open at that moment, and is changed after it?
+  // how: "sheet" its booking sheet is open · "list" the cart's list is open, he taps the option after the save · "same" the sheet is
+  // open and he adds it again without a change · "bin" the cart's list is open, he deletes · "press" Add to cart in the moment of the save
+  L.saveOpen = async ({ ways = ["sheet", "list", "same", "press", "bin"], before = 14000, after = 14000 } = {}) => {
+    const code = await L.make("Save While Open"), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 83, sizes: 4 }), M = {}, out = [], tell = (t) => { out.push(t); say("SAVE " + t); };
+    await L.do(`login of ${code}`, () => L.start(code));
+    const look = async (c, note) => { const l = (await d.cartOptionQtys()).find((y) => y.code === c.option); await d.toTabs(); await L.scan(c); const x = K.shown(), s = K.sheet(); await L.pic(`save-${note}`); await d.toTabs(); return { qty: l ? l.qty : 0, x, total: s.total, boxes: s.boxes.length }; };
+    for (const how of ways) await L.do(`the app saves while: ${how}`, async () => {
+      if (L.nextSave(75000) !== L.nextSave()) await L.until(L.nextSave() + 6000);                    // the option has to be booked in the same five minutes
+      const at = L.nextSave(75000), c = pool.shift(), z = c.sizes, row = async () => { await d.goTab(4); for (const x of (await d.cartBrands()).flatMap((b) => b.rows).filter((y) => y.category === c.category && y.options > 0)) { await d.goTab(4); await d.openCategory(x); for (let k = 0; k < 30; k++) { if (d.listRows(read()).some((y) => y.code === c.option)) return true; const nx = read().icon("next"); if (!nx) break; await press(nx, 700); } } throw new Error("not in the cart's list"); };
+      await L.until(at - 70000); await L.book(c, { [z[0]]: 2, [z[1]]: 2 }, null, M); const m0 = Object.keys(M[c.option].months)[0], now = { sizes: { [z[0]]: 5, [z[1]]: 2 }, months: { [m0]: 1 } }; say(`${c.option}: ${words(M[c.option])}, the next save comes at ${clock(at)}`);
+      const add = async () => { q().press(K.sheet().adds[0].id); if (!(await d.soon((s) => box() || !d.sheetOf(s), 15000)) || box()) throw new Error(`Add to cart: ${box()?.text || "nothing happens"}`); };
+      await L.until(at - before);
+      if (how === "sheet" || how === "same") { await L.scan(c); say("the sheet is open: " + words(K.shown())); await L.until(at + after); say("after the save the sheet shows " + words(K.shown())); if (how === "sheet") await K.type({ [z[0]]: 5 }, true); const x = K.shown(); say(`Add to cart with ${words(x)}, total ${K.sheet().total}`); await add(); await d.toTabs(); M[c.option] = how === "sheet" ? now : M[c.option]; }
+      if (how === "list" || how === "bin") { await row(); await L.until(at + after); if (how === "bin") { const r = d.listRows(read()).find((y) => y.code === c.option); await press(r.bin, 1500); await d.toTabs(); delete M[c.option]; } else { const b = read().nodes.find((n) => n.kind === "button" && String(n.label).trim() === c.option); await press(b, 1500); if (!(await d.soon(() => K.sheet(), 12000))) throw new Error("no booking sheet after the tap in the list"); await d.sheetReady(c.option); say("tapped in the list, the sheet shows " + words(K.shown())); await K.type({ [z[0]]: 5 }, true); await add(); await d.toTabs(); M[c.option] = now; } }
+      if (how === "press") { await L.scan(c); await K.type({ [z[0]]: 5 }, true); await L.until(at + 250); await add(); await d.toTabs(); M[c.option] = now; }
+      await d.rest(1500); const want = M[c.option], w = pcs(want), a = await look(c, how), ok = (v) => (v.qty === w && (how === "bin" || same(v.x, want)) ? "right" : "WRONG");
+      tell(`${how}: ${c.option} should have ${w} pcs (${words(want)}). Cart: ${a.qty} pcs, the sheet shows ${words(a.x)}, its total ${a.total} -> ${ok(a)}`); if (ok(a) !== "right") found(`${c.option} was open (${how}) while the app saved by itself: he changed it to ${w} pcs, the cart has ${a.qty}, the sheet shows ${words(a.x)}`);
+      await L.until(L.nextSave() + 12000); const b = await look(c, how + "-later"), pt = await L.portal(code, M); tell(`${how}, after the next save: cart ${b.qty} pcs, sheet ${words(b.x)} -> ${ok(b)} · portal ${pt || "right"}`);
+      if (how !== "bin" && ok(b) !== "right") { await L.do("taken out of the cart again", async () => { await d.removeOption(c.option); await d.toTabs(); delete M[c.option]; }); }
+    });
+    await L.do("submit at the end", () => L.finish(code, M, "app saved while open: ")); return out.join(" || ").slice(0, 3600);
   };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
