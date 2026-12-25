@@ -12,8 +12,25 @@ const isCall = (p) => /\/api\//i.test(p);
 
 export function phoneEnv(frame) {
   if (frame.__qPhone) return frame.__qPhone;
+  if (frame.remote) return (frame.__qPhone = tabletPhone(frame));
   const P = phone(frame, false); frame.__qBoot = P.boot;
   return (frame.__qPhone = P);
+}
+
+// A real tablet as the phone of a test: it is closed and opened for real and keeps what a tablet keeps. Its internet, its clock and
+// the client's settings are what they are: tests that bend them are for the Real app (onTablet in show-steps.js says which are not)
+function tabletPhone(frame) {
+  const T = frame.remote, w = frame.contentWindow, calls = [], no = (t) => { throw new Error(`the ${t} of a tablet cannot be changed by a test - run this one on the Real app`); };
+  w.MutationObserver ||= class { observe() {} disconnect() {} }; w.document ||= { documentElement: null };
+  return {
+    frame, calls, given: {}, give: {}, rules: [], held: [], live: new Set(), offline: false, sync: true, clock: 0,
+    prefs: { set() {}, get(k) { const v = T.prefs?.[String(k).replace(/^flutter\./, "")]; return v == null ? undefined : JSON.stringify(v); } },
+    wipe() { calls.length = 0; }, autoSave() {}, boot() {}, kept: () => 1, internet(x) { if (x !== "on") no("internet"); }, cut() { no("internet"); },
+    close: () => T.close(),
+    // the app saves by itself right after it is opened: counted as one call that takes some seconds
+    async open() { await T.open(); calls.push({ path: "/api/Order/Save", at: Date.now(), ms: 9000, end: 200 }); },
+    release() { delete frame.__qPhone; },
+  };
 }
 
 // The internet switch beside the phone, for testing by hand: the phone stays as it is (its login, its cart), only its internet

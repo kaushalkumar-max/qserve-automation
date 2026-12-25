@@ -46,6 +46,14 @@ export const SHOWS = [
     `${ONE}, book 3 options`, `${OUT}. Portal: the 3 options`, "The next day he logs in again: his 3 options are in the cart", "Book 10 options more", OUT, "Portal: the Excel has all 13 options once, with their pieces", "Portal: Dump Downloads > Download Size Wise has them once too"),
   W(47, "again_changed", "Next day changed, deleted and added", "The next day he changes one option of his order, deletes another one, books 5 more and submits again.",
     `${ONE}, book 4 options`, `${OUT}. Portal: the 4 options`, "The next day he logs in again: his 4 options are in the cart", "Change one of them, delete one, book 5 options more", OUT, "Portal: the changed pieces, nothing of the deleted option, everything once"),
+  // ---------- the app's own save, every 5 minutes ----------
+  W(54, "save_sheet", "The app saves while a booked option is open", "The app saves by itself every 5 minutes. A shirt booked a moment ago is open again at that time, and then its pieces are changed. The new pieces must be in the cart and on the portal. Only a tablet or a phone shows this bug, the Real app in the browser does not have it.",
+    ONE, "Book a shirt: S 2, M 2", "Open the shirt again and leave it open until the app has saved by itself (up to 5 minutes)", "S becomes 5, Add to cart", "Cart: the shirt has 7 pcs", OUT, PORTAL),
+  W(55, "save_list", "The app saves while the list of the cart is open", "The app saves by itself every 5 minutes. The list of the cart is open at that time, and then an option that was booked a moment ago is deleted there. It must be gone from the cart and from the portal. Only a tablet or a phone shows this bug, the Real app in the browser does not have it.",
+    ONE, `Book a shirt: S 2, M 2, and trousers: ${LEGS}`, "Cart: open the list of the shirts and leave it open until the app has saved by itself (up to 5 minutes)", "Delete the shirt with its bin", "Cart: only the trousers are left", OUT, PORTAL),
 ];
+// what a tablet can play as it is: nothing in them needs another internet, other settings, another clock or a second phone
+const TABLET = new Set(["sync_drop", "sync_drop_last", "sync_own", "sync_between", "sync_leaves", "sync_cart", "sync_random", "prefill_search", "prefill_scan", "prefill_four", "prefill_switch", "scan_cats", "scan_mix", "scan_four", "save_sheet", "save_list"]);
+export const onTablet = (id) => TABLET.has(id);
 export const showOf = (id) => SHOWS.find((x) => x.id === id) || null;
 export const isPlay = (type) => type === "ts_play";

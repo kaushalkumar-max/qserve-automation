@@ -11,17 +11,6 @@
   const stop = () => { if (window.__labStop) throw new Error("asked to stop"); };
   window.__labStop = false; window.__pics = [];
 
-  // the tablet as the "phone" of the bug checks: closed and opened for real, everything else is the real thing and has no switch
-  if (tab && !frame.__qLab) {
-    frame.__qLab = true; const w = frame.contentWindow; w.MutationObserver ||= class { observe() {} disconnect() {} }; w.document ||= { documentElement: null };
-    const calls = [];
-    frame.__qPhone = {
-      prefs: { set() {}, get(k) { const v = T.prefs?.[String(k).replace(/^flutter\./, "")]; return v == null ? undefined : JSON.stringify(v); } }, give: {}, given: {}, calls, rules: [], live: new Set(), held: [], frame, offline: false,
-      wipe() {}, autoSave() {}, internet() {}, kept: () => 1, boot() {}, close: () => T.close(), cut() { throw new Error("a tablet has no internet switch"); },
-      // the app saves by itself right after it is opened: counted as one call that takes some seconds
-      open: async () => { await T.open(); calls.push({ path: "/api/Order/Save", at: Date.now(), ms: 9000, end: 200 }); },
-    };
-  }
   const portal = () => window.__qPortal || "debug", live = (code) => fetch(`/api/portal-live?retailer=${encodeURIComponent(code)}&portal=${portal()}`).then((r) => r.json());
   const C = B.bugCheck({ frame, d, live, say: () => {} }), K = (L.K = C.tools), read = () => d.read(), q = () => d.q();
   const press = async (n, ms = 900) => { q().press(n.id); await d.drawn(1); await d.rest(ms); };

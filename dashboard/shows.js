@@ -103,6 +103,13 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
   async function reopen(saves) {
     E.autoSave(!!saves); await E.close(); await wsleep(1000); await E.open(); await d.until((s) => s.nav().length === 5 && !box(), 90000, "the home page after the app was opened again"); listen(); await rest(2500);
   }
+  // the app's own save, 5 minutes after it was opened and every 5 minutes from then on. Nothing is closed or pressed: when the portal
+  // has what was booked, the app has saved
+  async function ownSave(code, what) {
+    const want = cartOf(code), t0 = Date.now(), at = () => Math.round((Date.now() - t0) / 1000); let l = null;
+    while (at() < 400) { l = await liveOf(code); if (l === want) { await wsleep(8000); return at(); } say(`${what}. The app saves by itself every 5 minutes, waited ${at()} s`); await wsleep(9000); }
+    throw oops(l == null ? "Live Orders does not answer" : `the app did not save by itself within 6 minutes: Live Orders has ${l} pcs, the cart ${want}`);
+  }
   const liveOf = async (c) => { const l = live ? await live(c).catch(() => null) : null; return l ? (l.listed ? l.quantity : 0) : null; };
   async function saved(codes) {
     let l = []; for (let k = 0; k < 5; k++) { if (k) await wsleep(3000); l = await Promise.all(codes.map(liveOf)); if (codes.every((c, i) => l[i] == null || l[i] === cartOf(c))) return `on the portal: ${codes.map(cartOf).join(" · ")} pcs`; }
@@ -260,6 +267,25 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       let c; await S(async () => { [c] = await login(1, "Next Day Change"); await first(c, 4); return `${c}: ${cartOf(c)} pcs`; }); await S(async () => { await submit(); return portal([c]); }); await S(() => nextDay(c));
       await S(async () => { const [a, b] = Object.keys(M[c]); await single(c, a, { put: { L: 5 }, keep: true }); await gone(c, b); await plus(c, 5); return `${a}: L 5 · ${b} deleted · cart ${plural(Object.keys(M[c]).length, "option")}, ${cartOf(c)} pcs`; }); await S(() => submit());
       await S(() => portal([c]));
+    },
+    async save_sheet(S) {
+      let c; const o = () => G.shirts[0]; await S(async () => { [c] = await login(1, "Save Open"); E.autoSave(true); return c; });
+      await S(async () => { await single(c, o(), { put: { S: 2, M: 2 } }); return `${o()}: ${cartOf(c)} pcs`; });
+      await S(async () => { await open(o()); const n = await ownSave(c, `${o()} is open`); if (!sheet()) throw oops("the booking sheet is not open any more"); return `open for ${n} s, the app has saved: the portal has ${cartOf(c)} pcs`; });
+      await S(async () => { await type({ S: 5 }, true); const x = shown(), t = await add(); if (t) throw oops(`Add to cart says "${short(t, 90)}"`); M[c][o()] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${words(x.sizes)}: ${pcs(x)} pcs`; });
+      await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app said nothing`); return `${n} pcs`; });
+      await S(() => submit()); await S(() => portal([c]));
+    },
+    async save_list(S) {
+      let c; const o = () => G.shirts[0], rowOf = (code) => d.listRows(read()).find((x) => x.code === code) || null; await S(async () => { [c] = await login(1, "Save List"); E.autoSave(true); return c; });
+      await S(async () => { await single(c, o(), { put: { S: 2, M: 2 } }); await single(c, G.legs[0], { put: LEGS }); return `${cartOf(c)} pcs`; });
+      await S(async () => {
+        await d.goTab(4); await rest(900); for (const x of (await d.cartBrands()).flatMap((b) => b.rows).filter((y) => y.options > 0)) { await d.goTab(4); await d.openCategory(x); if (await d.soon(() => rowOf(o()), 4000)) break; await d.toTabs(); }
+        if (!rowOf(o())) throw oops(`${o()} is not in the lists of the cart`); const n = await ownSave(c, "The list of the shirts is open"); return `open for ${n} s, the app has saved: the portal has ${cartOf(c)} pcs`;
+      });
+      await S(async () => { const r = rowOf(o()); if (!r?.bin) throw oops(`${o()} has no bin in the list (screen: ${read().brief()})`); await press(r.bin, 1800); if (box()) { const y = box().buttons.find((n) => /^(yes|ok|delete)$/i.test(n.label)); if (y) await press(y, 1500); } if (rowOf(o())) throw bug(`the bin of ${o()} does nothing`); delete M[c][o()]; await d.toTabs(); return `${o()} is gone from the list`; });
+      await S(async () => { const l = await d.cartOptionQtys(), x = l.find((y) => y.code === o()); await d.toTabs(); if (x) throw bug(`${o()} was deleted in the list, but it is back in the cart with ${x.qty} pcs`); return `${plural(l.length, "option")}, ${cartOf(c)} pcs`; });
+      await S(() => submit()); await S(() => portal([c]));
     },
   };
   const SCANS = { config: { Enable_Multiple_Product_Scanning: true } };
