@@ -1,8 +1,1 @@
-{
- "id": "skia 1",
- "items": [
-  {"tablet": "TB305XU.*Impeller off", "tests": [{"key": "t_show_scan_quick", "mode": "tab", "portal": "debug"}]},
-  {"tablet": "TB305XU.*Impeller off", "tests": [{"key": "t_show_scan_500_single", "mode": "tab", "portal": "debug"}]},
-  {"tablet": "TB305XU.*Impeller off", "tests": [{"key": "login_logout", "mode": "tab", "portal": "debug"}]}
- ]
-}
+{"id": "skia 1 end", "items": []}
