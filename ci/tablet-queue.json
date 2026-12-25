@@ -1,5 +1,11 @@
 {
- "id": "why empty 1",
+ "id": "web check 3",
  "web": true,
- "js": "(async () => { window.qSuite([{ key: \"t_show_submit_off\", mode: \"real\", portal: \"debug\" }]);\n const F = () => [...document.querySelectorAll(\"iframe\")].find((f) => /\\/app\\//.test(f.src)); let at = 0; const t0 = Date.now(), errs = [];\n let hooked = null;\n while (Date.now() - t0 < 170000) { await new Promise((r) => setTimeout(r, 400)); const w = F()?.contentWindow; if (w && hooked !== w && w.document?.readyState === \"complete\") { hooked = w; w.addEventListener(\"error\", (e) => errs.push([Math.round((Date.now() - t0) / 1000), String(e.message || e).slice(0, 200)])); const ce = w.console.error; w.console.error = function (...a) { errs.push([Math.round((Date.now() - t0) / 1000), a.map((x) => String(x && x.stack || x)).join(\" \").slice(0, 700)]); return ce.apply(this, a); }; const cl = w.console.log; w.console.log = function (...a) { errs.push([Math.round((Date.now() - t0) / 1000), \"log \" + a.map(String).join(\" \").slice(0, 300)]); return cl.apply(this, a); }; }\n  const h = window.__qhist || [], l = h[h.length - 1]; if (l && /^EMPTY/.test(l[1]) && h.length > 20) { if (!at) at = Date.now(); if (Date.now() - at > 6000) break; } else at = 0; }\n const w = F()?.contentWindow; let s = \"\"; try { s = w.qtestDart.scan2(); } catch (e) { s = \"E \" + e.message; }\n return JSON.stringify({ sec: Math.round((Date.now() - t0) / 1000), last: (window.__qhist || []).slice(-6), s: String(s).slice(0, 700), net: w?.__qnet, errs: errs.slice(-14) }); })()"
+ "tests": [
+  {
+   "key": "t_show_submit_off",
+   "mode": "real",
+   "portal": "debug"
+  }
+ ]
 }

@@ -537,6 +537,8 @@ export function idDriver(frame, old) {
       booked: marks.some((m) => /^Update/i.test(m.label)), min: min ? num(min.label) : 0, grade: g ? gv : null };
   }
   const sheetUp = (s) => { const x = sheetOf(s); return !!x && s.route.settled !== false && (x.boxes.length > 0 || x.grades.length > 0); };
+  // the grey page is closed with the phone's Back button, once: what is underneath is all right
+  async function closeGrey() { mark("grey page: BACK"); await q().back(); await drawn(2); await rest(900); await soon(shows, 8000); }
   // after a tile was pressed: the sheet opens by itself; when only the product's page shows, press its option
   async function sheetReady(code) {
     let spent = 0, dt = 0, page = 0, blank = 0, tried = 0;
@@ -544,7 +546,9 @@ export function idDriver(frame, old) {
       const s = read();
       if (sheetUp(s)) return true;
       const d = s.dialog(); if (d && !PROGRESS.test(d.text)) { const said = await dismiss(s); throw new StepFailed(`the app said: ${short(said, 120)}`); }
-      if (s.route.kind === "sheet" && s.route.settled && idle() && !s.nodes.some((n) => n.kind === "text")) { blank += dt; if (blank > 4000) return "blank"; } else blank = 0;
+      // a grey page instead of the booking sheet: the app hit an error while building it. There is no text on it, often nothing at all
+      const sheet = s.route.kind === "sheet", grey = sheet ? s.route.settled && !s.nodes.some((n) => n.kind === "text") : !blind && !s.all.length;
+      if (grey && idle() && net() === 0) { blank += dt; if (blank > (sheet ? 4000 : 6000)) { await closeGrey(); return "blank"; } } else blank = 0;
       if (optionPage(s) && idle()) {
         page += dt;
         if (page > 1800) {

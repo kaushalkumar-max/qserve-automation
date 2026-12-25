@@ -1,6 +1,7 @@
 // The remote control: the dashboard in a browser of the build machine, connected over the internet to a real tablet that has
 // QServe Test open (tabletport/). What to do comes from ci/tablet-queue.json of the branch: { id, tablet: "part of its model",
-// tests: [{ key, mode: "tab", portal }], js: "...", shot }. web: true = no tablet is needed (tests of the Real app or simulator), live: true = with the files of the live page. A new id is done once, always with the newest dashboard files of the
+// tests: [{ key, mode: "tab", portal }], js: "...", shot }. web: true = no tablet is needed (tests of the Real app or simulator), live: true = with the files of the live page,
+// after: ["..."] = scripts for the page after the tests, device/os = open a tablet at BrowserStack first. A new id is done once, always with the newest dashboard files of the
 // branch. What happens is written to the test log table (insert only); pictures go to the ci-azure branch, encrypted.
 import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { execSync } from "node:child_process";
 import { chromium } from "playwright-core";
@@ -107,6 +108,7 @@ async function play(q) {
     }
     const h = await page.evaluate(() => JSON.stringify((window.__qhist || []).slice(-40))).catch(() => ""); log("last steps: " + h.slice(0, 3000));
   }
+  for (const a of [].concat(q.after || [])) { try { const r = await page.evaluate(a); log("after: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("after, error: " + String(e.message || e).slice(0, 1500), "error"); } await devicePicture("device-after").catch(() => {}); }
   const l = await page.evaluate(() => window.qSuiteState?.results || []).catch(() => []);
   if (q.shot !== false && !q.device) await pictures(q.id, JSON.stringify(q).slice(0, 2000));
   log(`== ${q.id} done ==`); return { good: l.length > 0 && l.every((x) => /: passed/.test(x)), why: l.join(" | ").slice(0, 240) };
