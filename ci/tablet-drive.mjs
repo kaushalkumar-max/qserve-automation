@@ -108,12 +108,13 @@ async function play(q) {
   log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return { good: false, why: "the tablet did not connect" };
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
   if (q.tests?.length) {
-    await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "", photo = 0, photoAt = Date.now();
+    await page.evaluate((l) => { window.qSuite(l); }, q.tests); let seen = -1, now = "", mem = "", box = "", photo = 0, photoAt = Date.now();
     for (;;) {
       if (D.id && photo < 14 && Date.now() - photoAt > 25000) { photoAt = Date.now(); await devicePicture(`run-${String(++photo).padStart(2, "0")}`).catch(() => {}); }
-      await sleep(4000); const s = await page.evaluate(() => { const x = window.qSuiteState || {}, T = window.qTablet?.(); return { done: x.done, total: x.total, now: x.now, results: x.results, at: document.querySelector("#liveBottom .now")?.innerText || "", mem: T?.mem ? `${T.mem.used} MB (native ${T.mem.native}, java ${T.mem.java}, graphics ${T.mem.graphics}), free ${T.mem.free}, files ${T.mem.files}, threads ${T.mem.threads}` : "", st: T?.state, crash: T?.crash ? T.crashText() : "" }; });
+      await sleep(4000); const s = await page.evaluate(() => { const x = window.qSuiteState || {}, T = window.qTablet?.(); return { done: x.done, total: x.total, now: x.now, results: x.results, at: document.querySelector("#liveBottom .now")?.innerText || "", mem: T?.mem ? `${T.mem.used} MB (native ${T.mem.native}, java ${T.mem.java}, graphics ${T.mem.graphics}), free ${T.mem.free}, files ${T.mem.files}, threads ${T.mem.threads}` : "", st: T?.state, crash: T?.crash ? T.crashText() : "", box: document.querySelector("#crashBox")?.innerText || "" }; });
       if (s.done !== seen) { for (const r of (s.results || []).slice(Math.max(0, seen))) log("RESULT " + r); seen = s.done; }
       if (s.at !== now) { now = s.at; if (s.mem !== mem) mem = s.mem; log(`· ${now} [${s.st}; ${mem}${s.crash ? "; " + s.crash : ""}]`); }
+      if (s.box !== box) { box = s.box; if (box) log("CRASH " + box.replace(/\n+/g, " | ")); }
       if (s.now === "finished") break;
       if (Date.now() > END) { log("out of time"); break; }
     }

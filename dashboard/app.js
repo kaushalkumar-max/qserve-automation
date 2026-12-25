@@ -130,7 +130,7 @@ async function loadQr() {
 }
 async function loadRuns() {
   const { data } = await sb.from("test_runs")
-    .select("run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,updated_at,server_url,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id")
+    .select("run_id,batch_id,status,test_case_key,test_case_name,retailer_code,platform,device,created_at,updated_at,server_url,duration_seconds,passed,legacy,current_step_index,steps_total,message,order_id,notes")
     .order("created_at", { ascending: false }).limit(20);
   if (data) S.runs = data.map(settled);
 }
@@ -350,7 +350,7 @@ function renderRuns() {
       <div class="ic">${/^(simulator|tablet)$/.test(r.platform) ? ICON.phone : ICON.globe}</div>
       <div class="t"><b>${esc(name)}${r.legacy ? '<span class="tag">BrowserStack</span>' : ""}</b>
         <small>${where} · ${extra} · ${ago(r.created_at)}</small></div>
-      <span class="badge b-${esc(r.status)}">${esc(r.status)}</span>
+      ${crashesOf(r).length ? `<span class="badge b-failed">crashed ${crashesOf(r).length}×</span>` : ""}<span class="badge b-${esc(r.status)}">${esc(r.status)}</span>
     </div>`;
   }).join("") || `<div class="muted">No runs yet - press Run.</div>`;
 }
@@ -377,6 +377,7 @@ function ensureLiveShell() {
           <button data-portal="qa" class="${S.portal === "qa" ? "on" : ""}">QA</button>
         </div>
       </div>
+      <div class="crash" id="crashBox" role="status" hidden></div>
       <div class="phone" id="phoneSlot" data-act="phone">
         <i class="pbtn pb1"></i><i class="pbtn pb2"></i><i class="pbtn pb3"></i><i class="pbtn pb4"></i>
         <div class="sbar"><span class="sb-t" id="sbTime">9:41</span><span class="sb-i"><svg viewBox="0 0 18 12" width="17" height="11"><rect x="0" y="8" width="3" height="4" rx=".8"/><rect x="5" y="5.5" width="3" height="6.5" rx=".8"/><rect x="10" y="3" width="3" height="9" rx=".8"/><rect x="15" y="0" width="3" height="12" rx=".8"/></svg><svg viewBox="0 0 16 12" width="15" height="11"><path d="M8 2.2c2.3 0 4.4.9 6 2.4l1.2-1.3A10.4 10.4 0 0 0 8 .4 10.4 10.4 0 0 0 .8 3.3L2 4.6a8.6 8.6 0 0 1 6-2.4zm0 3.6c1.3 0 2.5.5 3.4 1.3l1.2-1.3A6.8 6.8 0 0 0 8 4a6.8 6.8 0 0 0-4.6 1.8l1.2 1.3A5 5 0 0 1 8 5.8zm0 3.6c.4 0 .8.2 1.1.4L8 11.1 6.9 9.8c.3-.2.7-.4 1.1-.4z"/><path class="no" d="M2 .8 14 11.2"/></svg><span class="batt"><i></i></span></span></div>
@@ -569,9 +570,21 @@ function liveLine(r) {
   return `${active(r) ? `<span class="spin"></span>` : `<i class="${r.passed ? "ok" : "bad"}"></i>`}<b>${STATE[r.status] || esc(r.status)}${at}</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
 }
 
+// Every time the app on the tablet has closed by itself during the test: after how many options, and why. Also in the title of the
+// browser tab, for whoever looks at another page meanwhile.
+const TITLE = document.title, crashesOf = (r) => (r?.notes || []).filter((n) => /^App crashed after /.test(n));
+function renderCrash(r) {
+  const el = $("#crashBox"); if (!el) return; const l = crashesOf(r), first = (x) => x[0].toUpperCase() + x.slice(1);
+  const html = l.length ? `<b>The app crashed ${l.length === 1 ? "once" : `${l.length} times`}</b><ol>${l.map((x) => { const m = x.match(/^App crashed after (.+?) at (\d\d:\d\d): (.+?)\.(.*)$/); return m ? `<li><b>After ${esc(m[1])}</b>: ${esc(m[3])}<small>${m[2]} ·${esc(m[4])}</small></li>` : `<li>${esc(first(x))}</li>`; }).join("")}</ol>` : "";
+  if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; el.hidden = !l.length; }
+  document.title = l.length && active(r) ? `⚠ Crashed ${l.length}× · ${TITLE}` : TITLE;
+  if (S.crashSeen?.id === r?.run_id && l.length > S.crashSeen.n) toast(l[l.length - 1].replace(/^(App crashed after .+?) at \d\d:\d\d: (.+?)\..*$/, "$1: $2"));
+  S.crashSeen = { id: r?.run_id, n: l.length };
+}
+
 function renderLive() {
   const el = ensureLiveShell(); if (!el) return;
-  const r = S.run;
+  const r = S.run; renderCrash(r);
   const mine = r && S.local.ids.has(r.run_id);
   const showSim = !r || mine || (S.phoneMode !== "sim" && !S.local.running);
   $("#simClip").style.visibility = showSim ? "visible" : "hidden";
@@ -614,7 +627,7 @@ function renderLive() {
 
 function renderResult(r) {
   const b = r.qty_before, a = r.qty_after;
-  const warn = (r.notes || []).map((n) => `<div class="warn">⚠ <span>${esc(n)}</span></div>`).join("");
+  const warn = (r.notes || []).filter((n) => !/^App crashed after /.test(n)).map((n) => `<div class="warn">⚠ <span>${esc(n)}</span></div>`).join("");
   const calls = (r.api_calls || []).map((c) => `<span class="call ${c.pending ? "wait" : c.error || c.status >= 400 ? "bad" : "ok"}" ${c.pending ? 'title="Still waiting for the server when the test ended"' : ""} ${c.fixed ? 'title="Sent as POST by the dashboard - the simulator page itself sends GET"' : ""}>${esc(c.method)} ${esc(c.path.replace("/api/", ""))} ${c.pending ? "no answer" : c.error ? "ERR" : c.status}${c.ms != null ? ` · ${c.ms >= 1000 ? (c.ms / 1000).toFixed(1) + "s" : c.ms + "ms"}` : ""}${/-\d+$/.test(c.result || "") ? ` · ${esc(c.result.match(/(\d+)$/)[1])}` : ""}${c.fixed ? " ✱" : ""}</span>`).join("");
   return `<div class="result">
     <div class="res-h"><span class="msg">${dur(r.duration_seconds)} · ${new Date(r.created_at).toLocaleString()} · retailer ${esc(r.retailer_code || "")}</span></div>
@@ -877,7 +890,8 @@ async function runOne(c, batch, q, appVersion) {
     fitSim();
     if (real) {
       if (!c.steps) throw new StepFailed("this built-in test runs on the simulator only - build it with steps to run it on the real app");
-      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload, frame: F });
+      await runReal(step, d, q.retailer_code, q.password, facts, c.steps, { portalLive, caseName: c.name, progress, upload, frame: F,
+        crashed: async (lines) => { facts.crashLines = lines; if (S.run?.run_id === id) { S.run.notes = [...lines, ...notes]; renderCrash(S.run); } await save({ notes: [...lines, ...notes] }); } });
     } else if (c.steps) await runCustom(step, d, q.retailer_code, q.password, facts, c.steps, {
       portalLive, caseName: c.name, progress,
       upload,
@@ -908,7 +922,7 @@ async function runOne(c, batch, q, appVersion) {
   await save({
     status: passed ? "passed" : "failed", passed, message, finished_at: new Date().toISOString(),
     duration_seconds: Math.round((Date.now() - t0) / 1000), order_id: facts.order_id || null, retailer_code: who.code,
-    qty_after: after, portal_after: portalAfter, api_calls: calls, notes, steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
+    qty_after: after, portal_after: portalAfter, api_calls: calls, notes: [...(facts.crashLines || []), ...notes], steps, steps_total: steps.length > (c.step_names || []).length ? steps.length : (c.step_names || []).length,
   });
   S.local.last = { status: passed ? "passed" : "failed", message, duration_seconds: Math.round((Date.now() - t0) / 1000), steps };
   // pass or fail, leave the app on the login screen for the next run (a failed run would leave it on the cart)
@@ -1199,9 +1213,14 @@ async function refreshRun(force = false) {
   }
 }
 
+// a test that plays on the tablet, started from another computer, is shown here as well while Tablet is chosen
+function followTablet() {
+  if (S.phoneMode !== "tab" || S.local.running) return; const r = S.runs.find((x) => x.platform === "tablet" && active(x));
+  if (r && S.tabSeen !== r.run_id) { S.tabSeen = r.run_id; S.selRunId = r.run_id; S.follow = true; renderRuns(); refreshRun(true); }
+}
 function startTimers() {
   stopTimers();
-  S.timers.push(setInterval(async () => { await loadRuns(); renderRuns(); }, 4000));
+  S.timers.push(setInterval(async () => { await loadRuns(); renderRuns(); followTablet(); }, 4000));
   S.timers.push(setInterval(() => { if (active(S.run)) refreshRun(); }, 1000));
 }
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }

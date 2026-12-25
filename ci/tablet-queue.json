@@ -1,1 +1,44 @@
-{ "id": "hold 1", "tablet": ".", "shot": false }
+{
+ "id": "k9 6",
+ "items": [
+  {
+   "tablet": ".",
+   "js": "(() => { let done = false; setInterval(() => { const T = window.qTablet && window.qTablet(), n = (window.qSuiteState || {}).now || \"\", m = (document.querySelector(\"#liveBottom .now\") || {}).innerText || \"\"; if (!done && T && /crash check/.test(n) && /\\b5 of 24 options/.test(m)) { done = true; T.cmd(\"crash\"); } }, 400); return \"watching\"; })()",
+   "tests": [
+    {
+     "name": "crash check: goes on after a crash",
+     "mode": "tab",
+     "portal": "debug",
+     "steps": [
+      {
+       "type": "create_retailer",
+       "rtype": "Booking",
+       "name": "Claude Scan",
+       "region": "North"
+      },
+      {
+       "type": "login"
+      },
+      {
+       "type": "scan_book",
+       "how": "Mixed",
+       "options": 24,
+       "sizes": 2,
+       "pcs": 1,
+       "sets": 1
+      },
+      {
+       "type": "check_cart"
+      },
+      {
+       "type": "confirm"
+      },
+      {
+       "type": "portal_check"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

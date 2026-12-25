@@ -1029,25 +1029,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   // ---- options booked by scanning their QR codes, as at a tradeshow: one by one, or with Scan Multiple QR Code ----
   // The options come from all brands in a mixed order that is the same in every run, so that a crash can be repeated.
   const tablet = env.frame?.remote || null, tags = steps.some((x) => x.type === "scan_book") ? tagScanner(env.frame) : null;
-  // The app on the tablet has gone in the middle of the scans. It is opened again by itself: why did it close, and what is left of the cart?
-  async function afterCrash(far, sum, at) {
-    facts.scanned = far; const m = tablet.fell?.mem || tablet.mem, used = m ? `, it used ${m.used} MB (${m.free} MB free, ${m.files || "?"} open files) at the last look` : "", first = at[0] ? `, at the start ${at[0][1]} MB` : "";
-    say(`the app has closed after ${far} scanned options. Waiting for it to open again`);
-    for (let k = 0; k < 180 && !(tablet.live() && tablet.fell); k++) await wsleep(1000);
-    const back = tablet.live() && tablet.fell; if (back) await wsleep(9000); const last = tablet.info?.exits?.[0], why = tablet.crashText() || (back ? `Android's reason: ${last && !last.ours ? last.why : "none"}` : ""); tablet.crashNew = false; let cart = "";
-    if (back) {
-      tablet.fell = null; say("looking what is left of the cart");
-      try {
-        await d.until((x) => x.nav().length === 5 || x.has(/^(Scan QR Code here|Welcome Back!)$/i), 60000, "a page of the app"); await d.rest(8000);
-        if (d.read().nav().length === 5) { const c = await d.cartTotals(); cart = `Opened again, he is still logged in and the cart has ${c.qty} of ${sum} pcs`; } else cart = "Opened again, he is logged out";
-      }
-      catch (x) { cart = `Opened again: ${String(x.message || x).slice(0, 120)}`; }
-    } else cart = "It did not open again by itself";
-    return `App bug: the app closed by itself after ${far} scanned options${used}${first}. ${why ? `${why[0].toUpperCase()}${why.slice(1)}. ` : ""}${cart}`;
-  }
+  // Scanning on a tablet, as long as a day: when the app closes by itself it opens again, nobody logs out, and the test goes on with the
+  // next option. Every crash is kept: after how many options, why, how much memory, and what is left of the cart (facts.crashes).
+  const crashTime = (x) => new Date(x).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" }), mb = (x) => `${Number(x).toLocaleString("en-US")} MB`;
+  const crashLine = (c) => `App crashed after ${c.n} options${c.since < c.n ? ` (${c.since} since it was opened again)` : ""} at ${crashTime(c.at)}: ${c.why}.${c.used ? ` The app used ${mb(c.used)}${c.first ? `, ${mb(c.first)} when it was opened` : ""}.` : ""} ${c.state}.`;
   async function scanIt(b) {
     if (!byId()) throw new StepFailed("scanning needs the current web build of the app, or a tablet");
-    const multi = /multi/i.test(b.how), sizesOf = (p) => (p.AvailableSizes || []).map((x) => String(x?.Size ?? x?.size ?? x)).filter(Boolean);
+    const multi = /multi/i.test(b.how), mixed = /^mix/i.test(b.how), sizesOf = (p) => (p.AvailableSizes || []).map((x) => String(x?.Size ?? x?.size ?? x)).filter(Boolean);
     const inCart = new Set(st.expected > 0 ? (await d.cartOptionQtys()).map((x) => x.code) : []), have = new Set(), codes = new Set(); let list = [];
     for (const p of await catalogueFor(who.code)) {
       const qr = String(p.QRCode || "").trim(); if (!p.Option || !qr || p.Deactivated || have.has(p.Option) || codes.has(qr) || inCart.has(p.Option) || sizesOf(p).length < b.sizes) continue;
@@ -1056,34 +1044,58 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     if (!list.length) throw new StepFailed(`no option of ${who.code} with a QR code is left to be scanned`);
     let seed = 20261225; const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
-    let far = 0; const at = [], look = (n) => { const m = tablet?.mem; if (m && (!at.length || n - at[at.length - 1][0] >= 50)) at.push([n, m.used, m.files || 0, m.threads || 0]); };
-    let sum = 0; const how = { sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, tell = (t, n, p) => { far = n || far; sum = p ?? sum; look(far); say(`${t}${tablet?.mem ? ` · the app uses ${tablet.mem.used} MB` : ""}`); };
-    const mem = st.walk; let got = 0, pcs = 0; const problems = [];
+    const how = { sizes: b.sizes, pcs: b.pcs, sets: st.op ? 1 : b.sets }, mem = st.walk, problems = [], crashes = (facts.crashes ||= []), at = []; mem.done ||= new Set();
+    let got = 0, pcs = 0, byOne = 0, byMany = 0, from = 0, first = tablet?.mem?.used || 0, stuck = 0;
+    const look = (n) => { const m = tablet?.mem; if (m && (!at.length || n - at[at.length - 1][0] >= 50)) at.push([n, m.used]); };
+    const tell = (n) => { look(n); say(`${n} of ${b.options} options scanned and booked${tablet?.mem ? ` · the app uses ${mb(tablet.mem.used)}` : ""}${crashes.length ? ` · crashed ${crashes.length}×` : ""}`); };
     const count = (n, p, l) => { got += n; pcs += p; st.expected += p; st.options += n; st.bookedPcs = (st.bookedPcs || 0) + p; st.bookedOpts = (st.bookedOpts || 0) + n; for (const c of l) (mem.counted ||= new Set()).add(c); };
-    try {
-      if (!multi) {
-        const r = await d.scanBook(list, b.options, how, tags, mem, tell); problems.push(...r.problems.map((x) => `${x.code}: ${x.skip}`)); count(r.out.length, r.out.reduce((a, x) => a + (x.odd ?? x.pcs), 0), r.out.map((x) => x.code));
-      } else {
-        // options with the same sizes go together, the largest kinds first
-        const by = new Map(); for (const c of list) { if (!by.has(c.sizes)) by.set(c.sizes, []); by.get(c.sizes).push(c); }
-        const kinds = [...by.values()].sort((a, z) => z.length - a.length); let bad = 0;
-        while (got < b.options && kinds.some((k) => k.length)) {
-          const k = kinds.find((x) => x.length >= Math.min(30, b.options - got)) || kinds.sort((a, z) => z.length - a.length)[0], group = k.splice(0, Math.min(30, b.options - got));
-          try {
-            const r = await d.scanGroup(group, how, tags, mem); problems.push(...r.no); if (r.no.length) { const no = new Set(r.no.map((x) => x.split(":")[0])); group.splice(0, group.length, ...group.filter((c) => !no.has(c.option))); }
-            if (!group.length) { if (++bad >= 3) break; continue; }
-            count(group.length, group.length * r.each, group.map((c) => c.option)); bad = 0; tell(`${got} of ${b.options} options scanned and booked`, got, pcs);
-          } catch (e) { problems.push(`${group.length} options (${group[0].option} ...): ${String(e.message || e).slice(0, 120)}`); if (/tablet does not answer|app is closed|closed by itself/.test(String(e.message)) || ++bad >= 3) throw e; await d.toTabs(); }
-        }
-      }
-    } catch (e) {
-      if (tablet && (tablet.fell || !tablet.live())) throw new StepFailed(await afterCrash(far, sum, at));
-      throw e;
+    const takeOnes = () => { const o = mem.out || []; problems.push(...(mem.bad || []).map((x) => `${x.code}: ${x.skip}`)); count(o.length, o.reduce((a, x) => a + (x.odd ?? x.pcs), 0), o.map((x) => x.code)); byOne += o.length; mem.out = []; mem.bad = []; };
+    const isGone = () => tablet && (tablet.fell || !tablet.live());
+    // the app has closed: wait until it is open again, read what is left, and be ready for the next option
+    async function goOn() {
+      const m = tablet.fell?.mem || tablet.mem || {}, c = { n: got, since: got - from, used: m.used, graphics: m.graphics, free: m.free, first, at: Date.now(), why: "", state: "" };
+      say(`the app has closed after ${got} options. Waiting for it to open again`);
+      for (let k = 0; k < 240 && !(tablet.live() && tablet.fell); k++) { if (tablet.live() && k > 3) { await d.toTabs(); return; } await wsleep(1000); }   // only the internet was away
+      const back = tablet.live() && tablet.fell; if (back) await wsleep(9000);
+      const e = tablet.lastExit(); c.why = tablet.crashWhy(); if (e && Math.abs(e.at - c.at) < 900000) c.at = e.at; tablet.crashNew = false; crashes.push(c);
+      if (!back) { c.state = "It did not open again by itself"; await env.crashed?.(crashes.map(crashLine)); throw new StepFailed(`App bug: ${crashLine(c)}`); }
+      tablet.fell = null; c.state = "Opened again"; await env.crashed?.(crashes.map(crashLine)); say("the app is open again, looking what is left of the cart");
+      await d.until((x) => x.nav().length === 5 || x.has(/^(Scan QR Code here|Welcome Back!)$/i), 90000, "a page of the app"); await d.rest(8000);
+      const out = d.read().nav().length !== 5; if (out) await d.login(who.code, who.pw);
+      const now = await d.cartTotals(), more = now.qty - st.expected, opts = now.options - st.options;
+      c.state = `Opened again, ${out ? "he was logged out" : "still logged in"}, ${more >= 0 ? `the cart is complete (${now.qty} pcs)` : `${-more} of ${st.expected} pcs are missing in the cart`}`;
+      if (more || opts) { got += opts; pcs += more; st.options = now.options; st.expected = now.qty; st.bookedPcs = (st.bookedPcs || 0) + more; st.bookedOpts = (st.bookedOpts || 0) + opts; }   // the option that was on its way
+      await env.crashed?.(crashes.map(crashLine)); stuck = c.since < 3 ? stuck + 1 : 0; from = got; first = tablet.mem?.used || 0; at.length = 0;
+      if (stuck >= 3) throw new StepFailed(`App bug: the app closes again at once - ${crashLine(c)}`);
     }
-    look(got + 50); const trend = at.length > 1 ? ` · memory of the app: ${at.map(([n, u]) => `${u} MB at ${Math.min(n, got)}`).filter((x, i, l) => i === 0 || i === l.length - 1 || i % Math.ceil(l.length / 6) === 0).join(", ")}${at[0][2] ? ` · open files ${at[0][2]} to ${at[at.length - 1][2]}, threads ${at[0][3]} to ${at[at.length - 1][3]}` : ""}` : "";
+    const small = b.options < 120, plan = multi ? [[true, 30]] : mixed ? [[false, small ? 8 : 50], [true, small ? 4 : 10]] : [[false, 1e9]];
+    for (let k = 0, left = plan[0][1], bad = 0; got < b.options;) {
+      const open = list.filter((c) => !mem.done.has(c.option)); if (!open.length) break;
+      const before = got, many = plan[k % plan.length][0], n = Math.min(left, b.options - got);
+      try {
+        if (!many) { await d.scanBook(open, n, how, tags, mem, (x) => tell(got + x)); takeOnes(); }
+        else {
+          // options with the same sizes go together, the largest kinds first
+          const by = new Map(); for (const c of open) { if (!by.has(c.sizes)) by.set(c.sizes, []); by.get(c.sizes).push(c); }
+          const kinds = [...by.values()].sort((a, z) => z.length - a.length), group = (kinds.find((x) => x.length >= n) || kinds[0]).slice(0, n), all = group.map((c) => c.option);
+          try {
+            const r = await d.scanGroup(group, how, tags, mem); problems.push(...r.no); const no = new Set(r.no.map((x) => x.split(":")[0])), ok = all.filter((x) => !no.has(x));
+            for (const x of all) mem.done.add(x); bad = ok.length ? 0 : bad + 1; if (ok.length) { count(ok.length, ok.length * r.each, ok); byMany += ok.length; tell(got); }
+          } catch (e) { if (isGone() || /tablet does not answer/.test(String(e.message))) throw e; for (const x of all) mem.done.add(x); problems.push(`${all.length} options (${all[0]} ...): ${String(e.message || e).slice(0, 120)}`); bad++; if (bad >= 3) throw e; await d.toTabs(); }
+          if (bad >= 3) break;
+        }
+        k++; left = plan[k % plan.length][1];
+      } catch (e) {
+        if (!many && mem.out) takeOnes();
+        if (!isGone()) throw e;
+        for (;;) { try { await goOn(); break; } catch (x) { if (x instanceof StepFailed && /^App bug/.test(x.message)) throw x; if (!isGone()) throw x; } }
+        left = Math.max(1, left - (got - before));
+      }
+    }
+    look(got + 50); const trend = at.length > 1 ? ` · memory of the app: ${at.map(([n, u]) => `${mb(u)} at ${Math.min(n, got)}`).filter((x, i, l) => i === 0 || i === l.length - 1 || i % Math.ceil(l.length / 6) === 0).join(", ")}` : "";
     if (!got) throw new StepFailed(`no option could be scanned and booked${problems.length ? `: ${problems.slice(-3).join(" | ")}` : ""}`);
-    const w = [...(got < b.options ? [`only ${got} of ${b.options} options could be scanned and booked`] : []), ...(problems.length ? [`${problems.length} passed over: ${problems.slice(0, 4).join("; ")}`] : [])];
-    return { booked: got, pcs, ...(w.length ? { warning: true } : {}), note: `${got} options scanned ${multi ? "with Scan Multiple QR Code" : "one by one"}, ${pcs} pcs${trend}${w.length ? ` · ⚠ ${w.join(" · ")}` : ""}` };
+    const w = [...(crashes.length ? [`the app crashed ${crashes.length} time${crashes.length > 1 ? "s" : ""} on the way`] : []), ...(got < b.options ? [`only ${got} of ${b.options} options could be scanned and booked`] : []), ...(problems.length ? [`${problems.length} passed over: ${problems.slice(0, 4).join("; ")}`] : [])];
+    return { booked: got, pcs, ...(w.length ? { warning: true } : {}), note: `${got} options scanned ${mixed ? `(${byOne} one by one, ${byMany} with Scan Multiple)` : multi ? "with Scan Multiple QR Code" : "one by one"}, ${pcs} pcs${trend}${w.length ? ` · ⚠ ${w.join(" · ")}` : ""}` };
   }
 
   // ---- QPS, Growth % and WSP: the app's own report screens against the server's schemes, targets and prices and the cart ----
@@ -1794,5 +1806,8 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     }
     if (TS) TS.after(b);
   }
+  // the work went on after every crash; that it crashed at all is what the test says in the end
+  const cr = facts.crashes || [];
+  if (cr.length) await step("The app stays open the whole time", async () => { throw new StepFailed(`App bug: the app crashed ${cr.length} time${cr.length > 1 ? "s" : ""}: ${cr.map((c, i) => `after ${c.n} options${i ? ` (${c.since} since it was opened again)` : ""}, ${c.why}`).join(" · ")}`); });
   } finally { if (tags) tags.off(); if (TS) { await TS.end(); if (TS.left?.length) facts.left_open = TS.left; } }
 }
