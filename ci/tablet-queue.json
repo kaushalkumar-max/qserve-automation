@@ -1,12 +1,6 @@
 {
- "id": "k9 3",
+ "id": "k9 4",
  "items": [
-  {
-   "tablet": ".",
-   "after": [
-    "(async () => { const T = window.qTablet(), zz = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};\n const wait = async (f, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return Math.round((Date.now() - t0) / 100) / 10; await zz(150); } return \"no, after \" + ms / 1000 + \" s\"; };\n const nodes = () => JSON.parse(T.json).nodes, names = () => nodes().filter((n) => (n.label || n.icon) && n.on).slice(0, 9).map((n) => (n.label || n.icon).slice(0, 40));\n const look = async () => { const n = T.series.length; await wait(() => T.series.length > n, 25000); return [T.mem.used, T.mem.graphics, T.mem.native, T.mem.free, T.mem.files]; };\n const btn = () => { const b = nodes().filter((n) => n.kind === \"button\" && n.on), t = nodes().find((n) => /^Scan QR Code here$/i.test(n.label)); return b.find((n) => /^Rescan QR Code$/i.test(n.label)) || (t && b.filter((n) => n.y >= t.y && n.w > 40 && n.w < 260 && !/gallery/i.test(n.label || \"\") && n.icon !== \"info\").sort((a, c) => Math.abs(a.x + a.w / 2 - 206) - Math.abs(c.x + c.w / 2 - 206))[0]); };\n await wait(() => T.live() && nodes().length > 3, 60000); await zz(3000); const rows = [[0, ...(await look())]]; let opened = 0, miss = 0;\n for (let i = 1; i <= 40 && miss < 4; i++) { const b = btn(); if (!b) { miss++; await zz(2000); continue; } T.show([], 700); T.frame.contentWindow.qtest.press(b.id); const up = await wait(() => T.away, 9000); if (typeof up !== \"number\") { miss++; continue; } miss = 0; opened++; await wait(() => !T.away && T.live(), 20000); await zz(900); if (i % 10 === 0) rows.push([opened, ...(await look())]); }\n out.rows = rows; out.opened = opened; out.screen = names(); out.fell = !!T.fell; return \"only the camera page, opened and closed [times, used, graphics, native, free, files]: \" + JSON.stringify(out); })()"
-   ]
-  },
   {
    "tablet": ".",
    "tests": [
