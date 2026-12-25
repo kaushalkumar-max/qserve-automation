@@ -56,7 +56,14 @@ void qtestWatch() {
 
 Future<void> _begin() async {
   try {
-    final Map<Object?, Object?> i = await _qNative.invokeMethod<Map<Object?, Object?>>('info') ?? <Object?, Object?>{};
+    Map<Object?, Object?> i = <Object?, Object?>{};
+    for (int k = 0; i.isEmpty && k < 400; k++) {
+      try {
+        i = await _qNative.invokeMethod<Map<Object?, Object?>>('info') ?? i;
+      } on MissingPluginException {
+        await Future<void>.delayed(const Duration(milliseconds: 150)); // Android's side is not there yet
+      }
+    }
     _qInfo = i.map((Object? k, Object? v) => MapEntry<String, Object?>('$k', v));
     _qFile = File('${_qInfo.remove('files')}/qtest.json');
     try {

@@ -74,16 +74,24 @@ for f in glob.glob(os.path.join(a, "app", "**", "google-services.json"), recursi
     json.dump(j, open(f, "w"))
 report.append(f"own app: {APP_ID} ({k} place(s) in Gradle, {n_gs} in the Firebase settings)")
 
-# 3. the page below the app, which opens it and opens it again
-kt = glob.glob(os.path.join(a, "app", "src", "main", "**", "MainActivity.kt"), recursive=True)
-if len(kt) == 1 and re.sub(r"\s", "", re.sub(r"(?m)^(package|import).*$", "", read(kt[0]))) == "classMainActivity:FlutterActivity()":
-    for name in ("MainActivity.kt", "GuardActivity.kt"):
-        open(os.path.join(os.path.dirname(kt[0]), name), "w").write(read(os.path.join(here, name)))
-    report.append("Android pages: MainActivity (the app's own is empty), GuardActivity")
-else:
-    bad.append("MainActivity")
+# 3. the page below the app, which opens it and opens it again. The app's own page is not touched
 mf = os.path.join(a, "app", "src", "main", "AndroidManifest.xml")
 s = read(mf)
+name = (re.search(r'<activity[^>]*?android:name="([^"]*MainActivity)"', s) or [None, ""])[1]
+space = (re.search(r'namespace\s*=?\s*"([^"]+)"', read(os.path.join(a, "app", "build.gradle"))) or [None, "com.qart.qserve"])[1]
+page_class = space + name if name.startswith(".") else name
+kt = glob.glob(os.path.join(a, "app", "src", "main", "**", "MainActivity.*"), recursive=True)
+if not name or len(kt) != 1:
+    bad.append("MainActivity")
+else:
+    own = read(kt[0])
+    report.append(f"the app's own Android page: untouched ({len(own.splitlines())} lines, {'FlutterFragmentActivity' if 'FlutterFragmentActivity' in own else 'FlutterActivity' if 'FlutterActivity' in own else 'another kind'})")
+to = os.path.join(a, "app", "src", "main", "kotlin", *space.split("."))
+os.makedirs(to, exist_ok=True)
+for n in ("GuardActivity.kt", "TestPart.kt"):
+    t = read(os.path.join(here, n)).replace("@APP_PAGE@", page_class)
+    open(os.path.join(to, n), "w").write(re.sub(r"(?m)^package .*$", "package " + space, t, count=1))
+report.append("added: GuardActivity.kt (the page below the app), TestPart.kt")
 START = re.compile(r"\n?[ \t]*<intent-filter>\s*<action android:name=\"android\.intent\.action\.MAIN\"\s*/>\s*<category android:name=\"android\.intent\.category\.LAUNCHER\"\s*/>\s*</intent-filter>")
 s, k = START.subn("", s, count=1)
 page = ('\n  <!-- QServe Test: the page below the app, in a process of its own -->\n'
@@ -91,7 +99,8 @@ page = ('\n  <!-- QServe Test: the page below the app, in a process of its own -
         '      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"\n'
         '      android:theme="@android:style/Theme.Black.NoTitleBar">\n'
         '    <intent-filter>\n      <action android:name="android.intent.action.MAIN"/>\n      <category android:name="android.intent.category.LAUNCHER"/>\n    </intent-filter>\n'
-        '  </activity>\n')
+        '  </activity>\n'
+        '  <provider android:name=".TestPart" android:authorities="${applicationId}.qtest" android:exported="false"/>\n')
 s = swap(s, "</application>", page + "  </application>", "manifest")
 open(mf, "w").write(s)
 if k != 1:

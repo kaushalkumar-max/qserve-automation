@@ -4,15 +4,18 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.Application
 import android.app.ApplicationExitInfo
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
-import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
@@ -20,41 +23,62 @@ import java.io.File
 import kotlin.math.abs
 
 /**
- * "QServe Test" (tabletport/): the app's own page of Android (an empty FlutterActivity), plus what the test part needs to know
- * from Android: memory, why the app ended the last time, close and open again, and the code the camera is going to see.
+ * "QServe Test" (tabletport/): what the test part needs to know from Android: memory, why the app ended the last time, close and
+ * open again, and the code the camera is going to see. The app's own page (MainActivity) is not touched: Android starts this part
+ * with the app, and it only listens to which pages of the app are open.
  */
-class MainActivity : FlutterActivity() {
+class TestPart : ContentProvider() {
+    override fun onCreate(): Boolean {
+        val app = context!!.applicationContext
+        (app as? Application)?.registerActivityLifecycleCallbacks(Pages(app))
+        return true
+    }
+    override fun query(u: Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+    override fun getType(u: Uri): String? = null
+    override fun insert(u: Uri, v: ContentValues?): Uri? = null
+    override fun delete(u: Uri, s: String?, a: Array<out String>?): Int = 0
+    override fun update(u: Uri, v: ContentValues?, s: String?, a: Array<out String>?): Int = 0
+}
+
+private class Pages(private val app: Context) : Application.ActivityLifecycleCallbacks {
     private val main = Handler(Looper.getMainLooper())
     private var line: MethodChannel? = null
-    private var codes = ArrayDeque<String>()
-    private var play = false      // a scan test is running: the scanner gets its codes from the test
-    private var look = 1000L      // the camera is open this long before it "sees" the code
+    private var engine: FlutterEngine? = null
+    private var page: Activity? = null      // the app's own page
     private var front: Activity? = null
+    private var codes = ArrayDeque<String>()
+    private var play = false                // a scan test is running: the scanner gets its codes from the test
+    private var look = 1000L                // the camera is open this long before it "sees" the code
 
-    // every page the app opens (also the scanner, which is a page of its own): the screen stays on during a test
-    private val pages = object : Application.ActivityLifecycleCallbacks {
-        override fun onActivityCreated(a: Activity, s: Bundle?) { a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
-        override fun onActivityResumed(a: Activity) { front = a; if (play && a.javaClass.name.endsWith(".BarcodeScannerActivity")) camera(a) }
-        override fun onActivityPaused(a: Activity) { if (front === a) front = null }
-        override fun onActivityStarted(a: Activity) {}
-        override fun onActivityStopped(a: Activity) {}
-        override fun onActivitySaveInstanceState(a: Activity, o: Bundle) {}
-        override fun onActivityDestroyed(a: Activity) {}
+    // the screen stays on during a test, also on the pages the app opens (the scanner is a page of its own)
+    override fun onActivityCreated(a: Activity, s: Bundle?) { a.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    override fun onActivityStarted(a: Activity) { connect(a) }
+    override fun onActivityResumed(a: Activity) {
+        front = a
+        connect(a)
+        if (play && a.javaClass.name.endsWith(".BarcodeScannerActivity")) camera(a)
     }
+    override fun onActivityPaused(a: Activity) { if (front === a) front = null }
+    override fun onActivityStopped(a: Activity) {}
+    override fun onActivitySaveInstanceState(a: Activity, o: Bundle) {}
+    override fun onActivityDestroyed(a: Activity) { if (page === a) { page = null; line = null; engine = null } }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        application.registerActivityLifecycleCallbacks(pages)
-        super.onCreate(savedInstanceState)
-    }
-
-    override fun onDestroy() {
-        application.unregisterActivityLifecycleCallbacks(pages)
-        super.onDestroy()
-    }
-
-    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
-        val c = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qtest")
+    /** The app's Flutter part, asked from its page. */
+    private fun connect(a: Activity) {
+        val e = try {
+            var c: Class<*>? = a.javaClass
+            var found: FlutterEngine? = null
+            while (c != null && found == null) {
+                val m = c.declaredMethods.firstOrNull { it.name == "getFlutterEngine" && it.parameterCount == 0 }
+                if (m != null) { m.isAccessible = true; found = m.invoke(a) as? FlutterEngine; break }
+                c = c.superclass
+            }
+            found
+        } catch (x: Exception) { null }
+        if (e == null || e === engine) return
+        engine = e
+        page = a
+        val c = MethodChannel(e.dartExecutor.binaryMessenger, "qtest")
         line = c
         c.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -71,10 +95,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "camera" -> { play = false; codes.clear(); result.success(null) }
                 "restart" -> {
-                    File(filesDir, "qtest-order.json").writeText(JSONObject(call.arguments as Map<*, *>).toString())
+                    File(app.filesDir, "qtest-order.json").writeText(JSONObject(call.arguments as Map<*, *>).toString())
                     result.success(null)
                     // back to the page below (GuardActivity): every page of the app above it is closed
-                    startActivity(Intent(this, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
+                    a.startActivity(Intent(a, GuardActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NO_ANIMATION))
                 }
                 else -> result.notImplemented()
             }
@@ -102,7 +126,7 @@ class MainActivity : FlutterActivity() {
                 val seen = res.getConstructor(String::class.java, ByteArray::class.java, points, kind).newInstance(code, null, null, kind.getField("QR_CODE").get(null))
                 a.javaClass.getMethod("handleResult", res).invoke(a, seen)
             } catch (e: Exception) {
-                File(filesDir, "qtest-scan.txt").writeText("$e")
+                File(app.filesDir, "qtest-scan.txt").writeText("$e")
                 a.setResult(Activity.RESULT_CANCELED)
                 a.finish()
             }
@@ -110,28 +134,28 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun info(): Map<String, Any?> {
-        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
-        val p = packageManager.getPackageInfo(packageName, 0)
-        val d = resources.displayMetrics
-        val bad = File(filesDir, "qtest-scan.txt")
+        val p = app.packageManager.getPackageInfo(app.packageName, 0)
+        val d = app.resources.displayMetrics
+        val bad = File(app.filesDir, "qtest-scan.txt")
         return mapOf(
-            "files" to filesDir.absolutePath,
-            "code" to Tablet.code(this),
+            "files" to app.filesDir.absolutePath,
+            "code" to Tablet.code(app),
             "model" to Tablet.model,
             "android" to Build.VERSION.RELEASE,
             "sdk" to Build.VERSION.SDK_INT,
             "ram" to mi.totalMem / 1048576,
             "screen" to "${d.widthPixels} x ${d.heightPixels} at ${d.densityDpi}",
             "app" to (p.versionName ?: ""),
-            "exits" to Tablet.exits(this).map { it.filterKeys { k -> k != "trace" } },
+            "exits" to Tablet.exits(app).map { it.filterKeys { k -> k != "trace" } },
             "scan" to (if (bad.exists()) bad.readText().take(200) else ""),
         )
     }
 
     private fun memory(): Map<String, Any?> {
-        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mi)
         val m = Debug.MemoryInfo()

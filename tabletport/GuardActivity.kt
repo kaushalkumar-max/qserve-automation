@@ -129,7 +129,7 @@ class GuardActivity : Activity() {
         opened = true
         working = false
         openedAt = System.currentTimeMillis()
-        val i = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+        val i = Intent().setClassName(packageName, "@APP_PAGE@").addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
         // the app's own login link (portal and retailer), instead of the QR code
         if (link.startsWith("qserve://")) i.setAction(Intent.ACTION_VIEW).data = Uri.parse(link) else i.action = Intent.ACTION_MAIN
         startActivity(i)

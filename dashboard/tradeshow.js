@@ -234,7 +234,6 @@ export function tradeshow(o) {
     async ts_otp(b) {
       must(); const d = D(), e = E(), t = await d.cartTotals({ expect: st.expected }), want = t.qty, out = []; if (!want) throw new StepFailed("the cart is empty - book something first");
       if (o.compare) await keepSent();
-      if (cur.frame.remote) await cur.frame.remote.freshPrefs();
       const pw = (() => { try { return String(JSON.parse(e.prefs.get("flutter.configOTP") || '""')); } catch { return ""; } })();
       const page = (s) => s.has(/^Confirm OTP$/), form = (s) => (page(s) && s.btn(/^Confirm To Save$/i) && s.inputs().length ? s : null);
       const open = async () => { await d.goTab(4); const n = await d.until((s) => s.btn(/^(SAVE|CONFIRM ORDER)$/i), 15000, "the cart's SAVE button"); d.q().press(n.id); await d.until((s) => page(s) || (padOpen(s) ? "sign" : null), 20000, "the OTP page"); if (padOpen(d.read())) throw new StepFailed('SAVE opened the signature page, not the OTP page - the step for the setting "Confirm order with OTP" has to come before the login'); };
