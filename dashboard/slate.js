@@ -78,7 +78,7 @@ export function slatePanel(el, T, { busy, picture }) {
   function draw() {
     const w = words(); if (w !== said) { said = w; msg.innerHTML = w; msg.hidden = !w; if (w && !T.away) inn.style.height = ""; }
     const i = T.info, m = T.mem, on = T.state === "on";
-    const l = on && i ? `<div><b>${esc(i.model || "Tablet")}</b><small>Android ${esc(i.android)}${m ? ` · app ${mb(m.used)} · ${mb(m.free)} free${m.low ? ` · <u>memory is low</u>` : ""}` : i.ram ? ` · ${mb(i.ram)} memory` : ""}</small></div><button class="linkbtn" data-sl="pic">Picture</button><button class="linkbtn" data-sl="other">Disconnect</button>${T.crash ? `<p>Last time ${esc(T.crashText())}.</p>` : ""}` : "";
+    const l = on && i ? `<div><b>${esc(i.model || "Tablet")}</b><small>Android ${esc(i.android)}${i.engine ? ` · ${esc(i.engine)}` : ""}${m ? ` · app ${mb(m.used)} · ${mb(m.free)} free${m.low ? ` · <u>memory is low</u>` : ""}` : i.ram ? ` · ${mb(i.ram)} memory` : ""}</small></div><button class="linkbtn" data-sl="pic">Picture</button><button class="linkbtn" data-sl="other">Disconnect</button>${T.crash ? `<p>Last time ${esc(T.crashText())}.</p>` : ""}` : "";
     if (l !== told) { told = l; line.innerHTML = l; }
     if (!due) due = setTimeout(paint, 180);
   }

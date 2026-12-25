@@ -187,6 +187,8 @@ private class Pages(private val app: Context) : Application.ActivityLifecycleCal
             "ram" to mi.totalMem / 1048576,
             "screen" to "${d.widthPixels} x ${d.heightPixels} at ${d.densityDpi}",
             "app" to (p.versionName ?: ""),
+            "engine" to Tablet.engine(app),
+            "drawn" to Tablet.drawn(),
             "exits" to Tablet.exits(app).map { it.filterKeys { k -> k != "trace" } },
             "scan" to (if (bad.exists()) bad.readText().take(200) else ""),
         )
@@ -248,10 +250,25 @@ object Tablet {
         return f.format(java.util.Date())
     }
 
+    /** "Impeller off" when this build has the line in its manifest that lets Flutter draw with Skia, else nothing. */
+    fun engine(c: Context): String = try {
+        val m = c.packageManager.getApplicationInfo(c.packageName, android.content.pm.PackageManager.GET_META_DATA).metaData
+        val key = "io.flutter.embedding.android.EnableImpeller"
+        if (m != null && m.containsKey(key) && !m.getBoolean(key, true)) "Impeller off" else ""
+    } catch (e: Exception) { "" }
+
+    /** What Flutter itself wrote at its start about how it draws. It writes nothing when it draws with Skia. */
+    fun drawn(): String = try {
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-s", "flutter:I"))
+        val l = p.inputStream.bufferedReader().readLines().lastOrNull { it.contains("rendering backend") } ?: ""
+        p.destroy()
+        l.substringAfter("] ", "").take(90)
+    } catch (e: Exception) { "" }
+
     /** The dashboard finds the tablet in this list. */
     fun tell(c: Context, state: String, seq: Long): Boolean {
         val j = JSONObject().put("code", code(c)).put("model", model).put("android", Build.VERSION.RELEASE)
-            .put("app", c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "").put("state", state).put("seq", seq).put("seen", now())
+            .put("app", listOf(c.packageManager.getPackageInfo(c.packageName, 0).versionName ?: "", engine(c)).filter { it != "" }.joinToString(" · ")).put("state", state).put("seq", seq).put("seen", now())
         for (k in 0 until 4) { if (call("tablets?on_conflict=code", "POST", j.toString(), true) != null) return true; Thread.sleep(1500) }
         return false
     }

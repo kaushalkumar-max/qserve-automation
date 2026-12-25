@@ -77,7 +77,7 @@ async function tabletFor(want) {
   const re = new RegExp(want || ".", "i"); let said = "";
   while (Date.now() < END) {
     const r = await fetch(`${SB}/rest/v1/tablets?select=code,model,android,app,state,seq,seen&order=seen.desc&limit=10`, { headers: { apikey: KEY } }).then((x) => x.json()).catch(() => []);
-    const t = (Array.isArray(r) ? r : []).find((x) => re.test(x.model) && Date.now() - new Date(x.seen) < 12 * 3600000 && (!D.id || new Date(x.seen) > D.at - 90000)); if (t) return t;
+    const t = (Array.isArray(r) ? r : []).find((x) => re.test(`${x.model} ${x.app}`) && Date.now() - new Date(x.seen) < 12 * 3600000 && (!D.id || new Date(x.seen) > D.at - 90000)); if (t) return t;
     if (D.id && Date.now() - D.at > 180000) { log("the app did not report in from the device within 3 minutes", "error"); return null; }
     const now = `waiting for a tablet (${want || "any"})`; if (said !== now) log((said = now)); await sleep(3000);
   }

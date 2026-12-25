@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   APP_BRANCH: oldCode                    # the branch the web build uses (8.10 with the Open Portal library)
+  IMPELLER: 'off'                        # off = Flutter draws with Skia (one line in the manifest), on = as in the Play Store app
   APP_VERSION_SHOWN: '8.10.010+810010'  # the numbers of the Play Store app: the portal lets only versions up to 810010 in
 jobs:
   app:
@@ -106,7 +107,9 @@ jobs:
           rm -f t.apk t2.apk out/*.idsig
           "$B/apksigner" verify out/QServe-Test.apk && echo "QServe-Test.apk $(du -m out/QServe-Test.apk | cut -f1) MB"
           "$B/aapt" dump badging out/QServe-Test.apk 2>/dev/null | grep -E "^package|launchable-activity|native-code|application-label:" | cut -c1-200
+          "$B/aapt" dump xmltree out/QServe-Test.apk AndroidManifest.xml 2>/dev/null | grep -A1 "EnableImpeller" | sed 's/^ */manifest: /' | cut -c1-160
           cp tabletport/page.html out/index.html
+          if [ "$IMPELLER" = off ]; then sed -i 's#Your normal QServe app stays as it is\.#Your normal QServe app stays as it is. In this version Impeller is off (Skia).#' out/index.html; fi
           echo '{"headers":[{"source":"/(.*)\\.apk","headers":[{"key":"Content-Type","value":"application/vnd.android.package-archive"},{"key":"Content-Disposition","value":"attachment"}]}]}' > out/vercel.json
       - name: Protected page with the app (a preview on Vercel, never public)
         id: page

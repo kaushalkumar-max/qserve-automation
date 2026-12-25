@@ -102,6 +102,12 @@ page = ('\n  <!-- QServe Test: the page below the app, in a process and a task o
         '    <intent-filter>\n      <action android:name="android.intent.action.MAIN"/>\n      <category android:name="android.intent.category.LAUNCHER"/>\n    </intent-filter>\n'
         '  </activity>\n'
         '  <provider android:name=".TestPart" android:authorities="${applicationId}.qtest" android:exported="false"/>\n')
+# 3b. IMPELLER=off: the one line that lets Flutter draw with Skia, to see whether the memory stays then. Nothing else is different
+if os.environ.get("IMPELLER") == "off":
+    if "EnableImpeller" in s:
+        bad.append("EnableImpeller is in the manifest already")
+    page += '  <meta-data android:name="io.flutter.embedding.android.EnableImpeller" android:value="false"/>\n'
+    report.append("Impeller: off (one line in the manifest)")
 s = swap(s, "</application>", page + "  </application>", "manifest")
 open(mf, "w").write(s)
 if k != 1:

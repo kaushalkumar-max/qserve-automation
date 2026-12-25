@@ -346,7 +346,7 @@ function renderRuns() {
   const f = $("#filters span"); if (f) f.textContent = tab ? "every run on the tablet, kept for 60 days" : "last 2 runs";
   $("#runs").innerHTML = list.map((r) => {
     const name = r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
-    const where = r.legacy ? esc(r.device || "BrowserStack") : [{ simulator: "Simulator", tablet: "Tablet" }[r.platform] || "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
+    const where = r.legacy ? esc(r.device || "BrowserStack") : [{ simulator: "Simulator", tablet: /Impeller off/.test(r.device || "") ? "Tablet, Impeller off" : "Tablet" }[r.platform] || "Real app", /\bqa\./.test(r.server_url || "") ? "QA" : "Debug", esc(r.retailer_code || "")].filter(Boolean).join(" · ");
     const extra = active(r) ? `step ${(r.current_step_index ?? 0) + 1}`
       : `${dur(r.duration_seconds)}${r.order_id ? ` · order #${esc(r.order_id)}` : ""}`;
     return `<div class="run ${r.run_id === S.selRunId ? "sel" : ""}" data-run="${r.run_id}">
@@ -826,7 +826,7 @@ async function runOne(c, batch, q, appVersion) {
     steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: portalUrl(),
     qr_id: null, build_id: null, build_name: null,
     platform: { real: "real app", tab: "tablet" }[S.phoneMode] || "simulator", status: "running", started_at: new Date().toISOString(),
-    runner_id: "browser", device: S.phoneMode === "tab" ? `${S.tab.info?.model || "tablet"}, Android ${S.tab.info?.android || "?"}` : /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
+    runner_id: "browser", device: S.phoneMode === "tab" ? `${S.tab.info?.model || "tablet"}, Android ${S.tab.info?.android || "?"}${S.tab.info?.engine ? `, ${S.tab.info.engine}` : ""}` : /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
     message: "Checking the server and portal before the test…",
   }).select("run_id").single();
   if (error) throw new Error("couldn't start the run: " + error.message);
@@ -908,7 +908,7 @@ async function runOne(c, batch, q, appVersion) {
   if (tab) {
     if (!passed && (tab.fell || !tab.live())) { progress("The app on the tablet has closed or lost its internet. Waiting for it to open again"); for (let k = 0; k < 150 && !tab.live(); k++) await wsleep(1000); await wsleep(1500); }
     if (tab.crashNew) { tab.crashNew = false; const m = `The app closed by itself: ${tab.crashText()}`; notes.push(m); if (!passed) { message += ` - ${m}`; const b = steps.find((x) => x.status === "fail"); if (b) b.error = `App bug: ${m}. ${b.error || ""}`.slice(0, 400); } }
-    notes.push(`Tablet: ${tab.info?.model || "?"}, Android ${tab.info?.android || "?"}${tab.top ? `, the app used up to ${tab.top} MB` : ""}`);
+    notes.push(`Tablet: ${tab.info?.model || "?"}, Android ${tab.info?.android || "?"}${tab.info?.engine ? `, ${tab.info.engine} (drawn with ${tab.info.drawn || "Skia"})` : ""}${tab.top ? `, the app used up to ${tab.top} MB` : ""}`);
   }
   // a test that created or switched retailer shows the proof for that retailer
   const who = facts.retailer_code ? { code: facts.retailer_code, pw: facts.retailer_password } : { code: q.retailer_code, pw: q.password };
