@@ -350,7 +350,7 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .sl-pic button b { font: 700 18px/1 Nunito, var(--sans); }
 .sl-pic .ap-b { border: 1px solid #d5dae1; border-radius: 8px; background: #fff; box-shadow: 0 1px 2px rgba(67,89,114,.1); }
 .sl-pic .ap-main { border-radius: 7px; background: #435972; } .sl-pic .ap-light { border-radius: 5px; background: #fff; }
-.sl-pic .ap-i.w { color: #fff; } .sl-pic .ap-scan { color: #fff; background: radial-gradient(circle at center, #435972 0 23px, transparent 23.5px); }
+.sl-pic .ap-i.w { color: #fff; } .sl-pic .ap-scan { color: #fff; background: #435972; border-radius: 50%; box-shadow: 0 0 0 4px #435972; }
 .sl-pic .ap-row { border-bottom: 1px solid #e8ebef; }
 .sl-pic .ap-tile { display: grid; align-content: start; justify-items: stretch; border-radius: 9px; background: #fff; box-shadow: 0 1px 5px rgba(67,89,114,.24); }
 .ap-tile u { display: grid; width: 100%; place-items: center; background: #f3f5f8; color: #b9c3cf; text-decoration: none; }

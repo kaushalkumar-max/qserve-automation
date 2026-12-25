@@ -30,7 +30,7 @@ export function slatePanel(el, T, { busy, picture }) {
     const A = j.nodes.filter((n) => n.on && !(n.w > 380 && n.h > T.H * 0.7 && n.kind !== "text")), kind = j.route?.kind || "", out = [], at = (n) => `left:${n.x}px;top:${n.y}px;width:${n.w}px;height:${n.h}px`;
     const B = A.filter((n) => n.kind === "button"), I = A.filter((n) => n.kind === "input"), over = /dialog|popup|sheet/.test(kind);
     // the bar at the bottom: five buttons on one line; on the cart page the table goes on behind it
-    const low5 = B.filter((n) => n.y > T.H - 90 && n.w > 30 && n.w < 120 && n.h < 90 && !/[a-z]{3}/i.test(n.label || "")), five = low5.map((n) => low5.filter((m) => Math.abs(m.y - n.y) < 5 && Math.abs(m.h - n.h) < 5)).find((l) => l.length === 5);
+    const low5 = B.filter((n) => n.y > T.H - 90 && n.w > 18 && n.w < 120 && n.h > 18 && n.h < 90 && !/[a-z]{3}/i.test(n.label || "")), five = low5.map((n) => low5.filter((m) => Math.abs(m.y + m.h / 2 - n.y - n.h / 2) < 6 && Math.abs(m.h - n.h) < 12)).find((l) => l.length === 5 && Math.max(...l.map((m) => m.x)) - Math.min(...l.map((m) => m.x)) > 260);
     const nav = (five || []).sort((a, b) => a.x - b.x), bar5 = !over && nav.length === 5, navTop = bar5 ? Math.min(...nav.map((n) => n.y)) - 6 : 1e4, behind = (n) => bar5 && !nav.includes(n) && n.y + n.h / 2 > navTop;
     const head = A.filter((n) => n.y < 48 && n.h < 44), hasBar = !over && head.some((n) => n.kind === "text") && head.some((n) => n.kind === "button"), hh = hasBar ? Math.max(40, Math.min(62, Math.max(...head.map((n) => n.y + n.h)) + 7)) : 0;
     if (hasBar) out.push(`<i class="ap-bar" style="left:0;top:0;width:412px;height:${hh}px"></i>`);
