@@ -1134,7 +1134,8 @@ export function idDriver(frame, old) {
     }
     const names = [...new Set(heads.map((h) => h.brand))];
     let brand = brandMatch(names, brandWord);
-    if (!brand && /^collection$/i.test(brandWord)) brand = names.filter((x) => !/^(mens?|womens?)\b/i.test(x)).map((x) => [x, heads.filter((h) => h.brand === x).length]).sort((a, b) => b[1] - a[1])[0]?.[0];
+    // "Collection" = the brand with the most categories; the small brands of the bug checks only when there is nothing else
+    if (!brand && /^collection$/i.test(brandWord)) { const l = names.filter((x) => !/^(mens?|womens?)\b/i.test(x)), real = l.filter((x) => !/^(hunt|pack) test$/i.test(x)); brand = (real.length ? real : l).map((x) => [x, heads.filter((h) => h.brand === x).length]).sort((a, b) => b[1] - a[1])[0]?.[0]; }
     if (!brand) throw new StepFailed(`no ${brandWord} categories on the page (brands: ${names.join(", ")})`);
     const mine = heads.filter((h) => h.brand === brand), done = {};
     for (const [ci, h] of mine.slice(0, count).entries()) {
