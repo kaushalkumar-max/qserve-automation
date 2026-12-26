@@ -55,8 +55,10 @@ export function tabletLink(onChange = () => {}) {
   }
   // one clock for everything: signs of life, commands that got no answer, a tablet that is gone
   (async () => {
-    for (let k = 1; ; k++) {
+    for (let k = 1, unseen = 0; ; k++) {
       await wsleep(1000); if (!want) continue;
+      // nobody looks at this page and no test runs: the tablet need not send its screen. It is dialled again when somebody comes back
+      if (document.hidden && !window.__qTesting && !pending.length && !awaited) { unseen ||= Date.now(); if (Date.now() - unseen > 60000) { if (ws) { const w = ws; ws = null; joined = false; w.close(); setState("looking"); } continue; } } else unseen = 0;
       try {
         if (!ws) dial(); else if (joined && k % 20 === 0) ws.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: String(++ref) }));
         if (joined && (k % 25 === 0 || (T.state !== "on" && k % 5 === 0))) send({ hi: 1 });

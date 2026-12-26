@@ -29,8 +29,10 @@ http.createServer(async (req, res) => {
 
 const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--disable-background-timer-throttling"] });
 const ctx = await browser.newContext({ viewport: { width: 1600, height: 940 } }), page = await ctx.newPage();
-page.on("pageerror", (e) => log("page error: " + (e.stack || e.message).slice(0, 500), "error"));
-page.on("console", (m) => { if (/^LAB /.test(m.text())) return log(m.text().slice(4)); if (m.type() === "error" && !/Failed to load resource|favicon/.test(m.text())) log("console: " + m.text().slice(0, 400), "error"); });
+// the same error again and again is written down three times only (the log is a table of a small free database)
+const told = new Map(), once = (kind, t) => { const k = kind + String(t).replace(/\d+/g, "#").slice(0, 140), n = (told.get(k) || 0) + 1; told.set(k, n); if (n <= 3) log(`${kind}: ${t}${n === 3 ? " (seen again: not written down any more)" : ""}`, "error"); };
+page.on("pageerror", (e) => once("page error", (e.stack || e.message).slice(0, 500)));
+page.on("console", (m) => { if (/^LAB /.test(m.text())) return log(m.text().slice(4)); if (m.type() === "error" && !/Failed to load resource|favicon|blocked by CORS policy/.test(m.text())) once("console", m.text().slice(0, 400)); });
 page.on("dialog", (d) => d.accept().catch(() => {}));
 // for ci/lab.js: a picture of the Real app's screen, and a bigger window for a tablet's screen
 await page.exposeFunction("qShoot", async (name) => { try { fs.mkdirSync("shots", { recursive: true }); const f = await page.$("#simFrame"); await f.screenshot({ path: `shots/web-${String(++shot).padStart(2, "0")}-${String(name).replace(/[^\w-]+/g, "_").slice(0, 60)}.png`, timeout: 15000 }); return true; } catch (e) { log("picture: " + String(e.message || e).slice(0, 200)); return false; } });

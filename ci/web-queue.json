@@ -1,1 +1,18 @@
-{"id": "web 31", "web": true, "js": "(async () => { document.querySelector('#phoneMode [data-mode=\"real\"]').click(); await new Promise((r) => setTimeout(r, 9000)); return 'Real app chosen'; })()", "lab": "L.shows('sync_leaves')", "shot": true}
+{
+ "id": "db 1",
+ "web": true,
+ "live": false,
+ "tests": [
+  {
+   "key": "login_logout",
+   "mode": "sim",
+   "portal": "debug"
+  },
+  {
+   "key": "size_edit",
+   "mode": "real",
+   "portal": "debug"
+  }
+ ],
+ "shot": true
+}
