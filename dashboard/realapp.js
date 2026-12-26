@@ -2,7 +2,7 @@
 // The web build exposes Flutter's accessibility layer (flt-semantics): labels to read, tappable areas to tap,
 // and real inputs. Taps use the smallest tappable area under a label; typing goes into Flutter's own editing box.
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
-import { StepFailed, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveSchemes, qpsWork, qpsProblem, qpsLine, qpsPlan, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
+import { StepFailed, serverTargets, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveSchemes, qpsWork, qpsProblem, qpsLine, qpsPlan, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
 
 import { wsleep } from "./wtimer.js";
 import { tradeshow } from "./tradeshow.js";
@@ -1160,7 +1160,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     return { ...(warn.length ? { warning: true } : {}), note: notes.join(" · ") + (warn.length ? " · ⚠ " + warn.join(" · ") : "") };
   }
   async function growthCheck(b) {
-    const c = await cartNow(), brand = brandIn(c.products, b.brand), cat = String(b.category || "").trim(), byBrand = d.loginInfo?.()?.targetAt === "Brand";
+    const c = await cartNow(), brand = brandIn(c.products, b.brand), cat = String(b.category || "").trim(), byBrand = (d.loginInfo?.()?.targetAt || st.targetAt) === "Brand";
     const label = await d.openReport(d.reportName("Target vs Booking"), "Target vs Booking"), G = await d.reportGroups(); await d.toTabs();
     // with "Show Target at" = Brand the app has one row per brand and takes the targets of the brand's first category only
     const t = byBrand ? targets().find((x) => same(x.Brand, brand)) : targetFor(brand, cat), what = byBrand ? brand : `${brand} / ${cat}`;
@@ -1521,6 +1521,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
 
   async function doLogin(added) {
     let made = ""; if (!who.code) made = (await standIn("no login retailer is set for this portal")) + " · ";
+    if (env.frame?.remote && steps.some((x) => /^(set_last_year|qps_check|qps_reach|growth_check|app_report)$/.test(x.type))) { const x = await serverTargets(who.code, who.pw).catch(() => null); if (x) { st.targets = x.targets; st.targetAt = x.targetAt; } }
     const shown = await d.login(who.code, who.pw);
     const t = await d.cartTotals();
     st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0; st.deleted = 0; st.edited = 0;
