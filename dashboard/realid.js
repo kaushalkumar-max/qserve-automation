@@ -1087,7 +1087,7 @@ export function idDriver(frame, old) {
   }
   // book by grade: the grade fills the sizes from the conversion table, then the sets. conf = { "Brand|Category": { grade: { size: ratio } } }
   // mix = every option in its own offer months (1 to 3 of them, 1 or 2 sets), else all sets in the first month
-  async function rtbMany({ brand, options, sets, mix }, conf, mem, progress) {
+  async function rtbMany({ brand, options, sets, mix, category }, conf, mem, progress) {
     mem.rtb ||= {}; let n = Object.keys(mem.rtb).length;
     return walk(brand, options, mem, async () => {
       let sh = sheetOf(read()); const code = sh.code;
@@ -1111,7 +1111,7 @@ export function idDriver(frame, old) {
       const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
       mem.rtb[code] = { grade: g, ratios: full ? own : match[1][g], sets, months, qty: total, category: match[0].split("|")[1] };
       n++; return { code, grade: g, pcs: total };
-    }, progress);
+    }, progress, "booked", category);
   }
 
   // fill the Rating to Qty Conversion table of `count` categories of a brand: row = size, column = grade, then Save
