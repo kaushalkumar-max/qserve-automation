@@ -58,8 +58,8 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   // the sheet of several retailers. plan[code] = his pieces (one set of the first offer month), null = to nothing; who is not in the
   // plan keeps what the sheet shows. Returns what stood there (had) and everybody's pieces now (got)
-  async function together(option, plan, how) {
-    await show(option, how); if (!(await d.soon(() => both(), 15000))) throw oops(`the booking sheet of ${option} for all retailers did not open (screen: ${read().brief()})`); await rest(1000);
+  async function together(option, plan, how, wait) {
+    await show(option, how); if (!(await d.soon(() => both(), 15000))) throw oops(`the booking sheet of ${option} for all retailers did not open (screen: ${read().brief()})`); await rest(1000); if (wait) await wait();
     const cells = (m, j) => Object.fromEntries(m.sizes.filter((z) => +z.boxes[j]?.value).map((z) => [z.size, +z.boxes[j].value])), m0 = both(), had = Object.fromEntries(m0.codes.map((c, j) => [c, cells(m0, j)]));
     for (let t = 0; t < 5; t++) {
       let n = 0; const m = both();
@@ -130,6 +130,12 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       return { bad: `${codes.length > 1 ? no(codes, i) : c}: his cart showed ${n} pcs, the portal has ${all}${l != null && l !== all ? ` (Live Orders ${l})` : ""}${off.length ? ` - ${off.slice(0, 2).join("; ")}${off.length > 2 ? ` and ${off.length - 2} more` : ""}` : ""}` };
     };
     const r = await Promise.all(codes.map(one)), bad = r.filter((x) => x.bad); if (bad.length) throw bug(bad.map((x) => x.bad).join(" · ")); return `${r.some((x) => x.dumb) ? "the Excel is right (Live Orders did not answer)" : "Excel and Live Orders are right"}: ${r.map((x) => x.ok).join(" · ")} pcs`;
+  }
+  // Size report > a size > tick one option > Edit Size
+  async function editIn(option, size, value) {
+    await d.toTabs(); await d.openReport(/^Size Wise Report At Category$/i, "Size Wise Report At Category"); await rest(1200); const b = await d.soon((s) => s.tables().flatMap((t) => t.rows).find((r) => String(r.cells[0] ?? "").trim() === size && r.btns[0])?.btns[0] || null, 8000); if (!b) throw oops(`the size report has no row ${size} (screen: ${read().brief()})`); await press(b, 2300);
+    const at = await d.soon((s) => s.nodes.find((n) => n.kind === "button" && n.label === option) || null, 8000); if (!at) throw oops(`the page of size ${size} does not list ${option} (screen: ${read().brief()})`); await press(read().nodes.filter((n) => n.kind === "button" && n.checked != null && Math.abs(n.y - at.y) < 20)[0], 700);
+    await press(await d.until((s) => s.btn(/^Edit Size/i), 8000, "Edit Size"), 900); await d.until((s) => s.btn(/Save Changes/i), 8000, "the Edit Size form"); await rest(600); q().setText(read().inputs()[0].id, String(value)); await rest(500); await press(read().btn(/Save Changes/i), 2300); if (read().btn(/Save Changes/i)) throw oops("Save Changes does nothing"); await d.toTabs();
   }
   // "Save and Exit" on the card of a retailer who is not open
   async function leave(code) {
@@ -298,6 +304,29 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await type({ S: 5 }, true); const x = shown(), t = await add(); if (t) throw oops(`Add to cart says "${short(t, 90)}"`); M[c][o()] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${words(x.sizes)}: ${pcs(x)} pcs`; });
       await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app said nothing`); return `${n} pcs`; });
       await S(() => submit()); await S(() => portal([c]));
+    },
+    async save_month(S) {
+      let c; const o = () => G.shirts[0]; await S(async () => { [c] = await login(1, "Save Month"); E.autoSave(true); return c; });
+      await S(async () => { await single(c, o(), { put: { S: 2, M: 2 } }); return `${o()}: ${cartOf(c)} pcs`; });
+      await S(async () => { await open(o()); const n = await ownSave(c, `${o()} is open`); if (!sheet()) throw oops("the booking sheet is not open any more"); return `open for ${n} s, the app has saved: the portal has ${cartOf(c)} pcs`; });
+      await S(async () => { const l = sheet().months.map((x) => x.name); await months(l[1] ? { [l[0]]: 1, [l[1]]: 2 } : { [l[0]]: 3 }); const x = shown(), t = await add(); if (t) throw oops(`Add to cart says "${short(t, 90)}"`); M[c][o()] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${words(x.months)}: ${pcs(x)} pcs`; });
+      await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app said nothing`); return `${n} pcs`; });
+      await S(() => submit()); await S(() => portal([c]));
+    },
+    async save_two(S) {
+      let c; const o = () => G.shirts[0]; await S(async () => { c = await login(2, "Save Two"); E.autoSave(true); return c.join(" · "); });
+      await S(async () => { await together(o(), plan(c, [{ S: 2, M: 2 }, { S: 3 }])); return `${o()}: ${await cards(c)} pcs`; });
+      await S(async () => { let n = 0; await together(o(), plan(c, [{ S: 5, M: 2 }, { S: 6 }]), "", async () => { const was = Object.fromEntries(c.map((x) => [x, cartOf(x)])); n = await ownSave(c[1], `${o()} is open for both`); await ownSave(c[0], `${o()} is open for both`); if (!both()) throw oops("the booking sheet is not open any more"); say(`the app has saved: ${Object.values(was).join(" · ")} pcs`); }).catch((e) => { if (/Add to cart did nothing/.test(e.message || "")) throw bug(`after the app has saved, Add to cart does nothing: the sheet stays open and the numbers typed for both are not booked`); throw e; }); return `open for ${n} s, the app has saved. Then S 5 and S 6 were typed: ${c.map(cartOf).join(" · ")} pcs`; });
+      await S(async () => { const t = await cards(c).catch((e) => { throw bug(`the numbers typed after the save are lost: ${String(e.message || e).replace(/^App bug: /, "")}`); }); return `the cards show ${t} pcs`; });
+      await S(() => submit(c[1])); await S(() => portal(c));
+    },
+    async edit_left(S) {
+      let c; const o = () => G.shirts[0]; await S(async () => { c = await login(2, "Edit Size"); return c.join(" · "); });
+      await S(async () => { await together(o(), plan(c, [{ S: 2, M: 2 }, { S: 3 }])); return `${o()}: ${await cards(c)} pcs`; });
+      await S(async () => { await go(c[0]); await editIn(o(), "S", 5); M[c[0]][o()].sizes.S = 5; return `${no(c, 0)}: S 5, ${await cards(c)} pcs`; });
+      await S(async () => { await go(c[1]); await leave(c[0]); return `${no(c, 0)} is off the phone`; });
+      await S(async () => { await open(o()); const x = shown(); await d.toTabs(); if (!same(x.sizes, { S: 3 })) throw bug(`the booking sheet of ${no(c, 1)} shows ${words(x.sizes)}. These are the numbers of ${no(c, 0)}, who has left. For him S 3 was booked. Add to cart would change his order to them`); return `${words(x.sizes)}, his own`; });
+      await S(() => submit()); await S(() => portal(c));
     },
     async save_list(S) {
       let c; const o = () => G.shirts[0], rowOf = (code) => d.listRows(read()).find((x) => x.code === code) || null; await S(async () => { [c] = await login(1, "Save List"); E.autoSave(true); return c; });

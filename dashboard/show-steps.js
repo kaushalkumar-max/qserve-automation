@@ -51,12 +51,18 @@ export const SHOWS = [
     ONE, "Book a shirt: S 2, M 2", "Open the shirt again and leave it open until the app has saved by itself (up to 5 minutes)", "S becomes 5, Add to cart", "Cart: the shirt has 7 pcs", OUT, PORTAL),
   W(55, "save_list", "The app saves while the list of the cart is open", "The app saves by itself every 5 minutes. The list of the cart is open at that time, and then an option that was booked a moment ago is deleted there. It must be gone from the cart and from the portal. Only a tablet or a phone shows this bug, the Real app in the browser does not have it.",
     ONE, `Book a shirt: S 2, M 2, and trousers: ${LEGS}`, "Cart: open the list of the shirts and leave it open until the app has saved by itself (up to 5 minutes)", "Delete the shirt with its bin", "Cart: only the trousers are left", OUT, PORTAL),
+  W(57, "save_month", "The app saves while a booked option is open: another month", "The same, but this time the offer months are changed. The cart then shows the new pieces, so nobody notices when the portal keeps the old ones. Only a tablet or a phone shows this bug, the Real app in the browser does not have it.",
+    ONE, "Book a shirt: S 2, M 2, first offer month", "Open the shirt again and leave it open until the app has saved by itself (up to 5 minutes)", "Second offer month: 2 sets more, Add to cart", "Cart: the shirt has 12 pcs", OUT, PORTAL),
+  W(58, "save_two", "The app saves while an option is open for 2 retailers", "Two retailers on one tablet. The sheet for both is open while the app saves by itself, and then both numbers are changed. Only a tablet or a phone shows this bug, the Real app in the browser does not have it.",
+    TWO, "Book a shirt for both: S 2, M 2 and S 3", "Open the shirt again and leave it open until the app has saved by itself (up to 5 minutes). Then type S 5 and S 6, Add to cart", "The cards show 7 and 6 pcs", OUT, PORTAL),
   // ---------- the catalogue with its photos ----------
   W(56, "browse_photos", "Looking through the catalogue with photos", "A retailer has booked a little, then he swipes quickly through a brand with photos and opens an option now and then. The app must stay open. The photos of the catalogue are very big, so this is a test for a tablet with little memory: in the browser it passes.",
     ONE, "Book 3 options", "Catalogue > Womens and Mens: swipe through each for up to 3 minutes, open an option now and then", "Cart: the 3 options are still there", OUT, PORTAL),
+  W(59, "edit_left", "Edit Size, then Save and Exit: the other retailer's numbers", "Two retailers on one tablet. The first one changes a size with Edit Size in the size report and leaves with Save and Exit. The app keeps the sizes of an Edit Size for the option, not for the retailer: the other one must still see his own numbers.",
+    TWO, "Book a shirt for both: S 2, M 2 and S 3", "Retailer 1: Size report > S > tick the shirt > Edit Size: 5", "Open retailer 2. Retailer 1 leaves with Save and Exit", "Retailer 2 opens the shirt: S 3, his own number", OUT, PORTAL),
 ];
 // what a tablet can play as it is: nothing in them needs another internet, other settings, another clock or a second phone
-const TABLET = new Set(["sync_drop", "sync_drop_last", "sync_own", "sync_between", "sync_leaves", "sync_cart", "sync_random", "prefill_search", "prefill_scan", "prefill_four", "prefill_switch", "scan_cats", "scan_mix", "scan_four", "save_sheet", "save_list", "browse_photos"]);
+const TABLET = new Set(["sync_drop", "sync_drop_last", "sync_own", "sync_between", "sync_leaves", "sync_cart", "sync_random", "prefill_search", "prefill_scan", "prefill_four", "prefill_switch", "scan_cats", "scan_mix", "scan_four", "save_sheet", "save_list", "browse_photos", "save_month", "save_two", "edit_left"]);
 export const onTablet = (id) => TABLET.has(id);
 export const showOf = (id) => SHOWS.find((x) => x.id === id) || null;
 export const isPlay = (type) => type === "ts_play";
