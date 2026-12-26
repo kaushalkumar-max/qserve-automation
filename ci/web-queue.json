@@ -1,16 +1,11 @@
 {
- "id": "stop 2",
+ "id": "stop 3",
  "web": true,
  "live": false,
  "js": "(async () => {\n  const z = (ms) => new Promise((r) => setTimeout(r, ms)), out = [], S = () => ({ bar: document.querySelector(\"#runbar .btn\").innerText, top: document.querySelector(\"#liveTop\").innerText.replace(/\\s+/g, \" \"), now: document.querySelector(\"#liveBottom .now\")?.innerText || \"\" });\n  const go = async (key, mode, after) => {\n    const p = window.qSuite([{ key, mode, portal: \"debug\" }]), t0 = Date.now(); while (Date.now() - t0 < 150000 && !new RegExp(after).test(S().now)) await z(200);\n    const at = S().now; await z(1500); const t = Date.now(); document.querySelector(\"#stopLive\").click(); await z(300); const soon = S();\n    while (window.__qTesting) await z(50); const ms = Date.now() - t; await p; await z(1500); const w = document.querySelector(\"#simFrame\").contentWindow; let page = \"\"; try { page = w.qtest?.scan2 ? JSON.stringify((w.qtest.scan2()?.nodes || []).map((n) => n.label).filter(Boolean)).slice(0, 160) : w.document.body.innerText.replace(/\\s+/g, \" \").slice(0, 160); } catch (e) { page = String(e); }\n    console.log(\"LAB stop \" + JSON.stringify({ key, mode, at, soon, ms, end: S(), res: window.qSuiteState.results, page }));\n  };\n  await go(\"t_show_scan_500_single\", \"real\", \"of 500 options|\\\\d+ options\"); await go(\"t_show_sync_random\", \"real\", \"Log in with|Book|4 retailers\");\n  return \"two shows stopped\";\n})()",
  "tests": [
   {
-   "key": "t_show_scan_quick",
-   "mode": "real",
-   "portal": "debug"
-  },
-  {
-   "key": "t_show_edit_left",
+   "key": "t_new_booking_first_order",
    "mode": "real",
    "portal": "debug"
   }
