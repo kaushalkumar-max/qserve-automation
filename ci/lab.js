@@ -437,6 +437,16 @@
     await L.do("submit", () => L.finish(code, M, "bin: ")); return out.join(" || ");
   };
 
+  // two retailers on one tablet and the other ways to book: Scan Multiple, several options at once. Who gets the pieces?
+  L.twoWays = async () => {
+    const A = await L.make("Two Ways A"), B2 = await L.make("Two Ways B"), pool = await L.pool(A, { brands: /^(mens|womens)$/i, seed: 223, sizes: 4 }), z = pool[0].sizes, l = pool.filter((x) => x.sizes.join() === z.join()).slice(0, 3), out = [], tell = (t) => { out.push(t); say("TWO " + t); };
+    const cards = async () => { const r = await d.retailerCards(); await d.toTabs(); return r.map((x) => `${x.code} ${x.qty}`).join(", "); };
+    await L.do("two retailers", async () => { await L.start(A); await K.second(B2); return `open: ${L.scr(60)}`; });
+    await L.do("Scan Multiple", async () => { const no = (await K.scanMany(...l.map((x) => x.qr))).filter(Boolean); if (no.length) throw new Error(no.join(" / ")); say("list: " + L.scr(300)); const t = await K.scanSheet({ [z[0]]: 2 }, 1) || await K.scanSave(); await L.pic("two-scan-multiple"); await d.toTabs(); tell(`Scan Multiple, 3 options with 2 pcs${t ? ` (the app says "${short(t, 80)}")` : ""}: ${await cards()}`); });
+    await L.do("an option from the list of Scan Multiple", async () => { const c = pool.find((x) => !l.includes(x)); await K.scanMany(c.qr); const n = read().nodes.filter((x) => x.kind === "button" && x.label.includes(c.option)).sort((a, b) => b.w * b.h - a.w * a.h)[0]; if (!n) throw new Error("no tile: " + L.btns().slice(0, 300)); await press(n, 2000); tell(`a tap on one option of the list opens ${d.multiSheet(read()) ? "the sheet for both" : K.sheet() ? "the sheet for one retailer" : L.scr(150)}`); await L.pic("two-list-option"); await d.toTabs(); });
+    return out.join(" || ");
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
