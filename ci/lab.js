@@ -503,5 +503,24 @@
     }
     return out.join(" || ");
   };
+  // the app is closed while the products are loading after LOGIN (a slow wifi, somebody thinks that it hangs), then opened again. What can
+  // he do then, and how does he get out of it? He has an order already (4 options), so his cart has to come back too
+  L.loginCut = async ({ waits = [2500, 7000] } = {}) => {
+    const code = await L.make("Closed At Login"), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 181 }), M = {}, r = L.dice(181), out = [], tell = (t) => { out.push(t); say("CUT " + t); }; let k = 0;
+    await L.do(`login of ${code}`, () => L.start(code)); for (let i = 0; i < 4; i++) { const c = pool[k++]; await L.book(c, few(r, c.sizes), null, M); } await L.do("first order", () => L.finish(code, M));
+    const look = async () => { await d.toTabs(); await d.goTab(0); await d.rest(1200); const home = L.scr(170), c = await d.cartTotals().catch(() => ({ options: "?", qty: "?" })); await d.toTabs(); q().press(read().nav()[1].id); await zz(2500); const n = read().nodes.filter((x) => x.kind === "button" && /options?$/i.test(x.label)).length; await d.goTab(0).catch(() => {}); return { home, cart: `${c.options} options, ${c.qty} pcs`, brands: n }; };
+    const scan = async (c) => { await d.toTabs(); K.tags.show(c.qr); q().press(read().nav()[2].id); await d.soon(() => K.sheet() || box(), 15000); await d.rest(900); const t = K.sheet() ? `the booking sheet of ${K.sheet().code} opens` : box() ? `"${short(box().text, 80)}"` : L.scr(120); if (box()) await d.dismiss(); await d.toTabs(); return t; };
+    for (const w of waits) await L.do(`closed ${w} ms after LOGIN`, async () => {
+      await d.load(); const pw = await K.pw(code), i = read().inputs().sort((a, b) => a.y - b.y); await d.rest(2500); q().setText(i[0].id, code); q().setText(i[1].id, pw); await d.rest(700); q().press(read().btn(/^log ?in$/i).id); await zz(w); const at = L.scr(80); await T.restart({ login: false }); T.fell = null; await zz(5000); await d.soon((s) => s.nav().length === 5 || d.loginPage(s) || s.has(/^Scan QR Code here$/i), 60000); await d.rest(3000);
+      if (read().nav().length !== 5) return tell(`${w} ms (${at}): opens with ${L.scr(120)}`); const a = await look(); await L.pic(`cut-${w}-home`); q().press(read().nav()[1].id); await zz(2000); await L.pic(`cut-${w}-catalogue`); await d.goTab(0).catch(() => {}); tell(`${w} ms (${at}): opens with Home, cart ${a.cart} (his order: ${Object.keys(M).length} options, ${total(M)} pcs), ${a.brands} brands in the catalogue`); const s1 = await scan(pool[k]); await L.pic(`cut-${w}-scan`); tell(`a right tag is scanned: ${s1}`);
+      if (a.brands) return "";
+      found(`closed ${w} ms after LOGIN: the app opens as logged in, but without products (scan: ${s1}) and without his order`);
+      await L.do("closed and opened once more", async () => { await L.swipe(); const x = await look(); tell(`closed and opened once more: ${x.brands} brands, cart ${x.cart}`); });
+      await L.do("Refresh", async () => { await K.menu(/^Refresh$/i); await zz(2500); for (let j = 0; j < 200; j++) { const s = read(); if (s.nav().length === 5 && !T.net && !s.dialog()) break; if (box()) { tell(`Refresh says "${short(box().text, 80)}"`); await d.dismiss(); } await zz(500); } await d.rest(2500); const x = await look(); tell(`after Menu > Refresh: ${x.brands} brands, cart ${x.cart}`); });
+      const c = pool[k++], N = {}; await L.do("book one option and submit", async () => { await L.book(c, { [c.sizes[0]]: 3 }, null, N); const n = await d.cartTotals(); await d.toTabs(); tell(`one more option booked: cart ${n.options} options, ${n.qty} pcs`); await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await zz(4000); Object.assign(M, N); const bad = await L.portal(code, M); tell(`submitted: the portal ${bad ? "is different: " + bad : `has all ${Object.keys(M).length} options, ${total(M)} pcs`}`); });
+      return "";
+    });
+    await L.do("the next login", async () => { await L.next(code); const b = await L.cart(M, true); tell(`the next login: ${b || "his whole order is in the cart"}`); }); return out.join(" || ").slice(0, 3600);
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
