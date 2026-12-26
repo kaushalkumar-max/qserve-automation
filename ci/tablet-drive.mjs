@@ -104,7 +104,8 @@ async function open(want) {
 const pull = () => { sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC }); return JSON.parse(fs.readFileSync(SRC + (WEB ? "/ci/web-queue.json" : "/ci/tablet-queue.json"), "utf8")); };
 async function doIt(q) {
   // items: [...] = one after the other, as long as the branch does not ask for something else
-  if (q.items) { for (let i = 0; i < q.items.length && Date.now() < END; i++) { await doIt({ ...q.items[i], id: `${q.id} · ${i + 1}` }).catch((e) => log("item: " + String(e.message || e).slice(0, 500), "error")); try { if (pull().id !== q.id) { log("the list is changed"); return; } } catch { /* asked again later */ } } return log(`== ${q.id}: all done ==`); }
+  // items: [...] = one after the other. More of them may be added to the list while it runs (same id, only at its end or among those to come)
+  if (q.items) { let l = q.items; for (let i = 0; i < l.length && Date.now() < END; i++) { await doIt({ ...l[i], id: `${q.id} · ${i + 1}` }).catch((e) => log("item: " + String(e.message || e).slice(0, 500), "error")); try { const n = pull(); if (n.id !== q.id) { log("the list is changed"); return; } if (n.items?.length) l = n.items; } catch { /* asked again later */ } } return log(`== ${q.id}: all done ==`); }
   if (q.bsLog) { log(`== ${q.id} ==`); fs.rmSync("shots", { recursive: true, force: true }); await deviceLog(q.bsLog); return pictures(q.id, ""); }
   if (!q.device) return play(q); let r = null; fs.rmSync("shots", { recursive: true, force: true });
   try { await deviceOn(q); await sleep(12000); await devicePicture("device-1"); r = await play(q); } catch (e) { log("BrowserStack: " + String(e.message || e).slice(0, 700), "error"); }

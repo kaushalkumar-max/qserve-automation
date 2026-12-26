@@ -461,5 +461,17 @@
     await L.do("submit", async () => { const r = await d.confirmOrder(() => {}); await pg("17-submitted", 1500); tell(`submitted in ${r?.seconds}s, Logout ${at(read().btn(/^Logout$/i))}`); await d.logoutAfterSubmit(); await pg("18-after-logout", 2500); const bad = await L.portal(code, M); tell("portal: " + (bad || "right")); });
     return out.join(" || ").slice(0, 3600);
   };
+  // the signature field: where does it take ink, and what happens when somebody signs only in its lowest part?
+  L.ink = async (code) => {
+    const M = {}, out = [], tell = (t) => { out.push(t); say("  " + t); }, pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 161 }); await L.do(`login of ${code}`, () => L.start(code)); await L.book(pool[0], { [pool[0].sizes[0]]: 1 }, null, M);
+    const clear = async () => { await press(read().btn(/^Clear$/), 900); }, W = frame.contentWindow.innerWidth;
+    await L.do("signature field", async () => {
+      await K.sign(); await L.pic("ink0-normal"); const c = read().btn(/^Clear$/), H = frame.contentWindow.innerHeight, top = Math.round(H * 0.12), low = c.y - 14; tell(`screen ${W}x${H}, Clear and Submit at ${c.y}, the field ends at about ${low}`); await clear();
+      for (let i = 0; i < 6; i++) { const x = W * (0.14 + i * 0.14); await T.stroke(x, top, x, low); await zz(350); } await zz(900); await L.pic("ink1-top-to-bottom"); await clear();
+      for (let i = 0; i < 5; i++) await T.stroke(W * 0.2, H * (0.66 + i * 0.045), W * 0.8, H * (0.66 + i * 0.045)); await zz(900); await L.pic("ink2-lines-66-to-84-percent"); await clear();
+      const y = low - H * 0.1; await T.stroke(W * 0.25, y, W * 0.5, y + H * 0.06); await T.stroke(W * 0.5, y + H * 0.06, W * 0.75, y); await zz(900); await L.pic("ink3-signed-at-the-bottom"); q().press(read().btn(/^Submit$/).id); await zz(2500); const b = box(); await L.pic("ink4-submit"); tell(`signed only at the bottom, Submit: ${b ? `"${short(b.text, 90)}"` : L.scr(140)}`); if (b) await d.dismiss();
+    });
+    return out.join(" || ");
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
