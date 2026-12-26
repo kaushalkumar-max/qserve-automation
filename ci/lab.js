@@ -540,6 +540,15 @@
     return out.join(" || ").slice(0, 3500);
   };
 
+  // he logs in again with an order, changes a little and then does nothing. What does the app send at its own saves? (looked up in the
+  // portal's database afterwards: once is right, the same lines again and again is not)
+  L.resend = async (code = "51485", { saves = 2 } = {}) => {
+    const out = [], tell = (t) => { out.push(t); say("RESEND " + t); }; await L.do(`login of ${code}`, () => L.start(code)); const pool = await L.pool(code, { seed: 131 }), by = Object.fromEntries(pool.map((c) => [c.option, c])), had = (await d.cartOptionQtys()).filter((x) => by[x.code]); await d.toTabs(); tell(`${had.length} options in his cart`);
+    await L.do("2 changed, 1 deleted, 1 new", async () => { for (const x of had.slice(0, 2)) { const c = by[x.code]; await L.scan(c); await K.type({ [c.sizes[0]]: 5 }); q().press(K.sheet().adds[0].id); await d.soon((s) => !d.sheetOf(s), 15000); await d.toTabs(); tell(`${x.code} changed`); } const g = had[2]; if (await d.removeOption(g.code)) tell(`${g.code} deleted`); await d.toTabs(); const n = pool.find((c) => !had.some((x) => x.code === c.option)); await L.book(n, { [n.sizes[0]]: 1 }, null, {}); tell(`${n.option} new`); });
+    await d.goTab(0); for (let i = 0; i < saves; i++) { const at = L.nextSave(3000); await L.until(at + 20000); tell(`own save ${i + 1} at ${new Date(at).toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata" })}`); }
+    await L.do("submit", async () => { await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); }); return out.join(" || ");
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
