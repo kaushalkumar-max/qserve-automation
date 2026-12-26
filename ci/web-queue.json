@@ -1,10 +1,10 @@
 {
- "id": "db 3",
+ "id": "db 4",
  "web": true,
  "live": false,
  "tests": [
   {
-   "name": "Open Portal: 230 options, the app saves by itself in between",
+   "name": "Open Portal: the app saves by itself while options are booked",
    "steps": [
     {
      "name": "",
@@ -39,7 +39,20 @@
      "type": "book",
      "brand": "Men",
      "sizes": 1,
-     "options": 230,
+     "options": 45,
+     "category": ""
+    },
+    {
+     "type": "wait",
+     "seconds": 185
+    },
+    {
+     "pcs": 1,
+     "sets": 1,
+     "type": "book",
+     "brand": "Men",
+     "sizes": 1,
+     "options": 60,
      "category": ""
     },
     {
