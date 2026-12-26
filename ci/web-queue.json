@@ -1,10 +1,10 @@
 {
- "id": "db 2",
+ "id": "db 3",
  "web": true,
  "live": false,
  "tests": [
   {
-   "name": "Open Portal: 130 options, the app saves by itself in between",
+   "name": "Open Portal: 230 options, the app saves by itself in between",
    "steps": [
     {
      "name": "",
@@ -39,7 +39,7 @@
      "type": "book",
      "brand": "Men",
      "sizes": 1,
-     "options": 130,
+     "options": 230,
      "category": ""
     },
     {
