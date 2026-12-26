@@ -412,6 +412,20 @@
     return out.join(" || ").slice(0, 3000);
   };
 
+  // the known bugs were found in the browser. Which of them does the real tablet have too? Played with the dashboard's own checks, but
+  // with new retailers: the app on a tablet saves by itself, so the retailers of the checks would get orders on the portal
+  L.known = async (...ids) => {
+    const W = P.WHO, was = { A: W.A, B: W.B }, out = [], list = ids.length ? ids : ["edit_minus", "month_bin", "remark_books", "remark_stays", "multi_no", "multi_yes", "multi_replace", "multi_min", "retailer_twice", "remark_one", "scan_replace", "scan_late", "edit_min", "edit_back", "multi_open", "second_targets", "overall_qty", "empty_submit", "edit_one_digit", "scroll_search", "filter_search", "filter_two", "core_stuck", "several_month"];
+    try {
+      for (const id of list) await L.do(`known bug: ${id}`, async () => {
+        W.A = await L.make(`Known ${id}`); if (/second|qty|_one$|twice|two/.test(id)) W.B = await L.make(`Known ${id} B`); const c = B.bugCheck({ frame, d, live, say: () => {} }), t0 = Date.now(); let at = "", res = "", kind = "not there: the check passes";
+        try { await c.run(id, async (name, fn) => { at = name; const r = await fn(); if (r?.note) res = r.note; return r; }); } catch (e) { const m = String(e.message || e); if (/asked to stop/.test(m)) throw e; kind = /^App bug/.test(m) ? "ON THE TABLET TOO" : "not clear"; res = `at "${short(at, 90)}": ${short(m, 260)}`; if (kind !== "ON THE TABLET TOO") await L.pic(`known-${id}`); }
+        const line = `${id} (${W.A}): ${kind} · ${res} · ${secs(Date.now() - t0)}s`; out.push(line); say("KNOWN " + line); await d.toTabs().catch(() => {}); return kind;
+      });
+    } finally { Object.assign(W, was); }
+    return out.map((x) => x.split(" · ")[0]).join(" | ");
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
