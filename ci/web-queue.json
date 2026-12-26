@@ -1,15 +1,58 @@
 {
- "id": "db 1",
+ "id": "db 2",
  "web": true,
  "live": false,
  "tests": [
   {
-   "key": "login_logout",
-   "mode": "sim",
-   "portal": "debug"
-  },
-  {
-   "key": "size_edit",
+   "name": "Open Portal: 130 options, the app saves by itself in between",
+   "steps": [
+    {
+     "name": "",
+     "type": "create_retailer",
+     "rtype": "Booking",
+     "region": "North"
+    },
+    {
+     "type": "login"
+    },
+    {
+     "pcs": 1,
+     "sets": 1,
+     "type": "book",
+     "brand": "Men",
+     "sizes": 1,
+     "options": 2,
+     "category": ""
+    },
+    {
+     "type": "logout"
+    },
+    {
+     "type": "open_portal"
+    },
+    {
+     "type": "login"
+    },
+    {
+     "pcs": 1,
+     "sets": 1,
+     "type": "book",
+     "brand": "Men",
+     "sizes": 1,
+     "options": 130,
+     "category": ""
+    },
+    {
+     "type": "check_cart"
+    },
+    {
+     "type": "logout"
+    },
+    {
+     "type": "op_check",
+     "expect": "Submitted"
+    }
+   ],
    "mode": "real",
    "portal": "debug"
   }
