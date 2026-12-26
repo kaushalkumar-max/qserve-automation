@@ -268,6 +268,26 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { const [a, b] = Object.keys(M[c]); await single(c, a, { put: { L: 5 }, keep: true }); await gone(c, b); await plus(c, 5); return `${a}: L 5 · ${b} deleted · cart ${plural(Object.keys(M[c]).length, "option")}, ${cartOf(c)} pcs`; }); await S(() => submit());
       await S(() => portal([c]));
     },
+    async browse_photos(S) {
+      let c, top = 0; const T = frame.remote || null, note = () => { top = Math.max(top, T?.mem?.used || 0); }; await S(async () => { [c] = await login(1, "Looks Around"); return c; });
+      await S(async () => { for (let i = 0; i < 3; i++) await single(c, G.shirts[i], { put: { S: 1 + i } }); return `${cartOf(c)} pcs`; });
+      await S(async () => {
+        const seen = []; let opened = 0;
+        for (const b of ["Womens", "Mens"]) {
+          await d.toTabs(); await d.openBrandById(b); await rest(2500); let last = -1, n = 0, end = 0;
+          for (let k = 0; k < 900; k++) {
+            note(); const g = d.gridOf(read()); if (!g) throw oops(`the pages of ${b} are gone (screen: ${read().brief()})`);
+            if (g.last === last) { if (++end > 3) break; await rest(1200); } else end = 0; last = g.last; n = Math.max(n, last + 1); say(`${b}: ${n} products seen, ${opened} opened${T ? `, the app uses ${T.mem?.used || "?"} MB` : ""}`);
+            if (k % 6 === 5) { const x = await d.tile(Math.max(0, last - 2), null).catch(() => null); if (x?.n) { q().press(x.n.id); await d.soon(() => sheet(), 9000); await wsleep(1500); note(); for (let j = 0; j < 5 && !d.gridOf(read()); j++) { await d.goBack(); await rest(600); } opened++; } }
+            q().showItem(g.i, Math.min(g.count - 1, last + 4)); await wsleep(1100);
+          }
+          seen.push(`${b} ${n}`);
+        }
+        await d.toTabs(); return `products seen: ${seen.join(", ")} · ${opened} opened${T ? ` · the app used up to ${top} MB` : ""}`;
+      });
+      await S(async () => { const l = await d.cartOptionQtys(), n = l.reduce((a, x) => a + x.qty, 0); await d.toTabs(); if (l.length !== 3 || n !== cartOf(c)) throw bug(`the cart has ${plural(l.length, "option")} with ${n} pcs, booked were 3 with ${cartOf(c)}`); return `${n} pcs`; });
+      await S(() => submit()); await S(() => portal([c]));
+    },
     async save_sheet(S) {
       let c; const o = () => G.shirts[0]; await S(async () => { [c] = await login(1, "Save Open"); E.autoSave(true); return c; });
       await S(async () => { await single(c, o(), { put: { S: 2, M: 2 } }); return `${o()}: ${cartOf(c)} pcs`; });
