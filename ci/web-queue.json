@@ -1,1 +1,1 @@
-{"id": "web 30", "web": true, "tests": [{"key": "t_rtb_book", "mode": "real", "portal": "debug"}], "shot": true}
+{"id": "web 31", "web": true, "js": "(async () => { document.querySelector('#phoneMode [data-mode=\"real\"]').click(); await new Promise((r) => setTimeout(r, 9000)); return 'Real app chosen'; })()", "lab": "L.shows('sync_leaves')", "shot": true}
