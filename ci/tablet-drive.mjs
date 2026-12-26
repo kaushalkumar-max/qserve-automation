@@ -34,6 +34,7 @@ page.on("console", (m) => { if (/^LAB /.test(m.text())) return log(m.text().slic
 page.on("dialog", (d) => d.accept().catch(() => {}));
 // for ci/lab.js: a picture of the Real app's screen, and a bigger window for a tablet's screen
 await page.exposeFunction("qShoot", async (name) => { try { fs.mkdirSync("shots", { recursive: true }); const f = await page.$("#simFrame"); await f.screenshot({ path: `shots/web-${String(++shot).padStart(2, "0")}-${String(name).replace(/[^\w-]+/g, "_").slice(0, 60)}.png`, timeout: 15000 }); return true; } catch (e) { log("picture: " + String(e.message || e).slice(0, 200)); return false; } });
+await page.exposeFunction("qBytes", async (u) => { try { if (!/^https:\/\/(debug|qa)\.qartsolutions\.com\//.test(u)) return null; const r = await fetch(u, { signal: AbortSignal.timeout(30000) }); return (await r.arrayBuffer()).byteLength; } catch { return null; } });   // how big a photo of the test portals is
 await page.exposeFunction("qView", async (w, h) => { await page.setViewportSize({ width: w, height: h }); return true; });
 
 // ---- a real tablet at BrowserStack (the user's own account): opened with the app on it for the time of the tests, then given back.
