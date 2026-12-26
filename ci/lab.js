@@ -447,6 +447,13 @@
     return out.join(" || ");
   };
 
+  // the reports of a big order against its cart, every report three times: which group is missing?
+  L.reports3 = async (code, names = ["Size Wise Report At Category", "Size Wise Report At Fit", "Category Report", "Fit Report"]) => {
+    const out = [], tell = (t) => { out.push(t); say("REP " + t); }; await L.do(`login of ${code}`, () => L.next(code)); const c = await d.cartTotals(), b = await d.cartBrands(); await d.toTabs(); tell(`cart: ${c.options} options, ${c.qty} pcs`); const cats = {}; for (const r of b.flatMap((x) => x.rows)) cats[r.category] = (cats[r.category] || 0) + (r.qty || 0);
+    for (const n of names) for (let k = 1; k <= 3; k++) await L.do(`${n} ${k}`, async () => { await L.report(n); await d.rest(800); const g = await d.reportGroups(), q = g.reduce((a, x) => a + (x.qty || 0), 0), by = {}; for (const x of g) by[x.name || "?"] = (by[x.name || "?"] || 0) + (x.qty || 0); await L.pic(`rep-${n}-${k}`); await d.toTabs(); const miss = Object.keys(cats).filter((x) => !Object.keys(by).some((y) => y.toLowerCase().includes(x.toLowerCase()))); tell(`${n}, time ${k}: ${q} pcs in ${g.length} groups -> ${q === c.qty ? "right" : `WRONG by ${q - c.qty}`}${q === c.qty ? "" : ` · groups ${JSON.stringify(by).slice(0, 500)} · categories without a group: ${miss.map((x) => `${x} ${cats[x]}`).join(", ") || "-"}`}`); });
+    return out.join(" || ").slice(0, 3600);
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
