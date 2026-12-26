@@ -68,7 +68,7 @@
   L.watchStart = () => { if (!tab) return; const was = T.up; (async () => { for (let k = 0; k < 2400 && T.up === was; k++) await zz(50); L.up = Date.now(); })(); };
   L.nextSave = (room = 0) => { const S5 = 300000; return L.up + Math.ceil((Date.now() - L.up + room) / S5) * S5; };
   L.until = async (t) => { while (Date.now() < t) { stop(); await zz(Math.min(250, Math.max(20, t - Date.now()))); } };
-  L.start = async (code) => { if (!tab) K.E.wipe(); L.watchStart(); await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
+  L.start = async (code) => { if (!tab) { if (!L.tagsOn) { L.tagsOn = true; await K.tags.on(); } K.E.wipe(); } L.watchStart(); await d.load(); const D = L.diary(); await d.login(code, await K.pw(code)); return D.end(); };
   // the next retailer in the same app, as at a show: the first page after Logout, a code for the camera that opens the login page
   // (it carries no login: "0" and "0"), then his ID and password
   L.next = async (code) => {
