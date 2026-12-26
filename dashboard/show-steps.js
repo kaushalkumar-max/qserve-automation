@@ -52,8 +52,8 @@ export const SHOWS = [
   W(55, "save_list", "The app saves while the list of the cart is open", "The app saves by itself every 5 minutes. The list of the cart is open at that time, and then an option that was booked a moment ago is deleted there. It must be gone from the cart and from the portal. Only a tablet or a phone shows this bug, the Real app in the browser does not have it.",
     ONE, `Book a shirt: S 2, M 2, and trousers: ${LEGS}`, "Cart: open the list of the shirts and leave it open until the app has saved by itself (up to 5 minutes)", "Delete the shirt with its bin", "Cart: only the trousers are left", OUT, PORTAL),
   // ---------- the catalogue with its photos ----------
-  W(56, "browse_photos", "Looking through the catalogue with photos", "A retailer has booked a little, then he looks through the catalogue: he scrolls through a brand with photos and opens an option now and then. The app must stay open. On a tablet with little memory every photo counts, so this test belongs on the tablet.",
-    ONE, "Book 3 options", "Catalogue > Womens and Mens: scroll through both, open an option after every 25 products", "Cart: the 3 options are still there", OUT, PORTAL),
+  W(56, "browse_photos", "Looking through the catalogue with photos", "A retailer has booked a little, then he swipes quickly through a brand with photos and opens an option now and then. The app must stay open. The photos of the catalogue are very big, so this is a test for a tablet with little memory: in the browser it passes.",
+    ONE, "Book 3 options", "Catalogue > Womens and Mens: swipe through each for up to 3 minutes, open an option now and then", "Cart: the 3 options are still there", OUT, PORTAL),
 ];
 // what a tablet can play as it is: nothing in them needs another internet, other settings, another clock or a second phone
 const TABLET = new Set(["sync_drop", "sync_drop_last", "sync_own", "sync_between", "sync_leaves", "sync_cart", "sync_random", "prefill_search", "prefill_scan", "prefill_four", "prefill_switch", "scan_cats", "scan_mix", "scan_four", "save_sheet", "save_list", "browse_photos"]);

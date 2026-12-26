@@ -272,17 +272,20 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       let c, top = 0; const T = frame.remote || null, note = () => { top = Math.max(top, T?.mem?.used || 0); }; await S(async () => { [c] = await login(1, "Looks Around"); return c; });
       await S(async () => { for (let i = 0; i < 3; i++) await single(c, G.shirts[i], { put: { S: 1 + i } }); return `${cartOf(c)} pcs`; });
       await S(async () => {
-        const seen = []; let opened = 0;
-        for (const b of ["Womens", "Mens"]) {
-          await d.toTabs(); await d.openBrandById(b); await rest(2500); let last = -1, n = 0, end = 0;
-          for (let k = 0; k < 900; k++) {
-            note(); const g = d.gridOf(read()); if (!g) throw oops(`the pages of ${b} are gone (screen: ${read().brief()})`);
-            if (g.last === last) { if (++end > 3) break; await rest(1200); } else end = 0; last = g.last; n = Math.max(n, last + 1); say(`${b}: ${n} products seen, ${opened} opened${T ? `, the app uses ${T.mem?.used || "?"} MB` : ""}`);
-            if (k % 6 === 5) { const x = read().item(g.i, Math.min(g.last, g.first + 1)).filter((n) => n.kind === "button").sort((a, z) => z.w * z.h - a.w * a.h)[0]; if (x) { q().press(x.id); await d.soon(() => sheet(), 9000); await wsleep(1500); note(); for (let j = 0; j < 5 && !d.gridOf(read()); j++) { await d.goBack(); await rest(600); } opened++; } }
-            q().showItem(g.i, Math.min(g.count - 1, last + 4)); await wsleep(1100);
+        const seen = []; let opened = 0, over = false; (async () => { while (T && !over) { note(); await wsleep(400); } })();
+        try {
+          for (const b of ["Womens", "Mens"]) {
+            await d.toTabs(); await d.openBrandById(b); await rest(2000); let last = -1, n = 0, end = 0; const t0 = Date.now();
+            for (let k = 1; k < 900 && Date.now() - t0 < 180000; k++) {
+              const g = d.gridOf(read()); if (!g) throw oops(`the pages of ${b} are gone (screen: ${read().brief()})`);
+              if (g.last === last) { if (++end > 3) break; await rest(1200); } else end = 0; last = g.last; n = Math.max(n, last + 1); say(`${b}: ${n} products seen, ${opened} opened${T ? `, the app uses ${T.mem?.used || "?"} MB` : ""}`);
+              if (k % 12 === 0) { const x = read().item(g.i, Math.min(g.last, g.first + 1)).filter((m) => m.kind === "button").sort((a, z) => z.w * z.h - a.w * a.h)[0]; if (x) { q().press(x.id); await d.soon(() => sheet(), 9000); await wsleep(1200); for (let j = 0; j < 5 && !d.gridOf(read()); j++) { await d.goBack(); await rest(600); } opened++; } }
+              // on a tablet a finger swipes, as somebody does who looks for something; in the browser the list is moved
+              if (T) { await T.stroke(210, T.H * 0.82, 200, T.H * 0.25); await wsleep(450); } else { q().showItem(g.i, Math.min(g.count - 1, last + 4)); await wsleep(900); }
+            }
+            seen.push(`${b} ${n}`);
           }
-          seen.push(`${b} ${n}`);
-        }
+        } finally { over = true; }
         await d.toTabs(); return `products seen: ${seen.join(", ")} · ${opened} opened${T ? ` · the app used up to ${top} MB` : ""}`;
       });
       await S(async () => { const l = await d.cartOptionQtys(), n = l.reduce((a, x) => a + x.qty, 0); await d.toTabs(); if (l.length !== 3 || n !== cartOf(c)) throw bug(`the cart has ${plural(l.length, "option")} with ${n} pcs, booked were 3 with ${cartOf(c)}`); return `${n} pcs`; });
