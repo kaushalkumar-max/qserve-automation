@@ -368,6 +368,30 @@
     return out.join(" || ").slice(0, 3600);
   };
 
+  // more places that keep an old copy of an order while the app saves by itself: an option opened from the cart's list, the size
+  // report's Edit Size. And what does the app say when a change is lost?
+  L.saveEdit = async ({ ways = ["toast", "list", "report"], before = 14000, after = 14000 } = {}) => {
+    const out = [], tell = (t) => { out.push(t); say("SAVE " + t); }, now5 = async (room = 80000) => { if (L.nextSave(room) !== L.nextSave()) await L.until(L.nextSave() + 6000); return L.nextSave(room); };
+    for (const how of ways) await L.do(`the app saves while: ${how}`, async () => {
+      const code = await L.make(`Save ${how}`), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 97, sizes: 4 }), M = {}, c = pool[0], z = c.sizes; await L.start(code);
+      const at = await now5(100000); await L.until(at - 95000); await L.book(c, { [z[0]]: 2, [z[1]]: 2 }, null, M); await L.book(pool[1], { [pool[1].sizes[0]]: 1 }, null, M); const want = { sizes: { ...M[c.option].sizes, [z[0]]: 5 }, months: M[c.option].months };
+      const heard = async (ms) => { const all = new Set(), t0 = Date.now(); let shot = false; while (Date.now() - t0 < ms) { const s = read(); for (const t of [s.toast, ...s.texts().filter((x) => /saved|success|fail|error/i.test(x))]) if (t) all.add(short(t, 90)); if (!shot && all.size) { shot = true; await L.pic(`said-${how}`); } await zz(120); } return [...all].join(" / ") || "nothing"; };
+      if (how === "toast") { await L.until(at - before); await L.scan(c); await L.until(at + after); await K.type({ [z[0]]: 5, [z[1]]: 2 }); q().press(K.sheet().adds[0].id); tell(`Add to cart after the save: the app says ${await heard(4000)}`); await d.toTabs(); }
+      if (how === "list") {
+        const row = () => d.listRows(read()).find((x) => x.code === c.option) || null; await d.goTab(4); await d.rest(900); for (const x of (await d.cartBrands()).flatMap((b) => b.rows).filter((y) => y.options > 0)) { await d.goTab(4); await d.openCategory(x); if (await d.soon(row, 4000)) break; await d.toTabs(); }
+        if (!row()) throw new Error(`${c.option} is not in the cart's lists`); say("the cart's list is open"); await L.until(at + after); await press(row().open, 1500); await d.sheetReady(c.option); await K.type({ [z[0]]: 5, [z[1]]: 2 }); q().press(K.sheet().adds[0].id); tell(`changed from the list after the save: the app says ${await heard(4000)}`); await d.toTabs();
+      }
+      if (how === "report") {
+        await K.report("Size Wise Report At Category"); await d.rest(1200); const t = read().tables().find((x) => x.rows.some((r) => String(r.cells[0]).trim() === z[0])), b = t?.rows.find((r) => String(r.cells[0]).trim() === z[0])?.btns[0]; if (!b) throw new Error(`size ${z[0]} is not in the report: ${L.scr(300)}`); await press(b, 2300);
+        const a = await d.soon((s) => s.nodes.find((n) => n.kind === "button" && n.label === c.option) || null, 8000); if (!a) throw new Error(`the page of size ${z[0]} does not list ${c.option}: ${L.scr(300)}`); await press(read().nodes.filter((n) => n.kind === "button" && n.checked != null && Math.abs(n.y - a.y) < 20)[0], 700); await press(read().btn(/^Edit Size/i), 900); await d.until((s) => s.btn(/Save Changes/i), 8000, "the Edit Size form"); say("the Edit Size form is open"); await L.until(at + after);
+        q().setText(read().inputs()[0].id, "5"); await d.rest(500); q().press(read().btn(/Save Changes/i).id); tell(`Edit Size after the save: the app says ${await heard(4000)}`); for (let k = 0; k < 3 && (box() || read().btn(/Save Changes/i)); k++) { if (box()) await d.dismiss(); else await d.goBack(); await d.rest(600); } await d.toTabs();
+      }
+      await L.scan(c); const x = K.shown(); await L.pic(`save-${how}`); await d.toTabs(); tell(`${how}: ${c.option} should be ${words(want)}, is ${words(x)} -> ${same(want, x) ? "right" : "WRONG"}`); if (!same(want, x)) found(`${how}: a change of ${c.option} after the app's own save is lost: it should be ${words(want)}, it is ${words(x)}`); M[c.option] = want;
+      await L.do("submit", () => L.finish(code, M, `${how}: `));
+    });
+    return out.join(" || ").slice(0, 3600);
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
