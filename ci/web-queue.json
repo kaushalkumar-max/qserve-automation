@@ -1,1 +1,1 @@
-{"id": "web 20", "web": true, "js": "(async () => { document.querySelector('#phoneMode [data-mode=\"real\"]').click(); await new Promise((r) => setTimeout(r, 9000)); return 'Real app chosen'; })()", "lab": "L.reports3('66768')", "shot": true}
+{"id": "web 21", "web": true, "js": "(async () => { document.querySelector('#phoneMode [data-mode=\"real\"]').click(); await new Promise((r) => setTimeout(r, 9000)); return 'Real app chosen'; })()", "lab": "L.reports3('26566', ['Size Wise Report At Category', 'Size Wise Report At Fit', 'SubCategory Report'])", "shot": true}
