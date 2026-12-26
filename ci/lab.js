@@ -426,6 +426,17 @@
     return out.map((x) => x.split(" · ")[0]).join(" | ");
   };
 
+  // the bin of the cart's list after the app's own save: the first tap does nothing. Does the second one really delete the option?
+  L.saveBin = async ({ after = 14000 } = {}) => {
+    const out = [], tell = (t) => { out.push(t); say("BIN " + t); }, code = await L.make("Save Bin"), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 97, sizes: 4 }), M = {}, c = pool[0]; await L.do(`login of ${code}`, () => L.start(code));
+    await L.do("bin after the save", async () => {
+      if (L.nextSave(100000) !== L.nextSave()) await L.until(L.nextSave() + 6000); const at = L.nextSave(100000); await L.until(at - 95000); for (const x of pool.slice(0, 3)) await L.book(x, { [x.sizes[0]]: 2, [x.sizes[1]]: 2 }, null, M);
+      const row = () => d.listRows(read()).find((x) => x.code === c.option) || null; await d.goTab(4); await d.rest(900); for (const x of (await d.cartBrands()).flatMap((b) => b.rows).filter((y) => y.options > 0)) { await d.goTab(4); await d.openCategory(x); if (await d.soon(row, 4000)) break; await d.toTabs(); } if (!row()) throw new Error(`${c.option} is not in the cart's lists`);
+      await L.until(at + after); let k = 0; while (row() && k < 5) { k++; await press(row().bin, 2500); tell(`tap ${k}: the row ${row() ? "stays" : "is gone"}`); } await L.pic("bin"); await d.toTabs(); const l = await d.cartOptionQtys(); await d.toTabs(); const still = l.find((x) => x.code === c.option); tell(`the cart: ${l.map((x) => `${x.code} ${x.qty}`).join(", ")}${still ? " -> STILL IN THE CART" : ""}`); if (still) found(`${c.option} is gone from the list after ${k} taps, but it is still in the cart with ${still.qty} pcs`); delete M[c.option];
+    });
+    await L.do("submit", () => L.finish(code, M, "bin: ")); return out.join(" || ");
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
