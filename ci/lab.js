@@ -479,23 +479,26 @@
     for (const b of brands) { const l = all.filter((p) => p.Brand === b), pick = Array.from({ length: Math.min(n, l.length) }, (_, i) => l[Math.floor(i * l.length / Math.min(n, l.length))]); if (pick[0]) say(`${b}: photo ${String(pick[0].ImageUrl).split("?")[0]} · small one ${String(pick[0].ImageThumbNail).split("?")[0]}`); for (const [name, k] of [["photo", "ImageUrl"], ["small one", "ImageThumbNail"]]) { const z = (await Promise.all(pick.map((p) => size(p[k])))).filter(Boolean), mb = z.map(([w, h]) => w * h * 4 / 1048576).sort((a, c) => a - c); const kb = []; if (window.qBytes) for (const p of pick.slice(0, 20)) { const v = await window.qBytes(p[k]); if (v) kb.push(v / 1024); } kb.sort((a, c) => a - c); const row = `${b}, ${name}: ${kb.length ? `file middle ${Math.round(kb[Math.floor(kb.length / 2)])} KB, biggest ${Math.round(kb[kb.length - 1])} KB · ` : ""}${z.length} of ${pick.length} loaded, ${mb.length ? `middle ${mb[Math.floor(mb.length / 2)].toFixed(1)} MB each, biggest ${mb[mb.length - 1].toFixed(1)} MB` : ""} · ${[...new Set(z.map((x) => x.join("x")))].slice(0, 8).join(", ")}`; out.push(row); say("  " + row); } }
     return out.join(" || ");
   };
-  // the catalogue as a retailer looks through it: a swipe, a look, now and then a product is opened, looked at and closed again. Goes on
-  // until the app closes or the time is over; then once more from the start
-  L.browse = async (code, { list = ["Womens", "Mens"], minutes = 12, look = 1100, every = 6, tries = 2 } = {}) => {
+  // the catalogue as a retailer looks through it: swipes, a look, now and then a product is opened and closed again, at the end of a brand
+  // the next one. Until the app closes or the time is over; then once more from the start. look = ms between two swipes
+  L.browse = async (code, { list = ["Womens", "Mens"], minutes = 6, look = 450, every = 8, tries = 3, brands = 0 } = {}) => {
     const out = []; let M = {}; const pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 171 }); await L.do(`login of ${code}`, () => L.start(code)); for (const c of pool.slice(0, 3)) await L.book(c, { [c.sizes[0]]: 2 }, null, M).catch(() => {});
     for (let t = 1; t <= tries; t++) {
-      let swipes = 0, opened = 0, top = 0, seen = 0, where = ""; const t0 = Date.now(), min = () => ((Date.now() - t0) / 60000).toFixed(1), note = () => { top = Math.max(top, T.mem?.used || 0); }; T.fell = null;
-      await L.do(`try ${t}: looking through the catalogue`, async () => {
-        for (let k = 0; ; k++) {
-          const b = list[k % list.length]; where = b; await d.toTabs(); await d.openBrandById(b); await zz(2500);
-          for (let same = 0, last = -1; same < 3;) {
-            stop(); if (T.fell) throw new Error("the app closed by itself"); if (Date.now() - t0 > minutes * 60000) return `${minutes} minutes over, ${swipes} swipes, ${opened} products opened, highest ${top} MB`;
-            await T.stroke(210, T.H * 0.82, 200, T.H * 0.25); await zz(look); note(); const g = d.gridOf(read()); if (!g) { await d.goBack(); await zz(800); if (!d.gridOf(read())) break; continue; } if (g.last === last) same++; else same = 0; last = g.last; seen = Math.max(seen, g.last + 1); swipes++;
-            if (swipes % 10 === 0) say(`${b}, ${swipes} swipes, product ${g.last + 1} of ${g.count}, ${min()} min: ${L.mem()}`);
-            if (swipes % every === 0) { const x = await d.tile(Math.max(0, g.last - 2), null).catch(() => null); if (x?.n) { q().press(x.n.id); await d.soon(() => K.sheet(), 9000); await zz(1500); note(); if (K.sheet()) { await d.goBack(); await d.rest(600); } await zz(900); for (let j = 0; j < 4 && !d.gridOf(read()); j++) { await d.goBack(); await d.rest(500); } opened++; } }
+      let swipes = 0, opened = 0, top = 0, where = "", at = 0, over = false; const t0 = Date.now(), min = () => ((Date.now() - t0) / 60000).toFixed(1), peaks = []; T.fell = null;
+      (async () => { while (!over) { const m = T.mem; if (m) { if (m.used > top) top = m.used; const l = peaks[peaks.length - 1]; if (!l || m.used > l[1] + 250 || m.used < l[1] - 250) peaks.push([min(), m.used, m.free]); } await zz(400); } })();
+      const r = await L.do(`try ${t}: looking through the catalogue`, async () => {
+        for (let k = 0; !brands || k < brands; k++) {
+          const b = list[k % list.length]; where = b; await d.toTabs(); await d.openBrandById(b); await zz(2000);
+          for (let same = 0, last = -1; same < 4;) {
+            stop(); if (T.fell) throw new Error("the app closed by itself"); if (Date.now() - t0 > minutes * 60000) return `${minutes} minutes over, ${swipes} swipes, ${opened} products opened`;
+            await T.stroke(210, T.H * 0.82, 200, T.H * 0.25); await zz(look); const g = d.gridOf(read()); if (!g) { await d.goBack(); await zz(600); if (!d.gridOf(read())) break; continue; } if (g.last === last) { same++; await zz(900); } else same = 0; last = g.last; at = g.last + 1; swipes++;
+            if (swipes % 15 === 0) say(`${b}, ${swipes} swipes, product ${at} of ${g.count}, ${min()} min: ${L.mem()}`);
+            if (every && swipes % every === 0) { const x = read().item(g.i, Math.min(g.last, g.first + 1)).filter((n) => n.kind === "button").sort((a, c) => c.w * c.h - a.w * a.h)[0]; if (x) { q().press(x.id); await d.soon(() => K.sheet(), 7000); await zz(1000); for (let j = 0; j < 4 && !d.gridOf(read()); j++) { await d.goBack(); await d.rest(450); } opened++; } }
           }
         }
-      }).then((r) => { out.push(`try ${t}: ${r || `closed by itself after ${swipes} swipes, ${opened} products opened, ${min()} minutes, last seen in ${where}, highest ${top} MB`}`); say("BROWSE " + out[out.length - 1]); });
+        return `${brands} brands seen, ${swipes} swipes, ${opened} products opened`;
+      });
+      over = true; out.push(`try ${t}: ${r || `CLOSED BY ITSELF after ${min()} minutes, ${swipes} swipes, ${opened} products opened, in ${where} at product ${at}`}, highest ${top} MB`); say("BROWSE " + out[out.length - 1]); say("  memory (minute, MB used, MB free): " + peaks.map((x) => x.join("/")).join(" ").slice(0, 900));
       if (T.fell) T.fell = null; await zz(4000); const b = await L.cart(M, true).catch((e) => short(e.message)); say(`the cart afterwards: ${b || "complete"}`);
     }
     return out.join(" || ");

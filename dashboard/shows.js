@@ -278,7 +278,7 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
           for (let k = 0; k < 900; k++) {
             note(); const g = d.gridOf(read()); if (!g) throw oops(`the pages of ${b} are gone (screen: ${read().brief()})`);
             if (g.last === last) { if (++end > 3) break; await rest(1200); } else end = 0; last = g.last; n = Math.max(n, last + 1); say(`${b}: ${n} products seen, ${opened} opened${T ? `, the app uses ${T.mem?.used || "?"} MB` : ""}`);
-            if (k % 6 === 5) { const x = await d.tile(Math.max(0, last - 2), null).catch(() => null); if (x?.n) { q().press(x.n.id); await d.soon(() => sheet(), 9000); await wsleep(1500); note(); for (let j = 0; j < 5 && !d.gridOf(read()); j++) { await d.goBack(); await rest(600); } opened++; } }
+            if (k % 6 === 5) { const x = read().item(g.i, Math.min(g.last, g.first + 1)).filter((n) => n.kind === "button").sort((a, z) => z.w * z.h - a.w * a.h)[0]; if (x) { q().press(x.id); await d.soon(() => sheet(), 9000); await wsleep(1500); note(); for (let j = 0; j < 5 && !d.gridOf(read()); j++) { await d.goBack(); await rest(600); } opened++; } }
             q().showItem(g.i, Math.min(g.count - 1, last + 4)); await wsleep(1100);
           }
           seen.push(`${b} ${n}`);
