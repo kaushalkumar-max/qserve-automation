@@ -445,16 +445,22 @@ export function idDriver(frame, old) {
   }
 
   // ---------- catalogue ----------
+  const brandRows = (s) => s.nodes.filter((n) => n.kind === "button" && BRAND.test(n.label)).map((n) => { const m = n.label.match(BRAND); return { n, name: m[1].trim(), count: num(m[2]) }; });
+  // the catalogue's brands with their number of products
+  async function brandList() {
+    await goTab(1);
+    await until((s) => brandRows(s).length > 0, 45000, "the catalogue's brands"); await rest(700);
+    const list = brandRows(read());
+    const L = read().lists.find((l) => !l.grid && l.count > l.last + 1);   // brands further down
+    if (L) for (let i = L.last + 1; i < L.count; i++) { q().showItem(L.i, i); await rest(300); for (const r of brandRows(read())) if (!list.some((x) => x.name === r.name)) list.push(r); }
+    return list;
+  }
+  const notMenWomen = (list) => list.filter((r) => !/^(mens?|womens?)\b/i.test(r.name)).sort((a, b) => b.count - a.count);
   async function openBrand(want, keepFilter) {
     if (!byId()) { return old.openBrand(want); }
-    const rows = (s) => s.nodes.filter((n) => n.kind === "button" && BRAND.test(n.label)).map((n) => { const m = n.label.match(BRAND); return { n, name: m[1].trim(), count: num(m[2]) }; });
-    await goTab(1);
-    await until((s) => rows(s).length > 0, 45000, "the catalogue's brands"); await rest(700);
-    const list = rows(read());
-    const L = read().lists.find((l) => !l.grid && l.count > l.last + 1);   // brands further down
-    if (L) for (let i = L.last + 1; i < L.count; i++) { q().showItem(L.i, i); await rest(300); for (const r of rows(read())) if (!list.some((x) => x.name === r.name)) list.push(r); }
+    const rows = brandRows, list = await brandList();
     let note = "", name = brandMatch(list.map((r) => r.name), want);
-    const others = list.filter((r) => !/^(mens?|womens?)\b/i.test(r.name)).sort((a, b) => b.count - a.count);
+    const others = notMenWomen(list);
     if (!name && /^collection$/i.test(String(want))) name = others[0]?.name;      // the biggest brand that is not Men / Women
     if (!name) { const alt = list.slice().sort((a, b) => b.count - a.count)[0]; if (!alt) throw new StepFailed("the catalogue shows no brands"); name = alt.name; note = `"${want}" is not in this retailer's catalogue (it has ${list.map((r) => r.name).join(", ")}) - used ${name}`; }
     const total = list.find((r) => r.name === name).count;
@@ -1087,7 +1093,7 @@ export function idDriver(frame, old) {
   }
   // book by grade: the grade fills the sizes from the conversion table, then the sets. conf = { "Brand|Category": { grade: { size: ratio } } }
   // mix = every option in its own offer months (1 to 3 of them, 1 or 2 sets), else all sets in the first month
-  async function rtbMany({ brand, options, sets, mix }, conf, mem, progress) {
+  async function rtbMany({ brand, options, sets, mix, category }, conf, mem, progress) {
     mem.rtb ||= {}; let n = Object.keys(mem.rtb).length;
     return walk(brand, options, mem, async () => {
       let sh = sheetOf(read()); const code = sh.code;
@@ -1104,18 +1110,21 @@ export function idDriver(frame, old) {
       } else { await setMonths(sets); if (M.length) months[M[0].name] = sets; }
       await rest(300);
       sh = sheetOf(read()); const total = sh?.total || 0;
-      const match = Object.entries(conf).find(([, t]) => t[g] && Object.values(t[g]).reduce((a, v) => a + v, 0) * sets === total);
+      // the sizes stand in the sheet (an option can have fewer than its category); its table is the one with the same number at each of them
+      const own = Object.fromEntries((sh?.boxes || []).filter((x) => String(x.label).trim()).map((x) => [String(x.label).trim(), num(x.value) || 0])), sum = (t) => Object.values(t).reduce((a, v) => a + v, 0), full = sum(own) > 0 && sum(own) * sets === total;
+      const all = Object.entries(conf).filter(([, t]) => t[g]), match = all.find(([, t]) => full && Object.entries(own).every(([z, v]) => (t[g][z] || 0) === v)) || all.find(([, t]) => sum(t[g]) * sets === total);
       if (!total || !match) return { code, skip: "already handled in this test", why: "its category is not in the conversion table" };
       const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
-      mem.rtb[code] = { grade: g, ratios: match[1][g], sets, months, qty: total, category: match[0].split("|")[1] };
+      mem.rtb[code] = { grade: g, ratios: full ? own : match[1][g], sets, months, qty: total, category: match[0].split("|")[1] };
       n++; return { code, grade: g, pcs: total };
-    }, progress);
+    }, progress, "booked", category);
   }
 
   // fill the Rating to Qty Conversion table of `count` categories of a brand: row = size, column = grade, then Save
   async function rtbConfigure(brandWord, count, valueOf) {
     if (!byId()) return old.rtbConfigure(brandWord, count, valueOf);
     const HEAD = /^Brand: (.+?) \| Category: (.+)$/, page = (s) => s.has(/^\* ?Fill the size ratio/i);
+    const biggest = /^collection$/i.test(String(brandWord)) && !page(read()) ? notMenWomen(await brandList()).map((r) => r.name) : [];
     if (!page(read())) {
       await goTab(0);
       await act((s) => s.nodes.filter((n) => n.kind === "button" && n.y < 150 && n.x < 45 && n.w < 70 && !/[A-Za-z0-9]/.test(n.label)).sort((a, b) => a.y - b.y)[0], (s) => s.has(/^(General Reports|Refresh)$/), "the menu", { wait: 2000 });
@@ -1132,7 +1141,8 @@ export function idDriver(frame, old) {
     }
     const names = [...new Set(heads.map((h) => h.brand))];
     let brand = brandMatch(names, brandWord);
-    if (!brand && /^collection$/i.test(brandWord)) brand = names.filter((x) => !/^(mens?|womens?)\b/i.test(x)).map((x) => [x, heads.filter((h) => h.brand === x).length]).sort((a, b) => b[1] - a[1])[0]?.[0];
+    // "Collection" = the biggest brand that is not Men / Women, as in every other test
+    if (!brand && /^collection$/i.test(brandWord)) brand = biggest.find((x) => names.includes(x)) || names.filter((x) => !/^(mens?|womens?)\b/i.test(x)).map((x) => [x, heads.filter((h) => h.brand === x).length]).sort((a, b) => b[1] - a[1])[0]?.[0];
     if (!brand) throw new StepFailed(`no ${brandWord} categories on the page (brands: ${names.join(", ")})`);
     const mine = heads.filter((h) => h.brand === brand), done = {};
     for (const [ci, h] of mine.slice(0, count).entries()) {

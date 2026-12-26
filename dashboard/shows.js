@@ -139,9 +139,13 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
   }
   // "Save and Exit" on the card of a retailer who is not open
   async function leave(code) {
-    await d.openRetailers(); await d.retailerCards(); const s = read(), card = s.nodes.find((n) => n.kind === "button" && n.label.includes(String(code)) && n.w > 250), b = card && s.nodes.find((n) => n.kind === "button" && /^Save and Exit$/i.test(n.label) && n.y > card.y && n.y < card.y + card.h);
-    if (!b) throw oops(`${code}'s card has no "Save and Exit"`); await press(b, 1500); const y = box()?.buttons.find((n) => /^(yes|ok|save and exit)$/i.test(n.label)); if (y) await press(y, 1500);
-    if (!(await d.soon((x) => !x.busy() && !x.dialog() && !x.nodes.some((n) => n.label.includes(String(code)) && n.w > 250), 45000))) throw oops(`${code} is still on the phone after "Save and Exit"${box() ? ` (the app says "${short(box().text, 80)}")` : ""}`); await d.toTabs();
+    await d.openRetailers(); await d.retailerCards(); const there = (x) => x.nodes.some((n) => n.label.includes(String(code)) && n.w > 250);
+    for (let t = 0; t < 3; t++) {                                   // a press that did nothing (no "Saving...", no question) is made again
+      const s = read(), card = s.nodes.find((n) => n.kind === "button" && n.label.includes(String(code)) && n.w > 250), b = card && s.nodes.find((n) => n.kind === "button" && /^Save and Exit$/i.test(n.label) && n.y > card.y && n.y < card.y + card.h);
+      if (!b) { if (t) break; throw oops(`${code}'s card has no "Save and Exit"`); } await press(b, 700);
+      const y = box()?.buttons.find((n) => /^(yes|ok|save and exit)$/i.test(n.label)); if (y) await press(y, 1500); if (await d.soon((x) => x.busy() || x.dialog() || !there(x), 5000)) break;
+    }
+    if (!(await d.soon((x) => !x.busy() && !x.dialog() && !there(x), 45000))) throw oops(`${code} is still on the phone after "Save and Exit"${box() ? ` (the app says "${short(box().text, 80)}")` : ""}`); await d.toTabs();
   }
   const prefillOn = () => { const v = E.prefs.get("flutter.prefill_ratio"); return v == null || String(v) !== "false"; };
   async function prefill(on) {

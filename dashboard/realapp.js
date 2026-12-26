@@ -992,7 +992,13 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const conf = st.rtbConf || {}; if (!Object.keys(conf).length) throw new StepFailed("fill Rating to Qty Conversion first (rtb_config in this test)");
     const brand = Object.keys(conf)[0].split("|")[0];
     st.walk.rtb = st.rtbBooked ||= {};
-    const r = await d.rtbMany({ brand, options: b.options, sets: b.sets, mix: /different/i.test(b.months || "") }, conf, st.walk, say);
+    // only the categories of the table can be booked by grade: one after the other, with the brand's filter
+    const r = { brand, out: [], problems: [], skipped: [], note: "" };
+    for (const k of Object.keys(conf)) {
+      const n = r.out.length; if (n >= b.options) break;
+      const x = await d.rtbMany({ brand, category: k.split("|")[1], options: b.options - n, sets: b.sets, mix: /different/i.test(b.months || "") }, conf, st.walk, (t) => say(String(t).replace(/^(\d+) of \d+/, (m, v) => `${n + +v} of ${b.options}`)));
+      r.out.push(...x.out); r.problems.push(...x.problems); r.skipped.push(...x.skipped); r.note ||= x.note;
+    }
     const pcs = r.out.reduce((a, x) => a + x.pcs, 0), got = r.out.length;
     st.expected += pcs; st.bookedPcs = (st.bookedPcs || 0) + pcs; st.options += got; st.bookedOpts = (st.bookedOpts || 0) + got;
     if (!got) throw new StepFailed(`no option could be booked by grade${r.problems.length ? `: ${r.problems.slice(-2).map((p) => `${p.code}: ${p.skip}`).join(" | ")}` : ""}`);
