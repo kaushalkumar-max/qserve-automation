@@ -36,3 +36,11 @@ export function tsleep(ms, t = run) {
     t.waits.add(halt); wsleep(ms).then(() => { t.waits.delete(halt); if (isStopped(t)) no(new Stopped()); else ok(); });
   });
 }
+// the answer of a server, for a test that may be stopped meanwhile: the server ends its work, the test does not wait for it
+export function orStop(p, t = run) {
+  if (!t || t.tidy) return p;
+  return new Promise((ok, no) => {
+    const halt = () => { t.waits.delete(halt); no(new Stopped()); }; if (t.on) return void wsleep(25).then(halt, halt);
+    t.waits.add(halt); p.then((v) => { t.waits.delete(halt); ok(v); }, (e) => { t.waits.delete(halt); no(e); });
+  });
+}

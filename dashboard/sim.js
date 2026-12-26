@@ -8,7 +8,7 @@ export class StepFailed extends Error {}
 // as a warning - the step does not fail and the test goes on
 export class NotHere extends StepFailed { constructor(m) { super(m); this.nothere = true; } }
 export const noReport = (name, shown) => new NotHere(`⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${name}" report (the client settings hide it) - nothing to check here. It shows: ${(shown || []).join(", ") || "none"}`);
-import { tsleep as wsleep } from "./wtimer.js";
+import { tsleep as wsleep, orStop } from "./wtimer.js";
 import { TS_BLOCKS, tsNames, isTs } from "./tradeshow-steps.js";
 import { BUG_BLOCKS, bugNames, isBug } from "./bug-steps.js";
 const sleep = (ms) => wsleep(ms);   // keeps its pace in a background tab
@@ -19,7 +19,7 @@ const API_LINE = /(GET|POST)\s+(\/api\/[^\s?]+)\S*\s+([A-Z][A-Z0-9-]*)\s+(\d{3}\
 
 // ---------- QArt API (read what reached the server) ----------
 async function api(path, opts = {}) {
-  const r = await fetch(apiBase() + "/api/" + path, opts);
+  const r = await orStop(fetch(apiBase() + "/api/" + path, opts));
   if (!r.ok) throw new Error(`${path} → ${r.status}`);
   return r.headers.get("content-type")?.includes("json") ? r.json() : r.text();
 }
@@ -921,7 +921,7 @@ export async function portalAdmin(action, body) {
   for (let i = 0; ; i++) {
     let err = "";
     try {
-      const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
+      const r = await orStop(fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) }));
       const j = await r.json().catch(() => ({}));
       if (r.ok && !j.error) return j;
       err = j.error || `portal step failed (${r.status})`;
@@ -932,13 +932,13 @@ export async function portalAdmin(action, body) {
 }
 // a long portal action that says what it is doing while it works (one JSON line each, the result last)
 export async function portalStream(action, body, say) {
-  let out = null;
+  let out = null; const w = action === "deactivate" ? (p) => p : orStop;   // options switched off are switched on again at the end: a stopped test must know that they are off
   try {
-    const r = await fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) });
+    const r = await w(fetch("/api/portal-admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...body, portal: window.__qPortal || "debug" }) }));
     if (!r.ok || !r.body) { const j = await r.json().catch(() => ({})); throw new StepFailed(j.error || `portal step failed (${r.status})`); }
     const rd = r.body.getReader(), dec = new TextDecoder(); let rest = "";
     for (;;) {
-      const { done, value } = await rd.read(); rest += done ? dec.decode() : dec.decode(value, { stream: true });
+      const { done, value } = await w(rd.read()); rest += done ? dec.decode() : dec.decode(value, { stream: true });
       const lines = rest.split("\n"); rest = lines.pop();
       for (const x of lines) { if (!x.trim()) continue; const j = JSON.parse(x); if (j.error) throw new StepFailed(j.error); if (j.say) say?.(j.say); if (j.out) out = j.out; }
       if (done) break;
