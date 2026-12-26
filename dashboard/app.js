@@ -641,6 +641,7 @@ function liveLine(r) {
   if (!r && S.phoneMode === "tab") { const s = S.tab?.state; return s === "on" ? `<i class="ok"></i><b>Tablet connected</b>` : s === "looking" ? `<span class="spin"></span><b>Looking for the tablet</b>` : `<i class="${s === "lost" || s === "busy" ? "bad" : "off"}"></i><b>${s === "lost" ? "The tablet does not answer" : s === "busy" ? "In use by another dashboard" : "No tablet connected"}</b>`; }
   if (!r) return S.phoneMode !== "real" && !S.simReady ? `<span class="spin"></span><b>Loading…</b>` : `<i class="ok"></i><b>Ready</b>`;
   const at = active(r) && S.local.running && S.local.pos?.[1] > 1 ? ` ${S.local.pos.join(" of ")}` : "";
+  if (active(r) && (S.local.halt || S.halting === r.run_id)) return `<span class="spin"></span><b>Stopping</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
   return `${active(r) ? `<span class="spin"></span>` : `<i class="${r.passed ? "ok" : "bad"}"></i>`}<b>${STATE[r.status] || esc(r.status)}${at}${active(r) && /\d+ of \d+ options/.test(r.message || "") ? ` · ${r.message.match(/\d+ of \d+ options/)[0]}` : ""}</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
 }
 
