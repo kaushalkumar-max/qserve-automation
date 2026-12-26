@@ -473,5 +473,32 @@
     });
     return out.join(" || ");
   };
+  // how big the photos are that the catalogue loads (pixels, and the memory one of them takes when it is drawn)
+  L.photoSizes = async (code, { brands = ["Womens", "Mens"], n = 30 } = {}) => {
+    const all = await S.catalogueFor(code), out = [], size = (u) => new Promise((ok) => { if (!u) return ok(null); const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.onerror = () => ok(null); i.src = u; setTimeout(() => ok(null), 20000); });
+    for (const b of brands) { const l = all.filter((p) => p.Brand === b), pick = Array.from({ length: Math.min(n, l.length) }, (_, i) => l[Math.floor(i * l.length / Math.min(n, l.length))]); if (pick[0]) say(`${b}: photo ${String(pick[0].ImageUrl).split("?")[0]} · small one ${String(pick[0].ImageThumbNail).split("?")[0]}`); for (const [name, k] of [["photo", "ImageUrl"], ["small one", "ImageThumbNail"]]) { const z = (await Promise.all(pick.map((p) => size(p[k])))).filter(Boolean), mb = z.map(([w, h]) => w * h * 4 / 1048576).sort((a, c) => a - c); const row = `${b}, ${name}: ${z.length} of ${pick.length} loaded, ${mb.length ? `middle ${mb[Math.floor(mb.length / 2)].toFixed(1)} MB each, biggest ${mb[mb.length - 1].toFixed(1)} MB` : ""} · ${[...new Set(z.map((x) => x.join("x")))].slice(0, 8).join(", ")}`; out.push(row); say("  " + row); } }
+    return out.join(" || ");
+  };
+  // the catalogue as a retailer looks through it: a swipe, a look, now and then a product is opened, looked at and closed again. Goes on
+  // until the app closes or the time is over; then once more from the start
+  L.browse = async (code, { list = ["Womens", "Mens"], minutes = 12, look = 1100, every = 6, tries = 2 } = {}) => {
+    const out = []; let M = {}; const pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 171 }); await L.do(`login of ${code}`, () => L.start(code)); for (const c of pool.slice(0, 3)) await L.book(c, { [c.sizes[0]]: 2 }, null, M).catch(() => {});
+    for (let t = 1; t <= tries; t++) {
+      let swipes = 0, opened = 0, top = 0, seen = 0, where = ""; const t0 = Date.now(), min = () => ((Date.now() - t0) / 60000).toFixed(1), note = () => { top = Math.max(top, T.mem?.used || 0); }; T.fell = null;
+      await L.do(`try ${t}: looking through the catalogue`, async () => {
+        for (let k = 0; ; k++) {
+          const b = list[k % list.length]; where = b; await d.toTabs(); await d.openBrandById(b); await zz(2500);
+          for (let same = 0, last = -1; same < 3;) {
+            stop(); if (T.fell) throw new Error("the app closed by itself"); if (Date.now() - t0 > minutes * 60000) return `${minutes} minutes over, ${swipes} swipes, ${opened} products opened, highest ${top} MB`;
+            await T.stroke(210, T.H * 0.82, 200, T.H * 0.25); await zz(look); note(); const g = d.gridOf(read()); if (!g) { await d.goBack(); await zz(800); if (!d.gridOf(read())) break; continue; } if (g.last === last) same++; else same = 0; last = g.last; seen = Math.max(seen, g.last + 1); swipes++;
+            if (swipes % 10 === 0) say(`${b}, ${swipes} swipes, product ${g.last + 1} of ${g.count}, ${min()} min: ${L.mem()}`);
+            if (swipes % every === 0) { const x = await d.tile(Math.max(0, g.last - 2), null).catch(() => null); if (x?.n) { q().press(x.n.id); await d.soon(() => K.sheet(), 9000); await zz(1500); note(); if (K.sheet()) { await d.goBack(); await d.rest(600); } await zz(900); for (let j = 0; j < 4 && !d.gridOf(read()); j++) { await d.goBack(); await d.rest(500); } opened++; } }
+          }
+        }
+      }).then((r) => { out.push(`try ${t}: ${r || `closed by itself after ${swipes} swipes, ${opened} products opened, ${min()} minutes, last seen in ${where}, highest ${top} MB`}`); say("BROWSE " + out[out.length - 1]); });
+      if (T.fell) T.fell = null; await zz(4000); const b = await L.cart(M, true).catch((e) => short(e.message)); say(`the cart afterwards: ${b || "complete"}`);
+    }
+    return out.join(" || ");
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
