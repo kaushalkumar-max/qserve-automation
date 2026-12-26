@@ -502,6 +502,44 @@
     return out.join(" || ");
   };
 
+  // the sheet of an option when several retailers are logged in: everyone's sizes, one set in the first month, Add to cart.
+  // plan = { retailer: { size: pieces } }. Tells how the sheet looked before and whether Add to cart closed it
+  L.forAll = async (option, plan, { wait = null, tries = 1 } = {}) => {
+    await d.toTabs(); const t0 = Date.now(); if (!(await d.openOption(option))) throw new Error(`the search does not find ${option}`); await d.until((x) => d.multiSheet(x), 20000, "the sheet for all retailers"); const open = Date.now() - t0; await d.rest(700); const m0 = d.multiSheet(read()), had = Object.fromEntries(m0.codes.map((c, j) => [c, m0.sizes.reduce((a, z) => a + (+z.boxes[j]?.value || 0), 0)]));
+    if (wait) await wait(); const t1 = Date.now();
+    for (let t = 0; t < 5; t++) { let n = 0; const m = d.multiSheet(read()); for (const z of m.sizes) z.boxes.forEach((b, j) => { const v = String(plan[m.codes[j]]?.[z.size] ?? ""); if (b && b.enabled && String(b.value || "") !== v) { q().setText(b.id, v); n++; } }); if (!n) break; await d.rest(350); }
+    for (let t = 0; t < 30; t++) { let hit = null; d.multiSheet(read()).months.forEach((x, i) => x.cells.forEach((c, j) => { const v = i === 0 && plan[d.multiSheet(read()).codes[j]] ? 1 : 0; if (c.value !== v) hit ||= c.value < v ? c.plus : c.minus; })); if (!hit) break; await press(hit, 220); }
+    let closed = false, k = 0; const t2 = Date.now(); while (!closed && k < tries) { k++; await press(d.multiSheet(read()).add); closed = !!(await d.soon((x) => !d.multiSheet(x), 10000)); }
+    const r = { had, open, type: t2 - t1, add: Date.now() - t2, closed, k, said: box() ? short(box().text, 90) : "" }; if (closed) await d.toTabs(); return r;
+  };
+  // the app was closed (battery, too little memory) and is opened again with several retailers: it saves for one after the other, about
+  // 4 s each. An option that is opened in this time: does Add to cart work, and what is on the portal afterwards?
+  L.openFast = async ({ n = 4, seed = 241 } = {}) => {
+    const codes = [], out = [], tell = (t) => { out.push(t); say("FAST " + t); }; for (let i = 0; i < n; i++) codes.push(await L.make(`Open Again ${i + 1}`));
+    const pool = await L.pool(codes[0], { brands: /^(mens|womens)$/i, seed, sizes: 3 }), M = Object.fromEntries(codes.map((c) => [c, {}])), put = async (c, f, o) => { const p = Object.fromEntries(codes.map((x, i) => [x, f(i)])), r = await L.forAll(c.option, p, o); if (r.closed) for (const x of codes) M[x][c.option] = { sizes: p[x], months: { x: 1 } }; return r; };
+    await L.do(`${n} retailers log in`, async () => { await L.start(codes[0]); for (const c of codes.slice(1)) await K.second(c); return codes.join(", "); }); const [a, b] = pool, z = (c, i, v) => ({ [c.sizes[i % 2]]: v });
+    await L.do("two options for all", async () => { await put(a, (i) => z(a, 0, 2 + i)); await put(b, (i) => z(b, 1, 3 + i)); });
+    await L.do("closed, opened again, the first option at once", async () => {
+      await L.swipe(1500); const since = () => secs(Date.now() - L.up); let when = ""; const r = await put(a, (i) => z(a, 0, 7 + i), { tries: 3, wait: async () => { when = since(); await L.until(L.up + 4300 * n + 9000); } });
+      await L.pic("fast-add"); tell(`sheet open ${when}s after the start, it showed ${JSON.stringify(Object.values(r.had))}, Add to cart after ${since()}s: ${r.closed ? `closed after ${r.k} tap(s)` : `${r.k} taps, the sheet stays open${r.said ? `, "${r.said}"` : ", no message"}`}`); if (!r.closed || r.k > 1) found(`opened again with ${n} retailers, the first option at once: Add to cart does nothing (${r.k} taps)`);
+      if (!r.closed) await d.toTabs(); const l = await d.retailerCards(); await d.toTabs(); tell(`carts ${l.map((x) => `${x.code} ${x.qty}`).join(", ")} · should be ${codes.map((c) => total(M[c])).join(", ")}`);
+      const again = await put(a, (i) => z(a, 0, 7 + i)); tell(`the same once more: ${again.closed ? "works" : "does nothing"}, it showed ${JSON.stringify(Object.values(again.had))}`);
+    });
+    await L.do("submit", async () => { await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await zz(8000); for (const c of codes) { const bad = await L.portal(c, M[c]); if (bad) found(`opened again: ${c}: ${bad}`); tell(`${c}: portal ${bad ? "DIFFERENT" : "the same"}`); } });
+    return out.join(" || ");
+  };
+  // a group with two big orders on one tablet: login, cart, change of the retailer, booking for both, the app's own save, Submit
+  L.heavy = async (a = "20062", b = "26566", { books = 4 } = {}) => {
+    const out = [], tell = (t) => { out.push(t); say("HEAVY " + t); }, mem = () => `${T?.mem?.used || "?"} MB`, was = {}; for (const c of [a, b]) was[c] = (await X.dashboardExcel(c)).active; tell(`on the portal: ${[a, b].map((c) => `${c} ${Object.keys(was[c]).length} options`).join(", ")}`);
+    await L.do(`login of ${a}`, async () => { const t = await L.start(a); tell(`login ${a}: ${short(t.split(" > ").pop(), 60)}, ${mem()}`); }); await L.do(`${b} added`, async () => { const [ms] = await L.ms(() => K.second(b)); tell(`second retailer added in ${secs(ms)}s, ${mem()}`); });
+    for (const c of [a, b]) await L.do(`change to ${c}`, async () => { const [m1] = await L.ms(() => d.switchRetailer(c)); const [m2, x] = await L.ms(() => d.cartTotals()); await L.pic(`heavy-${c}`); await d.toTabs(); const n = Object.keys(was[c]).length, q0 = Object.values(was[c]).reduce((s, y) => s + y.qty, 0); if (x.options !== n || x.qty !== q0) found(`${c} with a second retailer: the cart says ${x.options} options, ${x.qty} pcs, the portal ${n}, ${q0}`); tell(`${c}: changed in ${secs(m1)}s, cart ${x.options} options, ${x.qty} pcs in ${secs(m2)}s, ${mem()}`); });
+    const pool = (await L.pool(a, { brands: /^mufti$/i, seed: 251 })).filter((c) => !was[a][c.option] && !was[b][c.option]).slice(0, books), M = { [a]: {}, [b]: {} };
+    await L.do(`${books} options for both`, async () => { for (const c of pool) { const p = { [a]: { [c.sizes[0]]: 2 }, [b]: { [c.sizes[1]]: 3 } }, r = await L.forAll(c.option, p); if (!r.closed) found(`${c.option} for both: Add to cart does nothing`); else for (const x of [a, b]) M[x][c.option] = 1; tell(`${c.option}: sheet after ${secs(r.open)}s, typed ${secs(r.type)}s, Add to cart ${secs(r.add)}s`); } });
+    await L.do("the app's own save with both", async () => { const at = L.nextSave(8000); await d.goTab(0); await L.until(at - 4000); tell(`own save: ${await L.block(40000)}, ${mem()}`); });
+    await L.do("submit both", async () => { const [ms, x] = await L.ms(() => d.confirmOrder(() => {})); await d.logoutAfterSubmit(); tell(`submitted in ${secs(ms)}s (the app ${x?.seconds}s)${x?.notes?.length ? ` · ${x.notes.join(" / ")}` : ""}`); await zz(8000); for (const c of [a, b]) { const now = (await X.dashboardExcel(c)).active, want = Object.keys(was[c]).length + Object.keys(M[c]).length, lost = Object.entries(was[c]).filter(([o, y]) => now[o]?.qty !== y.qty).map(([o]) => o); if (Object.keys(now).length !== want || lost.length) found(`${c} after Submit of both: ${Object.keys(now).length} options, ${want} expected; changed: ${lost.slice(0, 5).join(", ")}`); tell(`${c}: portal ${Object.keys(now).length} of ${want} options, ${lost.length} changed`); } });
+    return out.join(" || ").slice(0, 3500);
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
