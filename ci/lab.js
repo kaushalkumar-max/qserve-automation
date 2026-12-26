@@ -454,6 +454,17 @@
     return out.join(" || ").slice(0, 3600);
   };
 
+  // a big order: one size is changed for all its options at once (size report, tick all, Edit Size). How long does the tablet need,
+  // and is every option right on the portal afterwards?
+  L.editAll = async (code, { size = "L", value = 3 } = {}) => {
+    const out = [], tell = (t) => { out.push(t); say("EDIT " + t); }; await L.do(`login of ${code}`, () => L.next(code)); const c0 = await d.cartTotals(); await d.toTabs(); const was = (await X.dashboardExcel(code)).active; tell(`cart: ${c0.options} options, ${c0.qty} pcs, ${Object.keys(was).length} on the portal`);
+    const isSize = (l) => l.trim().split(/\s+/).slice(1).join(" ") === size || l.trim().endsWith(" " + size) && l.trim().split(/\s+/).length === 2; let r = null;
+    await L.do(`Edit Size ${size}: ${value} for all options`, async () => { const t0 = Date.now(), D = L.diary(); r = await d.sizeEdit("Size Wise Report At Category", size, 0, value, () => {}); tell(`${r.ticked} options of ${r.group}: ${r.oldQty} -> ${r.newQty} pcs in ${secs(Date.now() - t0)}s (${D.end()})`); });
+    const c1 = await d.cartTotals(); await d.toTabs(); tell(`cart now ${c1.options} options, ${c1.qty} pcs, it should have ${c0.qty - (r?.oldQty || 0) + (r?.newQty || 0)}`); await L.pic("edit-all");
+    await L.do("submit", async () => { await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await zz(8000); const now = (await X.dashboardExcel(code)).active; let changed = 0, wrong = []; for (const [o, x] of Object.entries(now)) { const w = was[o]; if (!w) { wrong.push(`${o} is new`); continue; } for (const [l, v] of Object.entries(x.lines)) { const before = w.lines[l] || 0; if (v !== before) { changed++; if (!isSize(l) || v % value) wrong.push(`${o} ${l}: ${before} -> ${v}`); } } } for (const o of Object.keys(was)) if (!now[o]) wrong.push(`${o} is gone`); const q = Object.values(now).reduce((a, x) => a + x.qty, 0); tell(`portal: ${Object.keys(now).length} options, ${q} pcs${q === c1.qty ? " like the cart" : ` -> the cart had ${c1.qty}`}, ${changed} lines changed${wrong.length ? `, WRONG: ${wrong.slice(0, 5).join("; ")} (${wrong.length})` : ""}`); if (q !== c1.qty || wrong.length) found(`Edit Size for all: ${out[out.length - 1]}`); });
+    return out.join(" || ");
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
