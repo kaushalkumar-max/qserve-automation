@@ -1525,7 +1525,7 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
     const shown = await d.login(who.code, who.pw);
     const t = await d.cartTotals();
     st.expected = t.qty; st.options = t.options; st.loggedIn = true; st.loginCart = t.qty; st.bookedPcs = 0; st.deleted = 0; st.edited = 0;
-    st.op = !!d.find("CONFIRM ORDER"); st.catalogue = null;
+    st.op = byId() ? !!d.read().btn(/^CONFIRM ORDER$/i) : !!d.find("CONFIRM ORDER"); st.catalogue = null;
     return { who: shown, retailer: who.code, cart: t.qty, ...(added || made ? { warning: true } : {}),
       note: made + (added ? "⚠ the test has no Log in step here - logged in first · " : "") + `as ${who.code} · cart ${t.qty} pcs${st.op ? " · Open Portal (CONFIRM ORDER)" : ""}`, ...(st.op ? { open_portal: true } : {}) };
   }
