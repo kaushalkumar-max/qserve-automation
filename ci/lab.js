@@ -410,5 +410,12 @@
     await L.do("search on Home", async () => { await d.goTab(0); const i = read().nodes.find((n) => n.y > 80 && n.y < 260 && /search/i.test(String(n.label))); tell("search box " + at(i)); if (i) { await L.finger(i.x + i.w / 2, i.y + i.h / 2); await zz(2500); await L.pic("kb6-search"); const t = read().inputs()[0]; if (t) { q().setText(t.id, pool[1].option.slice(0, 4)); await zz(2500); await L.pic("kb7-hits"); tell("hits: " + L.scr(300)); } } await d.toTabs(); });
     return out.join(" || ").slice(0, 3000);
   };
+  // the moment of the app's own save: how long does the app not react to a finger?
+  L.stall = async (code, { saves = 2 } = {}) => {
+    await L.do(`login of ${code}`, () => L.start(code)); const c = await d.cartTotals(); await d.toTabs(); const pool = await L.pool(code, { brands: /^mufti$/i, seed: 97 }), out = []; let k = 0;
+    say(`no save at the moment, ${c.options} options in the cart: ${await L.block(12000)}`);
+    for (let i = 0; i < saves; i++) { const at = L.nextSave(45000); await L.until(at - 40000); for (let j = 0; j < 2; j++) { const p = pool[k++]; await L.book(p, { [p.sizes[0]]: 1 }, null, {}).catch((e) => say(short(e.message))); } await d.goTab(0); await L.until(at - 4000); const t = await L.block(26000); out.push(`save ${i + 1}, ${c.options} options in the cart: ${t}`); say("STALL " + out[out.length - 1]); }
+    return out.join(" || ");
+  };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()
