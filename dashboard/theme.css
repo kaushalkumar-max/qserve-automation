@@ -372,3 +372,13 @@ h1 { font-family: var(--sans); font-size: 24px; font-weight: 600; letter-spacing
 .sl-line div { flex: 1; min-width: 0; } .sl-line b { display: block; font-weight: 600; } .sl-line small { color: var(--muted); font-size: 12.5px; } .sl-line u { color: #b35c00; text-decoration: none; font-weight: 600; }
 .sl-line p { flex-basis: 100%; margin: 4px 0 0; padding: 8px 11px; border-radius: 9px; background: rgba(239,65,54,.06); color: var(--ink); line-height: 1.45; }
 .lv-line i.off { background: #b3adae; }
+
+/* "Stop test": in the place of "Run test", and above the phone while a test plays */
+.btn.stop, .btn.stop:hover { background: var(--ink); color: #fff; }
+.btn.stop:hover { opacity: .88; }
+.btn.stop:disabled { opacity: 1; }
+.stopb { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: var(--ink); color: #fff; font: 600 12.5px var(--sans); white-space: nowrap; cursor: pointer; }
+.stopb:hover { opacity: .88; } .stopb:disabled { background: var(--line2); color: var(--muted); cursor: default; opacity: 1; }
+.stopb[hidden], .net[hidden] { display: none; }
+.stopb:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.b-stopped { color: var(--muted); border-color: var(--line); }

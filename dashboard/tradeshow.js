@@ -5,7 +5,7 @@ import { StepFailed, portalAdmin, portalStream, retailerName, catalogueFor } fro
 import { realDriver } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { phoneEnv } from "./phone-env.js";
-import { wsleep } from "./wtimer.js";
+import { tsleep as wsleep } from "./wtimer.js";
 
 const short = (t, n = 150) => String(t || "").replace(/\s+/g, " ").trim().slice(0, n);
 const secs = (ms) => { const s = Math.round(ms / 1000); return s < 90 ? `${s}s` : `${Math.floor(s / 60)} min ${s % 60}s`; };

@@ -8,7 +8,7 @@ import { twoPhones } from "./tradeshow.js";
 import { realDriver } from "./realapp.js";
 import { idDriver } from "./realid.js";
 import { dashboardExcel, compare } from "./cart-export.js";
-import { wsleep } from "./wtimer.js";
+import { tsleep as wsleep } from "./wtimer.js";
 
 const BUSY = /Logging in|Fetching|Saving|Submitting|Syncing|Loading|Please wait/i, SAVE = /\/Order\/Save$/i, DAY = 86400000;
 const RATIO = { S: 1, M: 2, L: 3, XL: 2 }, LEGS = { 30: 2, 32: 3, 34: 1 };

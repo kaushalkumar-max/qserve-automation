@@ -1,4 +1,4 @@
-import { wsleep } from "./wtimer.js";
+import { wsleep, startRun, stopRun, tidyRun, Stopped } from "./wtimer.js";
 // QServe Test Manager - static dashboard (no build step).
 // Tests run right here: the real QArt App Simulator loads in the phone frame on
 // the right (served from this site, see vercel.json) and sim.js taps through it.
@@ -92,6 +92,7 @@ const ICON = {
   ok: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>',
   upload: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#58a6ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>',
   play: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l13 8-13 8z"/></svg>',
+  stop: '<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2.5"/></svg>',
   phone: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>',
   globe: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
 };
@@ -155,12 +156,13 @@ const lastWords = (r) => {
 // The database is a small free one: what this page knows is not asked for. The run that plays here is kept here (S.local.row), every
 // change that is saved goes into it as well. A run of another page is asked for its last change only, and read as a whole when a step has ended
 async function loadRun(id) {
-  if (S.local.row?.run_id === id) return { ...S.local.row };
+  if (S.local.row?.run_id === id) return settled({ ...S.local.row });
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
   return data ? settled(data) : data;
 }
-// a run whose tab was closed never finishes: no sign of life for 4 minutes = stopped (raw = what the database says)
-const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - new Date(r.updated_at || r.created_at).getTime() > 4 * 60000
+// a run whose tab was closed never finishes: no sign of life for 4 minutes = stopped (raw = what the database says). The database's word
+// for a test that was stopped is "cancelled"
+const settled = (r) => (r.status === "cancelled" ? { ...r, raw: r.status, status: "stopped" } : active(r) && !S.local.ids.has(r.run_id) && Date.now() - new Date(r.updated_at || r.created_at).getTime() > 4 * 60000
   ? { ...r, raw: r.status, status: "stopped", message: "Stopped: the tab running this test was closed" } : r);
 const LIGHT = "run_id,status,updated_at,message,current_step_index,duration_seconds,passed";
 async function peekRun() {
@@ -376,8 +378,10 @@ function renderRunbar() {
   $("h2", el).textContent = n > 1 ? `${n} ${boxes.length === 1 ? boxes[0] + " " : ""}tests` : l[0]?.name || "No test chosen";
   $(".ret span", el).textContent = `Login retailer on ${S.portal === "qa" ? "QA" : "Debug"}`;
   if (document.activeElement !== rc) rc.value = defaultRetailer();
-  run.disabled = !(n > 0 && !S.busy && !S.local.running);
-  run.innerHTML = S.local.running ? `<span class="spin"></span> Running…` : `${ICON.play} ${n > 1 ? `Run ${n} tests` : "Run test"}`;
+  const on = S.local.running, more = on && S.local.pos?.[1] > 1;
+  run.dataset.act = on ? "stop" : "run"; run.classList.toggle("stop", on); run.disabled = on ? !!S.local.halt : !(n > 0 && !S.busy);
+  run.title = on ? `Stops the running test at once${more ? ", the ones after it do not start" : ""}` : "";
+  run.innerHTML = on ? (S.local.halt ? `<span class="spin"></span> Stopping…` : `${ICON.stop} Stop ${more ? "tests" : "test"}`) : `${ICON.play} ${n > 1 ? `Run ${n} tests` : "Run test"}`;
   $(".err", el).textContent = S.error || "";
 }
 
@@ -413,6 +417,7 @@ function ensureLiveShell() {
   if (!el.dataset.built) {
     el.dataset.built = "1";
     el.innerHTML = `<div class="lv-top"><div class="lv-line" id="liveTop"></div>
+        <button class="stopb" id="stopLive" data-act="stop" hidden></button>
         <button class="net" id="netSwitch" role="switch" aria-checked="true"><span>Internet</span><i></i></button></div>
       <div class="modes">
         <div class="phone-mode" id="phoneMode">
@@ -562,7 +567,7 @@ const phoneFrame = () => (S.phoneMode === "tab" ? S.tab.frame : S.frame);
 function setPhoneMode(mode) {
   const f = S.frame; if (!f) return; const was = S.phoneMode;
   markPhoneMode(mode); $("#phoneSlot").hidden = mode === "tab"; $("#tabPanel").hidden = mode !== "tab";
-  $("#netSwitch").hidden = mode === "tab";
+  $("#netSwitch").hidden = mode === "tab" || S.local.running;
   if (mode === "tab") {
     const T = tablet(); S.hand = S.handTab; showNet("on");
     // the tablet of last time, else the only one that was opened today
@@ -608,6 +613,27 @@ function fitSim() {
   f.style.top = `${-r.top * scale}px`;
 }
 
+// "Stop test" above the phone, in the place of the internet switch (a test switches the internet by itself). Not drawn again every
+// second like the rest: a press must find the same button when it is let go
+function renderStop(r) {
+  const b = $("#stopLive"), on = active(r) || S.local.running, halt = S.local.running ? !!S.local.halt : S.halting === r?.run_id; if (!b) return;
+  if (b.hidden === on) b.hidden = !on; const net = $("#netSwitch"), away = !!on || S.phoneMode === "tab"; if (net && net.hidden !== away) net.hidden = away;
+  if (b.disabled !== halt) b.disabled = halt; const t = halt ? "Stopping…" : `${ICON.stop} Stop test`; if (b.dataset.t !== t) { b.dataset.t = t; b.innerHTML = t; }
+}
+// The test ends where it is: nothing is pressed any more, what it had changed on the portal is put back, tests after it do not start.
+// One that plays in another browser is marked as stopped in the database, its page sees that within ten seconds.
+async function stopTest(id, why = "Stopped by hand") {
+  if (S.local.running) {
+    if (S.local.halt || (id && !S.local.ids.has(id))) return; S.local.halt = why;
+    if (window.qSuiteState) { window.qSuiteState.stop = true; window.qSuiteState.hand = true; }
+    stopRun(); renderRunbar(); renderLive(); return;
+  }
+  const r = S.run; if (!r || !active(r) || S.halting) return; S.halting = r.run_id; renderLive();
+  const { data, error } = await sb.from("test_runs").update({ status: "cancelled", passed: false, message: why, finished_at: new Date().toISOString() }).eq("run_id", r.run_id).select("run_id");
+  S.halting = null; toast(error ? "The test could not be stopped. Try it again" : data?.length ? "Stopped. The other browser ends the test within 10 seconds" : "The test has ended already");
+  await loadRuns(); renderRuns(); await refreshRun(true);
+}
+
 // The line above the phone: what is going on, in one line, so the phone never moves.
 const STATE = { running: "Running", queued: "Waiting", passed: "Passed", failed: "Failed", error: "Failed", stopped: "Stopped", cancelled: "Stopped" };
 const runName = (r) => r.test_case_name || S.cases.find((c) => c.key === r.test_case_key)?.name || r.test_case_key;
@@ -615,6 +641,7 @@ function liveLine(r) {
   if (!r && S.phoneMode === "tab") { const s = S.tab?.state; return s === "on" ? `<i class="ok"></i><b>Tablet connected</b>` : s === "looking" ? `<span class="spin"></span><b>Looking for the tablet</b>` : `<i class="${s === "lost" || s === "busy" ? "bad" : "off"}"></i><b>${s === "lost" ? "The tablet does not answer" : s === "busy" ? "In use by another dashboard" : "No tablet connected"}</b>`; }
   if (!r) return S.phoneMode !== "real" && !S.simReady ? `<span class="spin"></span><b>Loading…</b>` : `<i class="ok"></i><b>Ready</b>`;
   const at = active(r) && S.local.running && S.local.pos?.[1] > 1 ? ` ${S.local.pos.join(" of ")}` : "";
+  if (active(r) && (S.local.halt || S.halting === r.run_id)) return `<span class="spin"></span><b>Stopping</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
   return `${active(r) ? `<span class="spin"></span>` : `<i class="${r.passed ? "ok" : "bad"}"></i>`}<b>${STATE[r.status] || esc(r.status)}${at}${active(r) && /\d+ of \d+ options/.test(r.message || "") ? ` · ${r.message.match(/\d+ of \d+ options/)[0]}` : ""}</b><span class="nm1" title="${esc(runName(r))}">${esc(runName(r))}</span>`;
 }
 
@@ -644,7 +671,7 @@ function renderLive() {
       ? `<span class="spin"></span><b>Running in another browser</b><div>Steps update here as it goes.</div>`
       : `${ICON.phone}<b>${r.passed ? "Passed" : esc(r.status)}</b><div>This run happened in another browser, so its screen isn't shown here. Steps and results are below.</div><button class="linkbtn" data-act="idle">Back to the phone</button>`;
   }
-  $("#liveTop").innerHTML = liveLine(r);
+  $("#liveTop").innerHTML = liveLine(r); renderStop(r);
   if (!r) {
     $("#liveBottom").innerHTML = `<div class="now idle">${S.net === "off" ? "The phone has no internet. Try the app by hand, then switch it on again." : S.phoneMode === "tab" ? (S.tab?.state === "on" ? "Pick a test and press Run: it plays on the tablet. Leave the tablet alone while it runs." : "") : "Use the phone by hand, or pick a test and press Run."}</div>`;
     return;
@@ -841,7 +868,7 @@ async function runTests(override, opts = {}) {
   try { q = await loginRetailer(opts.retailer != null ? opts.retailer : defaultRetailer(), cases); }
   catch (e) { S.busy = false; keepPace(false); S.error = `Login retailer on ${S.portal.toUpperCase()}: ${e.message || e}`; return renderRunbar(); }
   S.busy = false;
-  S.error = ""; S.local.running = true; window.__qTesting = true; renderRunbar(); renderRunner();
+  S.error = ""; S.local.running = true; S.local.halt = ""; S.local.pos = [1, cases.length]; window.__qTesting = true; renderRunbar(); renderRunner();
   const batch = crypto.randomUUID();
   const appVersion = "810010";   // 8.10.010 - the version the app reports at login (both portals accept it)
   window.onbeforeunload = () => "A test is still running in this tab.";
@@ -849,23 +876,25 @@ async function runTests(override, opts = {}) {
     let lent = false; const home = S.phoneMode;                      // the Real app was opened only for a test that needs it
     if (home === "tab") await S.tab.take();
     for (const c of cases) {
+      if (S.local.halt) break;                                        // "Stop test"
       S.local.pos = [cases.indexOf(c) + 1, cases.length];
       const fits = home === "tab" ? !isPhoneCase(c) : home === "real" || !isRealCase(c);
       if (!fits && S.phoneMode !== "real") { lent = true; toast(home === "tab" ? "This test changes the phone around the app - it runs on the Real app" : "This test needs the Real app - switched to it"); setPhoneMode("real"); await wsleep(2500); }
       else if (lent && fits) { lent = false; setPhoneMode(home); await wsleep(2500); if (home === "tab") await S.tab.take(); }
+      if (S.local.halt) break;
       await runOne(c, batch, q, appVersion);
     }
     if (lent && home === "tab") setPhoneMode("tab");
   } catch (e) {
     S.error = "Run stopped: " + (e?.message || e);
   } finally {
-    S.local.running = false; window.__qTesting = false; window.onbeforeunload = null; keepPace(false); S.hand.arm();
+    S.local.running = false; S.local.halt = ""; window.__qTesting = false; window.onbeforeunload = null; keepPace(false); S.hand.arm();
     await loadRuns(); renderRuns(); renderRunbar(); renderRunner(); await refreshRun(true);
   }
 }
 
 async function runOne(c, batch, q, appVersion) {
-  const t0 = Date.now();
+  const t0 = Date.now(), halt = startRun();                           // halt.on = "Stop test" was pressed
   const { data: row, error } = await sb.from("test_runs").insert({
     batch_id: batch, test_case_key: c.key, test_case_name: c.name, step_names: c.step_names || [],
     steps_total: (c.step_names || []).length, retailer_code: q.retailer_code, server_url: portalUrl(),
@@ -879,10 +908,13 @@ async function runOne(c, batch, q, appVersion) {
   S.local.ids.add(id); S.local.runId = id; S.local.row = row; S.selRunId = id; S.follow = true;
   await loadRuns(); renderRuns(); await refreshRun(true);
   let savedAt = Date.now();
-  const save = (patch) => { savedAt = Date.now(); if (S.local.row?.run_id === id) S.local.row = { ...S.local.row, ...JSON.parse(JSON.stringify(patch)), updated_at: new Date().toISOString() }; return sb.from("test_runs").update(patch).eq("run_id", id); };
-  // a sign of life when nothing else was saved for a minute: a run without one is shown as stopped (its tab was closed)
+  const save = async (patch) => { savedAt = Date.now(); if (S.local.row?.run_id === id) S.local.row = { ...S.local.row, ...JSON.parse(JSON.stringify(patch)), updated_at: new Date().toISOString() }; const r = await sb.from("test_runs").update(patch).eq("run_id", id).select("run_id"); if (!over && !r.error && !r.data?.length) await askedToStop(); return r; };
+  // "Stop test" pressed on another page: the database says so and takes no change any more
   let over = false;
-  (async () => { while (!over && S.local.running) { await wsleep(20000); if (!over && S.local.running && Date.now() - savedAt > 60000) save({ runner_id: "browser" }).then(() => {}, () => {}); } })();
+  const askedToStop = async () => { const { data } = await sb.from("test_runs").select("status,message").eq("run_id", id).maybeSingle(); if (data?.status === "cancelled" && !over) stopTest(id, data.message || "Stopped by hand"); };
+  // that is looked for every ten seconds. And a sign of life when nothing else was saved for a minute: a run without one is shown as
+  // stopped (its tab was closed)
+  (async () => { while (!over && S.local.running) { await wsleep(10000); if (over || !S.local.running) break; const quiet = Date.now() - savedAt; if (quiet > 60000) save({ runner_id: "browser" }).then(() => {}, () => {}); else if (quiet > 9000) askedToStop().catch(() => {}); } })();
 
   const notes = q.note ? [q.note] : [];
   // portal first: the API check logs in as the retailer, which the portal then shows as "relogged"
@@ -910,6 +942,7 @@ async function runOne(c, batch, q, appVersion) {
   };
   const steps = []; const facts = {};
   const step = async (name, fn) => {
+    if (halt.on) throw new Stopped();
     const idx = steps.length, s0 = Date.now(); stepNow = name;
     if (!real) patchLogout(S.frame.contentWindow);
     await save({ current_step_index: idx, current_step_name: name, message: name + "…" });
@@ -917,6 +950,7 @@ async function runOne(c, batch, q, appVersion) {
     const rec = { index: idx, name };
     try { const out = await fn(); rec.status = "pass"; rec.passed = true; if (out != null && typeof out !== "function") rec.detail = out; }
     catch (e) { if (e?.nothere) { rec.status = "pass"; rec.passed = true; rec.detail = { warning: true, note: e.message }; } else { rec.status = "fail"; rec.passed = false; rec.error = String(e?.message || e).split("\n")[0].slice(0, 700); if (e?.details) rec.detail = e.details; if (real && window.__qhist?.length) rec.history = window.__qhist.slice(-30).map((x) => x.join(" ")); } }
+    if (halt.on) throw new Stopped();
     rec.seconds = Math.round((Date.now() - s0) / 100) / 10;
     steps.push(rec);
     await save({ steps, ...(facts.retailer_code ? { retailer_code: facts.retailer_code } : {}) });   // the list shows the retailer the test made, not the login one
@@ -936,6 +970,7 @@ async function runOne(c, batch, q, appVersion) {
 
   let passed = true, message = "All steps passed";
   try {
+    if (halt.on) throw new Stopped();
     if (!(real && d.ready())) await d.load();   // the last run left the app on a fresh login page: no need to start it again
     fitSim();
     if (real) {
@@ -949,10 +984,18 @@ async function runOne(c, batch, q, appVersion) {
     else await TESTS[c.key](step, d, q.retailer_code, q.password, facts, progress);
   } catch (e) {
     passed = false;
-    message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
+    message = halt.on ? `${S.local.halt || "Stopped by hand"}${stepNow ? ` at: ${stepNow}` : ""}` : e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
     // in a series of tests (window.qSuite): what the tablet shows at this moment
-    if (real && !tab) sendAppLog();
-    if (tab?.live() && window.qSuiteState) try { const p = await tab.picture(1.33); if (p) (window.__pics = window.__pics || []).push([`${c.key || "test"} failed`, p]); } catch { /* only a picture */ }
+    if (real && !tab && !halt.on) sendAppLog();
+    if (!halt.on && tab?.live() && window.qSuiteState) try { const p = await tab.picture(1.33); if (p) (window.__pics = window.__pics || []).push([`${c.key || "test"} failed`, p]); } catch { /* only a picture */ }
+  }
+  // stopped by hand: shown at once, nothing is compared any more. The app goes back to its login page for the next test
+  if (halt.on) {
+    over = true; tidyRun(halt); const s = Math.round((Date.now() - t0) / 1000);
+    await save({ status: "cancelled", passed: false, message, finished_at: new Date().toISOString(), duration_seconds: s, notes, steps }).catch(() => {});
+    S.local.last = { status: "stopped", message, duration_seconds: s, steps }; await refreshRun(true).catch(() => {});
+    try { await d.load(); fitSim(); } catch { /* the next run loads it anyway */ }
+    return;
   }
   // the app on the tablet is gone: when it is opened again, Android says why it was closed
   if (tab) {
@@ -998,7 +1041,7 @@ window.addEventListener("pagehide", () => {
   try {
     fetch(`${SUPABASE_URL}/rest/v1/test_runs?run_id=eq.${S.local.runId}&status=eq.running`, { method: "PATCH", keepalive: true,
       headers: { apikey: SUPABASE_PUBLISHABLE_KEY, Authorization: "Bearer " + SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json", Prefer: "return=minimal" },
-      body: JSON.stringify({ status: "stopped", passed: false, message: "Stopped: the tab was closed or reloaded", finished_at: new Date().toISOString() }) });
+      body: JSON.stringify({ status: "cancelled", passed: false, message: "Stopped: the tab was closed or reloaded", finished_at: new Date().toISOString() }) });
   } catch { /* the 35-minute rule covers it */ }
 });
 
@@ -1032,6 +1075,7 @@ document.addEventListener("click", async (e) => {
   if (act === "only") { S.only = S.only === t.dataset.only ? "" : t.dataset.only; renderCaseList(); return $(`#caseSum [data-only="${t.dataset.only}"]`)?.focus({ preventScroll: true }); }
   if (act === "reload") return S.local.running ? toast("A test is running. Reload when it is done.") : location.reload();
   if (act === "run") return runTests();
+  if (act === "stop") return stopTest();
   if (act === "bld-close") { S.bld.open = false; return renderBuilder(); }
   if (act === "bld-send") return sendBuilder();
   if (act === "bld-add") { S.bld.steps.push({ type: "check_cart" }); return renderBuilder(); }

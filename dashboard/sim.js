@@ -8,7 +8,7 @@ export class StepFailed extends Error {}
 // as a warning - the step does not fail and the test goes on
 export class NotHere extends StepFailed { constructor(m) { super(m); this.nothere = true; } }
 export const noReport = (name, shown) => new NotHere(`⚠ the ${window.__qPortal === "qa" ? "QA" : "debug"} app has no "${name}" report (the client settings hide it) - nothing to check here. It shows: ${(shown || []).join(", ") || "none"}`);
-import { wsleep } from "./wtimer.js";
+import { tsleep as wsleep } from "./wtimer.js";
 import { TS_BLOCKS, tsNames, isTs } from "./tradeshow-steps.js";
 import { BUG_BLOCKS, bugNames, isBug } from "./bug-steps.js";
 const sleep = (ms) => wsleep(ms);   // keeps its pace in a background tab
