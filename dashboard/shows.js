@@ -302,7 +302,7 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await single(c, o(), { put: { S: 2, M: 2 } }); return `${o()}: ${cartOf(c)} pcs`; });
       await S(async () => { await open(o()); const n = await ownSave(c, `${o()} is open`); if (!sheet()) throw oops("the booking sheet is not open any more"); return `open for ${n} s, the app has saved: the portal has ${cartOf(c)} pcs`; });
       await S(async () => { await type({ S: 5 }, true); const x = shown(), t = await add(); if (t) throw oops(`Add to cart says "${short(t, 90)}"`); M[c][o()] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${words(x.sizes)}: ${pcs(x)} pcs`; });
-      await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app said nothing`); return `${n} pcs`; });
+      await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app gave no error`); return `${n} pcs`; });
       await S(() => submit()); await S(() => portal([c]));
     },
     async save_month(S) {
@@ -310,7 +310,7 @@ export function showPlay({ frame, d, say = () => {}, facts = {}, live = null }) 
       await S(async () => { await single(c, o(), { put: { S: 2, M: 2 } }); return `${o()}: ${cartOf(c)} pcs`; });
       await S(async () => { await open(o()); const n = await ownSave(c, `${o()} is open`); if (!sheet()) throw oops("the booking sheet is not open any more"); return `open for ${n} s, the app has saved: the portal has ${cartOf(c)} pcs`; });
       await S(async () => { const l = sheet().months.map((x) => x.name); await months(l[1] ? { [l[0]]: 1, [l[1]]: 2 } : { [l[0]]: 3 }); const x = shown(), t = await add(); if (t) throw oops(`Add to cart says "${short(t, 90)}"`); M[c][o()] = { sizes: x.sizes, months: x.months }; await d.toTabs(); return `${words(x.months)}: ${pcs(x)} pcs`; });
-      await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app said nothing`); return `${n} pcs`; });
+      await S(async () => { const n = (await d.cartOptionQtys()).find((x) => x.code === o())?.qty || 0; await d.toTabs(); if (n !== cartOf(c)) throw bug(`${o()} was changed to ${cartOf(c)} pcs, the cart still has ${n}. The change is lost, and the app gave no error`); return `${n} pcs`; });
       await S(() => submit()); await S(() => portal([c]));
     },
     async save_two(S) {
