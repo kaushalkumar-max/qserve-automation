@@ -1104,9 +1104,9 @@ export function idDriver(frame, old) {
       } else { await setMonths(sets); if (M.length) months[M[0].name] = sets; }
       await rest(300);
       sh = sheetOf(read()); const total = sh?.total || 0;
-      // the sizes stand in the sheet; the table is the one of the category with the same sizes (two tables can have the same sum)
+      // the sizes stand in the sheet (an option can have fewer than its category); its table is the one with the same number at each of them
       const own = Object.fromEntries((sh?.boxes || []).filter((x) => String(x.label).trim()).map((x) => [String(x.label).trim(), num(x.value) || 0])), sum = (t) => Object.values(t).reduce((a, v) => a + v, 0), full = sum(own) > 0 && sum(own) * sets === total;
-      const fits = Object.entries(conf).filter(([, t]) => t[g] && sum(t[g]) * sets === total), match = fits.find(([, t]) => full && Object.keys(own).length === Object.keys(t[g]).length && Object.entries(t[g]).every(([z, v]) => own[z] === v)) || fits[0];
+      const all = Object.entries(conf).filter(([, t]) => t[g]), match = all.find(([, t]) => full && Object.entries(own).every(([z, v]) => (t[g][z] || 0) === v)) || all.find(([, t]) => sum(t[g]) * sets === total);
       if (!total || !match) return { code, skip: "already handled in this test", why: "its category is not in the conversion table" };
       const r = await pressAdd((x) => x.adds[0]); if (!r.closed) return { code, skip: r.said ? `the app said: ${short(r.said, 90)}` : "Add to cart did nothing" };
       mem.rtb[code] = { grade: g, ratios: full ? own : match[1][g], sets, months, qty: total, category: match[0].split("|")[1] };
