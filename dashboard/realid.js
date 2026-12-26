@@ -1191,9 +1191,12 @@ export function idDriver(frame, old) {
       const rows = t.rows.map((r, k) => ({ k, cells: r.cells.map((c) => String(c ?? "").trim()), name: r.cells[0] || "", options: cO >= 0 ? num(r.cells[cO]) : null, qty: cQ >= 0 ? num(r.cells[cQ]) : null })).filter((r) => r.k > 0 && r.name && !/^Total\s*:?$/i.test(r.name));
       out.push({ name, item, head: t.head, rows, qty: cQ >= 0 ? rows.reduce((a, r) => a + r.qty, 0) : null }); };
     if (!L || !s.nodes.some((n) => n.list === L.i)) { for (const t of s.tables()) add(t, "", null); return out; }
-    for (let i = 0; i < L.count; i++) {
-      s = read(); let it = s.item(L.i, i); for (let k = 0; !it.length && k < 4; k++) { q().showItem(L.i, i); await soon((x) => x.item(L.i, i).length > 0, 1500); await rest(300); s = read(); it = s.item(L.i, i); }
-      if (!it.length) throw new StepFailed(`the report's group ${i + 1} of ${L.count} could not be brought on the screen`);
+    // between two groups there can be an empty line, which counts as an item of the list: then only every second item is a group
+    const on = (i) => read().item(L.i, i).length > 0, bring = async (i) => { for (let k = 0; !on(i) && k < 3; k++) { q().showItem(L.i, i); await soon(() => on(i), 1500); } await rest(200); return on(i); };
+    const gap = L.count > 2 && L.count % 2 === 1 && await bring(0) && !on(1) && await bring(2) && !on(1);
+    for (let i = 0; i < L.count; i += gap ? 2 : 1) {
+      if (!on(i) && !(await bring(i))) { if (gap) throw new StepFailed(`the report's group ${i / 2 + 1} of ${(L.count + 1) / 2} could not be brought on the screen`); continue; }
+      s = read(); let it = s.item(L.i, i);
       if (!it.some((n) => n.table != null)) { const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue; press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 4000); s = read(); it = s.item(L.i, i); }
       const name = (it.find((n) => n.kind === "text" && n.table == null && /[A-Za-z0-9]/.test(n.label)) || {}).label || "";
       for (const t of s.tables((n) => n.list === L.i && n.item === i)) add(t, name, i);
