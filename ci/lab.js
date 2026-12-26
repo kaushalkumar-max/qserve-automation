@@ -392,6 +392,26 @@
     return out.join(" || ").slice(0, 3600);
   };
 
+  // two retailers on one tablet: the first changes a size with Edit Size in the report and leaves with "Save and Exit". The app keeps
+  // the sizes of an Edit Size by option only: does the other one's booking sheet show the numbers of the one who left?
+  L.leftover = async () => {
+    const A = await L.make("Edit Size A"), B2 = await L.make("Edit Size B"), pool = await L.pool(A, { brands: /^(mens|womens)$/i, seed: 211, sizes: 4 }), c = pool[0], z = c.sizes, out = [], tell = (t) => { out.push(t); say("LEFT " + t); };
+    await L.do("two retailers", async () => { await L.start(A); await K.second(B2); await d.openOption(c.option); await d.until((s) => d.multiSheet(s), 15000, "the sheet for two retailers"); const mon = d.multiSheet(read()).months[0].name; await d.toTabs(); tell("booked for both: " + JSON.stringify(await K.bookTwo(c.option, { [A]: { sizes: { [z[0]]: 2, [z[1]]: 2 }, months: { [mon]: 1 } }, [B2]: { sizes: { [z[0]]: 3 }, months: { [mon]: 1 } } }))); });
+    await L.do("Edit Size for the first one", async () => {
+      await d.switchRetailer(A); await d.toTabs(); await K.report("Size Wise Report At Category"); await d.rest(1200); const t = read().tables().find((x) => x.rows.some((r) => String(r.cells[0]).trim() === z[0])), b = t?.rows.find((r) => String(r.cells[0]).trim() === z[0])?.btns[0]; if (!b) throw new Error(`size ${z[0]} is not in the report: ${L.scr(300)}`); await press(b, 2300);
+      const a = await d.soon((s) => s.nodes.find((n) => n.kind === "button" && n.label === c.option) || null, 8000); if (!a) throw new Error(`the page of the size does not list ${c.option}: ${L.scr(300)}`); await press(read().nodes.filter((n) => n.kind === "button" && n.checked != null && Math.abs(n.y - a.y) < 20)[0], 700); await press(read().btn(/^Edit Size/i), 900); await d.until((s) => s.btn(/Save Changes/i), 8000, "the Edit Size form"); q().setText(read().inputs()[0].id, "5"); await d.rest(500); await press(read().btn(/Save Changes/i), 2500); await d.toTabs(); const l = await d.retailerCards(); await d.toTabs(); return l.map((x) => `${x.code} ${x.qty}`).join(", ");
+    });
+    await L.do("the first one leaves with Save and Exit", async () => {
+      await d.switchRetailer(B2); await d.toTabs(); await d.openRetailers(); await d.retailerCards(); const s = read(), card = s.nodes.find((n) => n.kind === "button" && n.label.includes(A) && n.w > 250), b = card && s.nodes.find((n) => n.kind === "button" && /^Save and Exit$/i.test(n.label) && n.y > card.y && n.y < card.y + card.h); if (!b) throw new Error(`no Save and Exit: ${L.scr(300)}`); await press(b, 1500); const y = box()?.buttons.find((n) => /^(yes|ok|save and exit)$/i.test(n.label)); if (y) await press(y, 1500);
+      await d.soon((x) => !x.busy() && !x.dialog() && !x.nodes.some((n) => n.label.includes(A) && n.w > 250), 45000); await d.toTabs(); return L.scr(120);
+    });
+    await L.do("the other one opens the option", async () => {
+      await L.scan(c); const x = K.shown(); await L.pic("leftover"); const right = x.sizes[z[0]] === 3 && !(+x.sizes[z[1]]); tell(`${c.option} of ${B2} should be ${z[0]} 3, the sheet shows ${words(x)} -> ${right ? "right" : "WRONG"}`); if (right) { await d.toTabs(); return; } found(`the booking sheet of ${B2} shows the numbers of ${A}, who has left: ${words(x)} instead of ${z[0]} 3`);
+      q().press(K.sheet().adds[0].id); await d.soon((s) => !d.sheetOf(s), 15000); await d.toTabs(); const n = await d.cartTotals(); await d.toTabs(); tell(`Add to cart without a change: his cart has ${n.qty} pcs instead of 3`); await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); await zz(4000); const p = await X.dashboardExcel(B2).then((y) => y.active).catch((e) => e.message); tell(`the portal has: ${JSON.stringify(p).slice(0, 300)}`);
+    });
+    return out.join(" || ").slice(0, 3000);
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
