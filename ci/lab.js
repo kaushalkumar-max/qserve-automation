@@ -132,7 +132,7 @@
   };
 
   // the catalogue: all of a brand scrolled through, then the pages of many options with their photos
-  L.photos = async (code, { brand = "Mufti", step = 6, open = 60 } = {}) => {
+  L.photos = async (code, { brand = "Womens", step = 6, open = 60 } = {}) => {
     await L.do(`login of ${code}`, () => L.start(code)); await L.do(`open ${brand}`, () => d.openBrandById(brand)); await d.rest(2500); await L.pic("brand-top"); const g = () => d.gridOf(read()), n = g()?.count || 0; say(`${brand}: ${n} products, ${L.mem()}`);
     await L.do("scroll to the end", async () => { let last = 0; for (let i = 0; i < 4000; i++) { stop(); const x = g(); if (!x) throw new Error("the grid is gone"); const to = Math.min(x.count - 1, last + step); q().showItem(x.i, to); await zz(450); if (to === last) { await d.rest(1500); if ((g()?.count || 0) - 1 <= last) break; } last = to; if (i % 20 === 0) say(`product ${last} of ${g()?.count}: ${L.mem()}`); } return `${last + 1} products`; }); await L.pic("brand-end"); await d.toTabs();
     await L.do(`open ${open} products one after the other`, async () => {
@@ -381,7 +381,7 @@
     await L.do("login number 4", () => L.next(code)); await cart("login 4"); return out.join(" || ").slice(0, 3000);
   };
   // the big picture of an option, as retailers open it to show it to somebody: opened from the booking sheet, swiped, closed, the next one
-  L.viewer = async (code, { n = 40, brands = /^mufti$/i } = {}) => {
+  L.viewer = async (code, { n = 40, brands = /^(mens|womens)$/i } = {}) => {
     await L.do(`login of ${code}`, () => L.start(code)); const pool = await L.pool(code, { brands, seed: 71 }); say(`before: ${L.mem()}`); let done = 0;
     await L.do(`${n} big pictures`, async () => {
       for (let i = 0; i < n; i++) {
