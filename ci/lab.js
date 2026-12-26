@@ -465,6 +465,43 @@
     return out.join(" || ");
   };
 
+  // the app saves by itself every 5 minutes. What if Submit is pressed in that moment? Then the same options go to the server twice at
+  // once. at = how many ms before (-) or after the app's own save Submit is pressed. Every round: a new retailer, options booked just before
+  L.race = async ({ at = [-600, 0, 700, 1500], n = 6, seed = 161 } = {}) => {
+    const r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("RACE " + t); }; let pool = null, k = 0;
+    for (const off of at) {
+      stop(); const M = {}, code = await L.make(`Submit Race ${++k}`); pool ||= await L.pool(code, { seed }); await L.do(`round ${k}: ${code} logs in`, () => L.next(code));
+      await L.do(`Submit ${off} ms from the app's own save`, async () => {
+        const book = async (m) => { for (let i = 0; i < m; i++) { const c = pool.shift(); await L.book(c, few(r, c.sizes), null, M); } }; const T0 = L.nextSave(n * 9000 + 25000); await L.until(T0 - n * 9000 - 25000); await book(n);
+        await d.goTab(4); q().press((await d.until((s) => s.btn(/^(SAVE|CONFIRM ORDER)$/i), 15000, "SAVE")).id); await d.until((s) => s.btn(/^Submit$/i), 20000, "the signature page"); await d.rest(900); await K.sign(); const left = T0 - Date.now(); if (left < 300) return `too late (${left} ms)`;
+        await L.until(T0 + off); const b = read().btn(/^Submit$/i), t0 = Date.now(); q().press(b.id); const D = L.diary(); let said = "";
+        await d.until((s) => { if (s.has(/submitted\s+successfully/i)) return true; const g = s.dialog(); if (g && !/^(saving|submitting|please wait|loading)/i.test(g.text.trim()) && g.text.length > 12 && !/Saving Order|Confirming/i.test(g.text)) { said = g.text; return true; } return false; }, 120000, "the app's answer"); const s1 = secs(Date.now() - t0);
+        if (said) { await L.pic(`race-${k}-said`); await d.dismiss(); found(`Submit ${off} ms from the own save: the app says "${short(said, 200)}"`); await d.rest(1500); await d.confirmOrder(() => {}); }
+        const line = D.end(); await d.logoutAfterSubmit(); await zz(9000); const bad = await L.portal(code, M); if (bad) found(`Submit ${off} ms from the own save (${code}): ${bad}`); tell(`${off} ms: ${said ? `"${short(said, 120)}"` : "submitted"} after ${s1}s, portal ${bad ? "DIFFERENT" : "the same"} · ${short(line, 200)}`);
+        const again = await L.next(code), c = await L.cart(M, true); if (c) found(`${code} logs in again: ${c}`); return `again: ${short(again, 80)} · cart ${c || "the same"}`;
+      });
+      await L.do("log out again", async () => { await d.confirmOrder(() => {}); await d.logoutAfterSubmit(); });
+    }
+    return out.join(" || ");
+  };
+  // the same for the server alone, in the browser: every order the app sends goes out twice at the same moment. First new options, then
+  // the same retailer with changed ones. What do both answers say, and is the order right afterwards?
+  L.twice = async ({ n = 8, seed = 171, gap = 0 } = {}) => {
+    if (tab) return "only in the browser"; const r = L.dice(seed), M = {}, out = [], tell = (t) => { out.push(t); say("TWICE " + t); }; let log = [], on = false;
+    const hook = () => { const w = frame.contentWindow, P = w.XMLHttpRequest.prototype; if (P.__twice) return; P.__twice = true; const { open, send, setRequestHeader: head } = P;
+      P.open = function (m, u) { this.__m = m; this.__u = String(u); this.__h = []; return open.apply(this, arguments); }; P.setRequestHeader = function (a, b) { this.__h?.push([a, b]); return head.apply(this, arguments); };
+      P.send = function (body) { if (!on || !/\/Order\/Save(\?|$)/i.test(this.__u || "") || this.__copy) return send.apply(this, arguments);
+        const say1 = (x, who, t0) => { let t = ""; try { const v = x.response; t = typeof v === "string" ? v : v?.byteLength != null ? new TextDecoder().decode(v) : JSON.stringify(v); } catch { /* */ } log.push(`${who} ${x.status} after ${Date.now() - t0} ms: ${short(String(t).replace(/"SyncToken":"[^"]+"/g, '"SyncToken":"…"').replace(/[\w-]{20,}\.[\w-]{20,}\.[\w-]+/g, "…"), 160)}`); };
+        const x = new w.XMLHttpRequest(), t0 = Date.now(); x.__copy = true; open.call(x, this.__m, this.__u, true); for (const [a, b] of this.__h || []) try { head.call(x, a, b); } catch { /* */ } x.addEventListener("loadend", () => say1(x, "copy", t0)); this.addEventListener("loadend", () => say1(this, "app", t0)); const go = () => send.call(x, body); if (gap) w.setTimeout(go, gap); else go(); return send.apply(this, arguments); }; };
+    const code = await L.make("Twice"), pool = await L.pool(code, { seed }); await L.do(`login of ${code}`, () => L.start(code)); hook();
+    const round = async (what, work) => { await L.do(what, async () => { await work(); log = []; on = true; const [ms, x] = await L.ms(() => d.confirmOrder(() => {})); on = false; await d.logoutAfterSubmit(); await zz(5000); const bad = await L.portal(code, M); if (bad) found(`${what}, sent twice at once (${code}): ${bad}`); tell(`${what}: ${log.join(" · ") || "nothing was sent"} · the app: ${x?.notes?.join(" / ") || "submitted"} in ${secs(ms)}s · portal ${bad ? "DIFFERENT" : "the same"}`); await L.start(code); hook(); const c = await L.cart(M, true); if (c) found(`${what}, sent twice at once, next login: ${c}`); }); };
+    await round(`${n} new options`, async () => { for (let i = 0; i < n; i++) { const c = pool.shift(); await L.book(c, few(r, c.sizes), null, M); c.was = true; } });
+    const had = Object.keys(M).slice(0, 4), byOpt = Object.fromEntries((await L.pool(code, { seed })).map((c) => [c.option, c]));
+    await round("4 options changed", async () => { for (const o of had) await L.book(byOpt[o], few(r, byOpt[o].sizes, 3), null, M); });
+    await round("2 deleted, 1 new", async () => { for (const o of had.slice(0, 2)) { if (!(await d.removeOption(o))) found(`${o} is not in the cart`); delete M[o]; await d.toTabs(); } const c = pool.shift(); await L.book(c, few(r, c.sizes), null, M); });
+    return out.join(" || ");
+  };
+
   // he submits and comes back later the same day: login again, changes, deletes, adds, submits again, and a third time
   L.again = async ({ seed = 131 } = {}) => {
     const code = await L.make("Comes Back"), pool = await L.pool(code, { seed }), by = Object.fromEntries(pool.map((c) => [c.option, c])), M = {}, r = L.dice(seed), out = [], tell = (t) => { out.push(t); say("  " + t); }; let k = 0;
