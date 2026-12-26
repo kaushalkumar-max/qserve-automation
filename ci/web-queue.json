@@ -1,1 +1,1 @@
-{"id":"web 11","web":true,"tests":[{"key":"t_show_browse_photos","mode":"real","portal":"debug"}],"shot":true}
+{"id":"web 12","items":[{"web":true,"js":"(async () => { document.querySelector('#phoneMode [data-mode=\"real\"]').click(); await new Promise((r) => setTimeout(r, 9000)); return 'Real app chosen'; })()","lab":"L.photoSizes('26789')"}]}
