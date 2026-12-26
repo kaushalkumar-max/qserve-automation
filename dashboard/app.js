@@ -903,6 +903,8 @@ async function runOne(c, batch, q, appVersion) {
   } catch (e) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
+    // in a series of tests (window.qSuite): what the tablet shows at this moment
+    if (tab?.live() && window.qSuiteState) try { const p = await tab.picture(1.33); if (p) (window.__pics = window.__pics || []).push([`${c.key || "test"} failed`, p]); } catch { /* only a picture */ }
   }
   // the app on the tablet is gone: when it is opened again, Android says why it was closed
   if (tab) {

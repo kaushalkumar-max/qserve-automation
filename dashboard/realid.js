@@ -586,8 +586,8 @@ export function idDriver(frame, old) {
   }
   // type size values and see them (and nothing else) in the boxes; a value with more digits switches the app's digit mode
   async function fillBoxes(pick, sizes, pcs) {
-    let boxes = pick(sheetOf(read())).filter((b) => b.enabled);
-    if (!boxes.length) throw new StepFailed("every size of this option is switched off");
+    const all = pick(sheetOf(read())); let boxes = all.filter((b) => b.enabled);
+    if (!boxes.length) throw new StepFailed(all.length ? `every size of this option is switched off (${all.length} grey boxes)` : "the sheet of this option shows no size box");
     const n = Math.min(sizes, boxes.length), want = (i) => (i < n ? String(pcs) : "");
     const len = String(pcs).length;
     if (boxes[0].max != null && boxes[0].max < len) {
