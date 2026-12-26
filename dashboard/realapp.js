@@ -4,7 +4,7 @@
 // Same step names as the simulator (sim.js blockSteps), so existing test cases run here unchanged.
 import { StepFailed, serverTargets, normalizeSteps, blockSteps, retailerName, catalogueFor, brandIn, liveSchemes, qpsWork, qpsProblem, qpsLine, qpsPlan, liveOrdersNote, portalAdmin, retailerPlan, portalLastYear, portalWspSlot, portalCopy, portalReport, portalOrderModule, ratingCartCheck, omLiveNote, rtbDumpCheck } from "./sim.js";
 
-import { wsleep } from "./wtimer.js";
+import { tsleep as wsleep, tidyRun } from "./wtimer.js";
 import { tradeshow } from "./tradeshow.js";
 import { TS_BLOCKS, isTs } from "./tradeshow-steps.js";
 import { bugCheck } from "./bugs.js";
@@ -1820,5 +1820,5 @@ export async function runReal(step, d, code, pw, facts, rawSteps, env = {}) {
   // the work went on after every crash; that it crashed at all is what the test says in the end
   const cr = facts.crashes || [];
   if (cr.length) await step("The app stays open the whole time", async () => { throw new StepFailed(`App bug: the app crashed ${cr.length} time${cr.length > 1 ? "s" : ""}: ${cr.map((c, i) => `after ${c.n} options${i ? ` (${c.since} since it was opened again)` : ""}, ${c.why}`).join(" · ")}`); });
-  } finally { if (tags) tags.off(); if (TS) { await TS.end(); if (TS.left?.length) facts.left_open = TS.left; } }
+  } finally { tidyRun(); if (tags) tags.off(); if (TS) { await TS.end(); if (TS.left?.length) facts.left_open = TS.left; } }
 }

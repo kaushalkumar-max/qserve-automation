@@ -7,7 +7,7 @@
 import { StepFailed, portalAdmin } from "./sim.js";
 import { phoneEnv } from "./phone-env.js";
 import { bugOf, WHO } from "./bug-steps.js";
-import { wsleep } from "./wtimer.js";
+import { tsleep as wsleep } from "./wtimer.js";
 import { tagScanner } from "./tag-scan.js";
 import { inkOf } from "./ink.js";
 

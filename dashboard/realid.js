@@ -4,7 +4,7 @@
 // its number. Every press is confirmed by what the app shows afterwards, and repeated only when the app sat idle.
 // Older web builds (no version 2 bridge) keep the accessibility-layer driver in realapp.js.
 import { StepFailed, noReport } from "./sim.js";
-import { wsleep } from "./wtimer.js";
+import { tsleep as wsleep, runToken, isStopped, guard } from "./wtimer.js";
 
 const num = (t) => +(String(t ?? "").match(/[\d,]+(?:\.\d+)?/)?.[0] || "0").replace(/,/g, "");
 // messages that only say the app is busy
@@ -70,7 +70,8 @@ class Screen {
 export function idDriver(frame, old) {
   const Win = () => frame.contentWindow;
   const byId = () => { try { const w = Win(); return !!(w.qtest && w.qtest.scan2 && w.qtestDart && w.qtestDart.scan2); } catch { return false; } };
-  const q = () => Win().qtest;
+  const run = runToken();                                             // "Stop test": from then on nothing is read or pressed any more
+  const q = () => { guard(run); return Win().qtest; };
   const H = () => Win()?.innerHeight || 885;
   const net = () => { try { return Win().__qnet || 0; } catch { return 0; } };
   const idle = () => { try { return q().idle(); } catch { return true; } };
@@ -78,7 +79,7 @@ export function idDriver(frame, old) {
   const EMPTY = { route: { kind: "", name: "", first: true, settled: false }, lists: [], nodes: [] };
   let blind = 0, blindWhy = "";
   const read = () => {
-    let r = null;
+    guard(run); let r = null;
     try { const t = Win().qtestDart.scan2(); r = JSON.parse(t); blind = 0; }
     catch (e) { blind++; blindWhy = String((e && (e.message || e)) || "").split("\n")[0].slice(0, 120); }
     last = new Screen(r || EMPTY, H(), r ? "" : blindWhy);
@@ -94,14 +95,15 @@ export function idDriver(frame, old) {
   // towards a limit, and after a press the app must have drawn new frames before its screen is judged.
   const slow = frame.remote ? 0.5 : 1, pause = async (ms) => { const t = performance.now(); await wsleep(ms); gone(); return Math.min(performance.now() - t, ms + 90) * slow; };   // the time that counts
   // a tablet: the app has closed by itself, or nothing is heard of it for minutes. No step waits any longer then
-  function gone() { const T = frame.remote; if (!T) return; if (T.fell) throw new StepFailed("the app closed by itself"); if (T.silent() > 200000) throw new StepFailed("the tablet does not answer"); }
+  function gone() { guard(run); const T = frame.remote; if (!T) return; if (T.fell) throw new StepFailed("the app closed by itself"); if (T.silent() > 200000) throw new StepFailed("the tablet does not answer"); }
   const drawn = (n = 1, max = 20000) => new Promise((res) => {
     let k = 0, over = false; const end = () => { if (!over) { over = true; res(); } }, w = Win();
     const step = () => { if (++k > n) end(); else if (!over) w.requestAnimationFrame(step); };
     try { w.requestAnimationFrame(step); } catch { end(); }
-    wsleep(max).then(end);
+    wsleep(max).then(end, end);
   });
   async function until(fn, ms, what) {
+    if (isStopped(run)) await wsleep(25);                             // a loop around it must not spin
     let left = ms, s = read();
     for (;;) {
       const v = fn(s); if (v) return v;

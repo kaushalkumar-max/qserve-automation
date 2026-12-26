@@ -105,10 +105,11 @@ async function open(want) {
   log("the tablet does not answer: " + (await page.evaluate(() => document.querySelector("#tabPanel")?.innerText)).slice(0, 200), "error"); return false;
 }
 const pull = () => { sh("git fetch -q --depth 1 origin claude/tradeshow && git checkout -q -f FETCH_HEAD", { cwd: SRC }); return JSON.parse(fs.readFileSync(SRC + (WEB ? "/ci/web-queue.json" : "/ci/tablet-queue.json"), "utf8")); };
+let HAND = "";                                                          // the list that somebody has stopped with "Stop test"
 async function doIt(q) {
   // items: [...] = one after the other, as long as the branch does not ask for something else
   // items: [...] = one after the other. More of them may be added to the list while it runs (same id, only at its end or among those to come)
-  if (q.items) { let l = q.items; for (let i = 0; i < l.length && Date.now() < END; i++) { await doIt({ ...l[i], id: `${q.id} · ${i + 1}` }).catch((e) => log("item: " + String(e.message || e).slice(0, 500), "error")); try { const n = pull(); if (n.id !== q.id) { log("the list is changed"); return; } if (n.items?.length) l = n.items; } catch { /* asked again later */ } } return log(`== ${q.id}: all done ==`); }
+  if (q.items) { let l = q.items; for (let i = 0; i < l.length && Date.now() < END; i++) { if (HAND === q.id) return log(`== ${q.id}: "Stop test" was pressed in the dashboard, the rest of the list is left out ==`); await doIt({ ...l[i], id: `${q.id} · ${i + 1}` }).catch((e) => log("item: " + String(e.message || e).slice(0, 500), "error")); try { const n = pull(); if (n.id !== q.id) { log("the list is changed"); return; } if (n.items?.length) l = n.items; } catch { /* asked again later */ } } return log(`== ${q.id}: all done ==`); }
   if (q.bsLog) { log(`== ${q.id} ==`); fs.rmSync("shots", { recursive: true, force: true }); await deviceLog(q.bsLog); return pictures(q.id, ""); }
   if (!q.device) return play(q); let r = null; fs.rmSync("shots", { recursive: true, force: true });
   try { await deviceOn(q); await sleep(12000); await devicePicture("device-1"); r = await play(q); } catch (e) { log("BrowserStack: " + String(e.message || e).slice(0, 700), "error"); }
@@ -134,6 +135,7 @@ async function play(q) {
       if (s.now === "finished") break;
       if (Date.now() > END) { log("out of time"); break; }
     }
+    if (await page.evaluate(() => !!window.qSuiteState?.hand).catch(() => false)) { HAND = String(q.id).replace(/ · \d+$/, ""); log("stopped by hand in the dashboard"); }
     const h = await page.evaluate(() => JSON.stringify((window.__qhist || []).slice(-40))).catch(() => ""); log("last steps: " + h.slice(0, 3000));
   }
   let n = 0; for (const a of [].concat(q.after || [])) { try { const r = await page.evaluate(a); log("after: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("after, error: " + String(e.message || e).slice(0, 1500), "error"); } await devicePicture(`after-${++n}`).catch(() => {}); }

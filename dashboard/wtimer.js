@@ -15,3 +15,24 @@ export function wsleep(ms) {
   if (!worker) return new Promise((r) => setTimeout(r, ms));
   return new Promise((r) => { const id = ++seq; waiting.set(id, r); worker.postMessage([id, Math.max(0, ms | 0)]); });
 }
+
+// ---------- "Stop test" ----------
+// The test that plays has a sign of its own. When it is stopped, every wait of it ends at once with Stopped, and the driver presses
+// nothing any more (guard). While the test puts back what it changed (tidyRun), waiting and pressing work again.
+export class Stopped extends Error { constructor() { super("stopped by hand"); this.name = "Stopped"; } }
+let run = null;
+export const startRun = () => (run = { on: false, tidy: false, waits: new Set() });
+export const runToken = () => run;
+export const tidyRun = (t = run) => { if (t) t.tidy = true; };
+export const isStopped = (t = run) => !!(t && t.on && !t.tidy);
+export function guard(t) { if (isStopped(t)) throw new Stopped(); }
+export function stopRun(t = run) { if (!t || t.on) return false; t.on = true; if (!t.tidy) for (const f of [...t.waits]) f(); return true; }
+// the sleep of a test. After the stop it still takes a moment before it fails: a loop that tries again must not hold up the page
+export function tsleep(ms, t = run) {
+  if (!t) return wsleep(ms);
+  if (isStopped(t)) return wsleep(25).then(() => { throw new Stopped(); });
+  return new Promise((ok, no) => {
+    const halt = () => { t.waits.delete(halt); no(new Stopped()); };
+    t.waits.add(halt); wsleep(ms).then(() => { t.waits.delete(halt); if (isStopped(t)) no(new Stopped()); else ok(); });
+  });
+}

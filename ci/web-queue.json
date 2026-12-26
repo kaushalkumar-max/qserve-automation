@@ -1,72 +1,17 @@
 {
- "id": "db 4",
+ "id": "stop 1",
  "web": true,
  "live": false,
+ "js": "(async () => {\n  const z = (ms) => new Promise((r) => setTimeout(r, ms)), out = [], S = () => ({ bar: document.querySelector(\"#runbar .btn\").innerText, top: document.querySelector(\"#liveTop\").innerText.replace(/\\s+/g, \" \"), now: document.querySelector(\"#liveBottom .now\")?.innerText || \"\" });\n  const go = async (key, mode, after) => {\n    const p = window.qSuite([{ key, mode, portal: \"debug\" }]), t0 = Date.now(); while (Date.now() - t0 < 150000 && !new RegExp(after).test(S().now)) await z(200);\n    const at = S().now; await z(1500); const t = Date.now(); document.querySelector(\"#stopLive\").click(); await z(300); const soon = S();\n    while (window.__qTesting) await z(50); const ms = Date.now() - t; await p; await z(1500); const w = document.querySelector(\"#simFrame\").contentWindow; let page = \"\"; try { page = w.qtest?.scan2 ? JSON.stringify((w.qtest.scan2()?.nodes || []).map((n) => n.label).filter(Boolean)).slice(0, 160) : w.document.body.innerText.replace(/\\s+/g, \" \").slice(0, 160); } catch (e) { page = String(e); }\n    console.log(\"LAB stop \" + JSON.stringify({ key, mode, at, soon, ms, end: S(), res: window.qSuiteState.results, page }));\n  };\n  await go(\"t_book_big_cart\", \"real\", \"options booked\"); await go(\"catalogue_order\", \"sim\", \"^Book \"); await go(\"login_logout\", \"real\", \"^Log in\"); await go(\"size_edit\", \"sim\", \"Save, sign|Cart: open\");\n  return \"four tests stopped\";\n})()",
  "tests": [
   {
-   "name": "Open Portal: the app saves by itself while options are booked",
-   "steps": [
-    {
-     "name": "",
-     "type": "create_retailer",
-     "rtype": "Booking",
-     "region": "North"
-    },
-    {
-     "type": "login"
-    },
-    {
-     "pcs": 1,
-     "sets": 1,
-     "type": "book",
-     "brand": "Men",
-     "sizes": 1,
-     "options": 2,
-     "category": ""
-    },
-    {
-     "type": "logout"
-    },
-    {
-     "type": "open_portal"
-    },
-    {
-     "type": "login"
-    },
-    {
-     "pcs": 1,
-     "sets": 1,
-     "type": "book",
-     "brand": "Men",
-     "sizes": 1,
-     "options": 45,
-     "category": ""
-    },
-    {
-     "type": "wait",
-     "seconds": 185
-    },
-    {
-     "pcs": 1,
-     "sets": 1,
-     "type": "book",
-     "brand": "Men",
-     "sizes": 1,
-     "options": 60,
-     "category": ""
-    },
-    {
-     "type": "check_cart"
-    },
-    {
-     "type": "logout"
-    },
-    {
-     "type": "op_check",
-     "expect": "Submitted"
-    }
-   ],
+   "key": "login_logout",
    "mode": "real",
+   "portal": "debug"
+  },
+  {
+   "key": "login_logout",
+   "mode": "sim",
    "portal": "debug"
   }
  ],
