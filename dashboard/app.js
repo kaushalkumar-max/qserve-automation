@@ -152,13 +152,58 @@ const lastWords = (r) => {
   const day = new Date(r.run_at).toLocaleString("en-GB", { day: "numeric", month: "short", ...(r.seconds == null ? {} : { hour: "numeric", minute: "2-digit", hour12: true }) });
   return `${(r.passed ? "Passed" : r.message || (r.app_bug ? "App bug: still in the app" : "Failed")).replace(/[.\s]*$/, ".")} Last run on ${r.device === "tablet" ? "the tablet, " : ""}${r.portal === "qa" ? "QA" : "Debug"}, ${day}${r.seconds == null ? "" : ` (${dur(r.seconds)})`}`;
 };
+// The database is a small free one: what this page knows is not asked for. The run that plays here is kept here (S.local.row), every
+// change that is saved goes into it as well. A run of another page is asked for its last change only, and read as a whole when a step has ended
 async function loadRun(id) {
+  if (S.local.row?.run_id === id) return { ...S.local.row };
   const { data } = await sb.from("test_runs").select("*").eq("run_id", id).maybeSingle();
   return data ? settled(data) : data;
 }
-// a run whose tab was closed never finishes: no sign of life for 4 minutes = stopped
+// a run whose tab was closed never finishes: no sign of life for 4 minutes = stopped (raw = what the database says)
 const settled = (r) => (active(r) && !S.local.ids.has(r.run_id) && Date.now() - new Date(r.updated_at || r.created_at).getTime() > 4 * 60000
-  ? { ...r, status: "stopped", message: "Stopped: the tab running this test was closed" } : r);
+  ? { ...r, raw: r.status, status: "stopped", message: "Stopped: the tab running this test was closed" } : r);
+const LIGHT = "run_id,status,updated_at,message,current_step_index,duration_seconds,passed";
+async function peekRun() {
+  const r = S.run; if (!r || !active(r) || document.hidden) return;
+  const { data: x } = await sb.from("test_runs").select(LIGHT).eq("run_id", r.run_id).maybeSingle(); if (!x || S.run?.run_id !== r.run_id) return;
+  if (x.status !== r.status || x.current_step_index !== r.current_step_index) return refreshRun();
+  const y = settled({ ...r, ...x }); if (y.status !== r.status || x.updated_at !== r.updated_at) { S.run = y; renderLive(); }
+}
+async function peekRuns() {
+  const lists = [S.runs, S.tabRuns || []], mine = S.local.row;
+  const merge = (x) => { for (const l of lists) { const i = l.findIndex((r) => r.run_id === x.run_id); if (i >= 0) { const { raw, ...old } = l[i]; l[i] = settled({ ...old, ...x }); } } };
+  if (S.local.running && mine) { merge(Object.fromEntries([...LIGHT.split(","), "retailer_code", "steps_total"].map((k) => [k, mine[k]]))); return renderRuns(); }
+  if (document.hidden) return;
+  const { data } = await sb.from("test_runs").select(LIGHT).order("created_at", { ascending: false }).limit(3); if (!data) return;
+  const old = (x) => S.runs.find((r) => r.run_id === x.run_id);
+  if (data.some((x) => !old(x) || (old(x).raw || old(x).status) !== x.status)) await loadRuns(); else data.forEach(merge);
+  renderRuns(); followTablet();
+}
+
+// The app in the phone copies its console to the log table, up to 200,000 lines a day. Only its errors are sent on, each one once;
+// the last 200 lines follow when a test has failed
+const appLog = { last: [], seen: new Set() };
+function quietLog(win) {
+  try {
+    if (!win || win.__qQuiet || typeof win.fetch !== "function") return; win.__qQuiet = true; appLog.last = []; appLog.seen.clear();
+    const f0 = win.fetch;
+    win.fetch = function (u, o) {
+      if (typeof u !== "string" || !/\/webapp_logs$/.test(u) || !o?.body) return f0.apply(this, arguments);
+      let keep = [];
+      try {
+        for (const l of JSON.parse(o.body)) {
+          const k = String(l.msg).replace(/\d+/g, "#").slice(0, 160), bad = l.level === "error" || l.level === "warn" || /^page open/.test(l.msg);
+          if (bad && !appLog.seen.has(k)) { appLog.seen.add(k); keep.push(l); } else { appLog.last.push(l); if (appLog.last.length > 200) appLog.last.shift(); }
+        }
+      } catch { return f0.apply(this, arguments); }
+      return keep.length ? f0.call(this, u, { ...o, body: JSON.stringify(keep) }) : Promise.resolve(new win.Response(null, { status: 204 }));
+    };
+  } catch { /* a page of another site */ }
+}
+const sendAppLog = () => {
+  const l = appLog.last.splice(0); if (!l.length) return;
+  fetch(`${SUPABASE_URL}/rest/v1/webapp_logs`, { method: "POST", headers: { apikey: SUPABASE_PUBLISHABLE_KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(l) }).catch(() => {});
+};
 
 // ---------------- main screen ----------------
 async function startMain() {
@@ -397,7 +442,7 @@ function ensureLiveShell() {
       // a test (sim.js load) or the switch put the simulator back: show it in simulator mode
       if (/\/debug-app/.test(f.src) && S.phoneMode === "real" && !S.local.running) markPhoneMode("sim");
       if (S.phoneMode === "real" && !S.simReady) { S.simReady = true; renderRunner(); }
-      patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000);
+      quietLog(f.contentWindow); patchLogout(f.contentWindow); fitSim(); setTimeout(fitSim, 600); setTimeout(fitSim, 2000);
       if (!S.local.running) S.hand.arm();
     });
     window.addEventListener("resize", fitSim);
@@ -828,15 +873,16 @@ async function runOne(c, batch, q, appVersion) {
     platform: { real: "real app", tab: "tablet" }[S.phoneMode] || "simulator", status: "running", started_at: new Date().toISOString(),
     runner_id: "browser", device: S.phoneMode === "tab" ? `${S.tab.info?.model || "tablet"}, Android ${S.tab.info?.android || "?"}${S.tab.info?.engine ? `, ${S.tab.info.engine}` : ""}` : /Mobile/.test(navigator.userAgent) ? "phone browser" : "desktop browser",
     message: "Checking the server and portal before the test…",
-  }).select("run_id").single();
+  }).select("*").single();
   if (error) throw new Error("couldn't start the run: " + error.message);
   const id = row.run_id;
-  S.local.ids.add(id); S.local.runId = id; S.selRunId = id; S.follow = true;
+  S.local.ids.add(id); S.local.runId = id; S.local.row = row; S.selRunId = id; S.follow = true;
   await loadRuns(); renderRuns(); await refreshRun(true);
-  const save = (patch) => sb.from("test_runs").update(patch).eq("run_id", id);
-  // a sign of life every 30 seconds: a run without one is shown as stopped (its tab was closed)
+  let savedAt = Date.now();
+  const save = (patch) => { savedAt = Date.now(); if (S.local.row?.run_id === id) S.local.row = { ...S.local.row, ...JSON.parse(JSON.stringify(patch)), updated_at: new Date().toISOString() }; return sb.from("test_runs").update(patch).eq("run_id", id); };
+  // a sign of life when nothing else was saved for a minute: a run without one is shown as stopped (its tab was closed)
   let over = false;
-  (async () => { while (!over && S.local.running) { await wsleep(30000); if (!over && S.local.running) save({ updated_at: new Date().toISOString() }).then(() => {}, () => {}); } })();
+  (async () => { while (!over && S.local.running) { await wsleep(20000); if (!over && S.local.running && Date.now() - savedAt > 60000) save({ runner_id: "browser" }).then(() => {}, () => {}); } })();
 
   const notes = q.note ? [q.note] : [];
   // portal first: the API check logs in as the retailer, which the portal then shows as "relogged"
@@ -854,12 +900,13 @@ async function runOne(c, batch, q, appVersion) {
   const real = S.phoneMode !== "sim", tab = S.phoneMode === "tab" ? S.tab : null, F = phoneFrame();
   const d = real ? idDriver(F, tab ? tab.driver(realDriver(F)) : realDriver(F)) : driver(S.frame, { appVersion });
   window.__drv = d;
-  // "42 of 100 options booked" under the running step (on screen at once, for other viewers every 5 seconds)
+  // "42 of 100 options booked" under the running step (on screen at once, for other viewers every 10 seconds)
   let said = 0, stepNow = "";
   const progress = (t) => {
     const msg = `${stepNow}… ${t}`;
+    if (S.local.row?.run_id === id) S.local.row.message = msg;
     if (S.run && S.run.run_id === id) { S.run.message = msg; const el = $("#liveBottom .now b"); if (el) el.textContent = msg; }
-    if (Date.now() - said > 5000) { said = Date.now(); save({ message: msg }).then(() => {}, () => {}); }
+    if (Date.now() - said > 10000) { said = Date.now(); save({ message: msg }).then(() => {}, () => {}); }
   };
   const steps = []; const facts = {};
   const step = async (name, fn) => {
@@ -903,6 +950,9 @@ async function runOne(c, batch, q, appVersion) {
   } catch (e) {
     passed = false;
     message = e instanceof StepFailed ? `Failed at: ${e.message}` : `Stopped: ${e.message || e}`;
+    // in a series of tests (window.qSuite): what the tablet shows at this moment
+    if (real && !tab) sendAppLog();
+    if (tab?.live() && window.qSuiteState) try { const p = await tab.picture(1.33); if (p) (window.__pics = window.__pics || []).push([`${c.key || "test"} failed`, p]); } catch { /* only a picture */ }
   }
   // the app on the tablet is gone: when it is opened again, Android says why it was closed
   if (tab) {
@@ -1223,9 +1273,12 @@ function followTablet() {
 }
 function startTimers() {
   stopTimers();
-  S.timers.push(setInterval(async () => { await loadRuns(); renderRuns(); followTablet(); }, 4000));
-  S.timers.push(setInterval(() => { if (active(S.run)) refreshRun(); }, 1000));
+  S.timers.push(setInterval(() => peekRuns().catch(() => {}), 6000));
+  S.timers.push(setInterval(() => { if (active(S.run) && S.local.row?.run_id === S.run.run_id) refreshRun(); }, 1000));
+  S.timers.push(setInterval(() => { if (active(S.run) && S.local.row?.run_id !== S.run.run_id) peekRun().catch(() => {}); }, 4000));
 }
+// nothing is asked while nobody looks at this tab: back again, everything is read once
+document.addEventListener("visibilitychange", async () => { if (document.hidden || !S.timers.length || S.local.running) return; try { await loadRuns(); renderRuns(); followTablet(); if (active(S.run)) await refreshRun(true); } catch { /* no internet */ } });
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
 // The page does not change while it is open. When something new is put live, it says so: asked when you come back to the tab and

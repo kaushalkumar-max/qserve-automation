@@ -98,6 +98,17 @@ export async function serverOrder(code, password) {
       sizes: Object.fromEntries((i.SizeWiseRatios || []).map((x) => [String(x.Size), +x.Ratio || 0])) }));
   } finally { fetch(apiBase() + "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {}); }
 }
+// last year's sales and targets as the app gets them at its login. For the tablet, whose own login cannot be watched: asked for before
+// the app logs in, so the app's session stays the newest one
+export async function serverTargets(code, password) {
+  let ver = APP_VERSION_API, r;
+  const ask = () => fetch(apiBase() + "/api/Login/Login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ RetailerCode: code, Password: password, DeviceTime: Date.now(), DeviceId: "DASHBOARD-CHECK", AppVersion: ver }) });
+  r = await ask();
+  if (r.status === 400) { const m = (await r.clone().text().catch(() => "")).match(/version between (\d+) and (\d+)/i); if (m) { ver = +m[1]; r = await ask(); } }
+  if (!r.ok) throw new Error(`Login/Login → ${r.status}`);
+  try { const j = await r.json(); return { targets: j.Targets || [], targetAt: j.Config?.ShowTargetReportAt || "" }; }
+  finally { await fetch(apiBase() + "/api/Login/Logout?retailerCode=" + encodeURIComponent(code), { method: "POST" }).catch(() => {}); }
+}
 // "Portal: NSM wise RTB Dump has this retailer's lines". want: { option: { grade, ratios: { size: n }, sets } }
 export async function rtbDumpCheck(code, password, want, since, wait) {
   const opts = Object.entries(want); let r = null, none = "";

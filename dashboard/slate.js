@@ -94,6 +94,6 @@ export function slatePanel(el, T, { busy, picture }) {
   setInterval(async () => {
     if (el.hidden || T.state === "on" || document.hidden) return; const had = T.list.length; await T.find(); const l = T.list.filter((x) => Date.now() - new Date(x.seen) < 86400000);
     if (T.state === "off" && !change && l.length === 1) T.connect(l[0].code); else if (T.list.length !== had || T.state === "off") draw();
-  }, 5000);
+  }, 10000);
   draw(); return { draw };
 }
