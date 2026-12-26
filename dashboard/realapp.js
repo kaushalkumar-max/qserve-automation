@@ -45,7 +45,7 @@ export function realDriver(frame) {
   }
   // every .click() on a tappable accessibility node goes through the bridge: the real widget's onTap / onPressed
   function hookClicks() {
-    const W = Win(); if (!W || W.__qclick || !QB()) return;
+    const W = Win(); if (!W || !W.HTMLElement || W.__qclick || !QB()) return;      // a tablet has no page of its own
     const orig = W.HTMLElement.prototype.click;
     W.HTMLElement.prototype.click = function () {
       try {
@@ -68,7 +68,7 @@ export function realDriver(frame) {
   // short waits (UI settling) end when the app is idle; long ones are deliberate and stay as they are
   async function sleep(ms) {
     const q = QB();
-    if (!q || ms > 2000 || ms < 120) return sleep0(ms);
+    if (!q || !q.waitIdle || ms > 2000 || ms < 120) return sleep0(ms);
     hookClicks();
     await sleep0(60);
     await q.waitIdle(ms - 60);
