@@ -20,7 +20,7 @@
   L.mem = () => { const m = T?.mem; return m ? `${m.used} MB (graphics ${m.graphics}, native ${m.native}, java ${m.java}, free ${m.free}, files ${m.files}, threads ${m.threads})` : "-"; };
   L.scr = (n = 700) => { const s = read(); return `[${s.route.kind || ""} ${s.route.name || ""}]${T?.net ? " (busy)" : ""} ` + s.texts().join(" | ").slice(0, n) + (s.toast ? " ## " + s.toast : ""); };
   L.btns = () => read().nodes.filter((n) => n.kind === "button").map((n) => `${n.label || n.icon || "?"}@${n.x},${n.y},${n.w}x${n.h}`).join(" | ").slice(0, 1800);
-  L.pic = async (name, scale = 1.33) => { try { const p = tab ? await T.picture(scale) : null; if (p) window.__pics.push([name, p]); return !!p; } catch { return false; } };
+  L.pic = async (name, scale = 1.33) => { try { if (!tab && window.qShoot) return await window.qShoot(name); const p = tab ? await T.picture(scale) : null; if (p) window.__pics.push([name, p]); return !!p; } catch { return false; } };
   L.ms = async (fn) => { const a = performance.now(), r = await fn(); return [Math.round(performance.now() - a), r]; };
   // what the screen showed when, while something else happens
   L.diary = () => {
@@ -440,6 +440,26 @@
     await L.do("deleted in a report", async () => { await d.toTabs(); await L.report("Brand Report"); await K.row(new RegExp(`^${cat(D).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)); await d.soon(() => row(D), 5000); const l = d.listRows(read()).length; await press(row(D).bin, 1800); delete M[D]; await check("List of the report after the bin", () => d.listRows(read()).length, l - 1); await d.goBack(); await d.rest(1500); const g = sumOf((await d.reportGroups()).map((x) => x.qty || 0)); await check("Brand Report after the bin", () => g, total(M)); await d.toTabs(); await d.goTab(0); await check("Home after the bin in the report", homeNow, total(M)); });
     await L.do("the brand page after a booking", async () => { const c = pool.find((x) => x.option === A); await d.openBrandById(c.brand); await d.rest(2500); await L.pic("stale-brand"); say("  brand page: " + L.scr(500)); await d.toTabs(); });
     const b = await L.cart(M, true); if (b) found("at the end: " + b); return out.join(" || ") + (L.notes.length ? " || !! " + L.notes.slice(-8).join(" || ") : "");
+  };
+  // the web build on a screen of another size, in real size on this page (K9: 711 x 1191, turned: 1191 x 711)
+  L.screen = async (w, h) => {
+    await window.qView?.(Math.max(1600, w + 40), Math.max(940, h + 40)); for (let e = frame.parentElement; e && e !== document.body; e = e.parentElement) Object.assign(e.style, { transform: "none", filter: "none", perspective: "none", contain: "none", overflow: "visible", willChange: "auto", clipPath: "none", backdropFilter: "none" });
+    frame.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;max-width:none;max-height:none;z-index:2147483000;border:0;border-radius:0;background:#fff;transform:none`; await zz(1500); const r = frame.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}, the app says ${frame.contentWindow.innerWidth}x${frame.contentWindow.innerHeight}`;
+  };
+  // the tablet is turned: every page once, what can be reached and what not. Pictures of all
+  L.turned = async (w = 1191, h = 711, name = "Turned") => {
+    const code = await L.make(name), pool = await L.pool(code, { brands: /^(mens|womens)$/i, seed: 151 }), M = {}, out = [], tell = (t) => { out.push(t); say("  " + t); }; say("screen " + await L.screen(w, h)); const H = h;
+    const at = (n) => (n ? `${Math.round(n.x)},${Math.round(n.y)} ${Math.round(n.w)}x${Math.round(n.h)}${n.y + n.h > H ? " BELOW THE SCREEN" : n.x + n.w > w + 2 ? " BESIDE THE SCREEN" : ""}` : "not there"), pg = async (n, ms = 1200) => { await zz(ms); await L.pic(`${w}-${n}`); const off = read().nodes.filter((x) => x.kind === "button" && x.label && (x.y + x.h > H + 2 || x.x + x.w > w + 2)).map((x) => `${x.label}@${x.x},${x.y}`).slice(0, 8); tell(`${n}: ${off.length ? "outside: " + off.join(", ") : "ok"}`); };
+    await L.do("login page", async () => { K.E.wipe(); if (!L.tagsOn) { L.tagsOn = true; await K.tags.on(); } await d.load(); await pg("01-login"); const b = read().btn(/^log ?in$/i); tell("LOGIN " + at(b)); }); await L.do(`login of ${code}`, async () => { await d.login(code, await K.pw(code)); }); await pg("02-home", 2500);
+    for (let i = 0; i < 3; i++) await L.do(`book ${pool[i].option}`, () => L.book(pool[i], { [pool[i].sizes[0]]: 2 }, null, M));
+    await L.do("catalogue", async () => { await d.goTab(1); await pg("03-catalogue"); await d.openBrandById("Mens"); await pg("04-brand", 2500); const t = await d.tile(1, null); q().press(t.n.id); await d.sheetReady(""); await pg("05-sheet", 2000); tell(`sheet: Add to cart ${at(K.sheet().adds[0])} · first month ${at(K.sheet().months[0]?.plus)}`); await K.swipe(w / 2, H * 0.85, H * 0.45); await pg("06-sheet-scrolled"); tell(`after a swipe: Add to cart ${at(K.sheet()?.adds[0])}`); await d.goBack(); await pg("07-product"); await d.toTabs(); });
+    await L.do("scan several", async () => { await K.scanMany(pool[4].qr, pool[5].qr); await pg("08-several"); await K.tap(/^(Book Now|Edit)$/i); await pg("09-several-sheet"); await K.away().catch(() => {}); await d.toTabs(); });
+    await L.do("cart", async () => { await d.goTab(4); await pg("10-cart"); const c = (await d.cartBrands()).flatMap((x) => x.rows).find((x) => x.options > 0); if (c) { await d.openCategory(c); await pg("11-cart-list"); } await d.toTabs(); });
+    await L.do("reports", async () => { await d.goTab(3); await pg("12-reports"); for (const n of ["Brand Report", "Size Wise Report At Category", "Target VS Booking Report"]) { try { await L.report(n); await pg(`13-${n}`); } catch (e) { say(`${n}: ${short(e.message)}`); } } await d.toTabs(); });
+    await L.do("menu and retailers", async () => { await d.openMenu(); await pg("14-menu"); await d.toTabs(); await d.openRetailers(); await pg("15-retailers"); await d.toTabs(); });
+    await L.do("signature", async () => { const no = await K.sign(); await pg("16-signature"); const s = read(), c = s.btn(/^Clear$/), b = s.btn(/^Submit$/); tell(`signature: ${no || "drawn"}, Clear ${at(c)}, Submit ${at(b)}`); await d.toTabs(); });
+    await L.do("submit", async () => { const r = await d.confirmOrder(() => {}); await pg("17-submitted", 1500); tell(`submitted in ${r?.seconds}s, Logout ${at(read().btn(/^Logout$/i))}`); await d.logoutAfterSubmit(); await pg("18-after-logout", 2500); const bad = await L.portal(code, M); tell("portal: " + (bad || "right")); });
+    return out.join(" || ").slice(0, 3600);
   };
   return `lab ready: ${tab ? "tablet " + T.info?.model : "web build"}`;
 })()

@@ -10,7 +10,7 @@ const WEB = !!process.env.WEB_ONLY, LIVE = "https://qserve-test-manager.vercel.a
 const SB = "https://iswxmlqbhndhhetvicfy.supabase.co", KEY = "sb_publishable_Xs3EJ48siHD78sBhGjrt6g_8kbRnCYZ", TYPE = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".png": "image/png", ".json": "application/json", ".svg": "image/svg+xml" };
 const DIR = WEB ? "web-session" : "tablet-session";
 const sh = (c, o = {}) => execSync(c, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: 1 << 28, ...o }), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-let buf = [];
+let buf = [], shot = 0;
 const log = (m, level = "info") => { m = String(m); m = m.replace(/((?:password|"pw"|"PS"|pwd)["']?\s*[:=]\s*["']?)[^"',\s}]+/gi, "$1***"); console.log(new Date().toISOString().slice(11, 19), m.slice(0, 160)); buf.push({ session: `${WEB ? "webrun" : "tabrun"}-${RUN}`, level, msg: m.slice(0, 3900) }); };
 const flush = async () => { if (!buf.length) return; const b = buf.splice(0, 40); await fetch(`${SB}/rest/v1/webapp_logs`, { method: "POST", headers: { apikey: KEY, "Content-Type": "application/json", Prefer: "return=minimal" }, body: JSON.stringify(b) }).catch(() => {}); };
 setInterval(flush, 1500);
@@ -32,6 +32,9 @@ const ctx = await browser.newContext({ viewport: { width: 1600, height: 940 } })
 page.on("pageerror", (e) => log("page error: " + (e.stack || e.message).slice(0, 500), "error"));
 page.on("console", (m) => { if (/^LAB /.test(m.text())) return log(m.text().slice(4)); if (m.type() === "error" && !/Failed to load resource|favicon/.test(m.text())) log("console: " + m.text().slice(0, 400), "error"); });
 page.on("dialog", (d) => d.accept().catch(() => {}));
+// for ci/lab.js: a picture of the Real app's screen, and a bigger window for a tablet's screen
+await page.exposeFunction("qShoot", async (name) => { try { fs.mkdirSync("shots", { recursive: true }); const f = await page.$("#simFrame"); await f.screenshot({ path: `shots/web-${String(++shot).padStart(2, "0")}-${String(name).replace(/[^\w-]+/g, "_").slice(0, 60)}.png`, timeout: 15000 }); return true; } catch (e) { log("picture: " + String(e.message || e).slice(0, 200)); return false; } });
+await page.exposeFunction("qView", async (w, h) => { await page.setViewportSize({ width: w, height: h }); return true; });
 
 // ---- a real tablet at BrowserStack (the user's own account): opened with the app on it for the time of the tests, then given back.
 // { device: "Samsung Galaxy Tab A9 Plus", os: "14.0" }. BrowserStack only installs and opens the app, the tests go over our own line
@@ -108,7 +111,7 @@ async function doIt(q) {
   await devicePicture("device-2").catch(() => {}); await deviceOff(!!r?.good, r?.why || "not run"); await pictures(q.id, JSON.stringify(q).slice(0, 2000));
 }
 async function play(q) {
-  log(`== ${q.id} ==`); if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return { good: false, why: "the tablet did not connect" };
+  log(`== ${q.id} ==`); shot = 0; try { for (const f of fs.readdirSync("shots")) if (/^web-/.test(f)) fs.rmSync("shots/" + f); } catch { /* none yet */ } if (q.web) await board(q.live); const ok = q.web || await open(q.tablet); if (!q.web) log(ok ? "tablet connected: " + (await page.evaluate(() => JSON.stringify(window.qTablet().info))) : "tablet NOT connected"); if (!ok) return { good: false, why: "the tablet did not connect" };
   if (q.js) { try { const r = await page.evaluate(q.js); log("js: " + (typeof r === "string" ? r : JSON.stringify(r))); } catch (e) { log("js error: " + String(e.message || e).slice(0, 1500), "error"); } }
   // lab: "..." = free work on the tablet with the tools of ci/lab.js. Another id in the branch asks it to stop
   if (q.lab) {
