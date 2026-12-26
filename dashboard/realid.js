@@ -1192,9 +1192,9 @@ export function idDriver(frame, old) {
       out.push({ name, item, head: t.head, rows, qty: cQ >= 0 ? rows.reduce((a, r) => a + r.qty, 0) : null }); };
     if (!L || !s.nodes.some((n) => n.list === L.i)) { for (const t of s.tables()) add(t, "", null); return out; }
     for (let i = 0; i < L.count; i++) {
-      s = read(); let it = s.item(L.i, i); if (!it.length) { q().showItem(L.i, i); await rest(300); s = read(); it = s.item(L.i, i); }
-      if (!it.length) continue;
-      if (!it.some((n) => n.table != null)) { const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue; press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 1500); s = read(); it = s.item(L.i, i); }
+      s = read(); let it = s.item(L.i, i); for (let k = 0; !it.length && k < 4; k++) { q().showItem(L.i, i); await soon((x) => x.item(L.i, i).length > 0, 1500); await rest(300); s = read(); it = s.item(L.i, i); }
+      if (!it.length) throw new StepFailed(`the report's group ${i + 1} of ${L.count} could not be brought on the screen`);
+      if (!it.some((n) => n.table != null)) { const h = it.find((n) => n.kind === "button" && n.w > 200); if (!h) continue; press(h.id); await soon((x) => x.item(L.i, i).some((n) => n.table != null), 4000); s = read(); it = s.item(L.i, i); }
       const name = (it.find((n) => n.kind === "text" && n.table == null && /[A-Za-z0-9]/.test(n.label)) || {}).label || "";
       for (const t of s.tables((n) => n.list === L.i && n.item === i)) add(t, name, i);
     }
